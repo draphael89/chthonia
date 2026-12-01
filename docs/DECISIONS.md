@@ -1424,3 +1424,163 @@ Open. Which arrival reads, for a fresh observer. Nothing in the picture says whe
 status line ("A fire burns to the east") and the fire itself. The crossing is a fade to black and
 a line of text: there is nothing to see of the dog and the traveller going over. `check.mjs` now
 takes about 27 s, from 13. The clicking bot was not run on 200 seeds of the descent.
+
+**D-52. The Bardo's hearth terrace is a twilight place: the light in the north, the fire in the middle, the dark in the south.** From the user, 2026-12-01, shown a pale, evenly lit plaza
+of mine beside another build's purple sanctuary: "This is closer to the right vibe, and I want
+the ambiance to be better. I want the pitch to be higher. I want everything to be code
+authored… a beautiful place that the user will want to return to, that evokes mystery… I want
+you to be painstaking and make it truly beautiful. Reference … emberwick-demo as the gold
+standard." And later the same day: "Make sure to use the /procedural-pixel-art and
+/procedural-pixel-game". I read "pitch" as the level of quality and not the camera's angle,
+asked, and have no answer yet. The target, written before round 1: the hearth screen beats both
+other builds' hearth screens in 5 of 6 with each of two judges, and a cold reader finds the
+hero, names the mood and points to the way down. Every frame below was judged by someone who
+had not seen the code: a fresh Claude worker (blind pairs, both orders), Gemini Neon through
+bestiary `look` (the same pairs), and a fresh Claude worker shown one frame cold. Nothing here
+was graded by me.
+
+*Round 1, the pale plaza (`88b916d`).* Lost. Claude judge: beat build 1 in 6 of 6, lost to
+build 2 in 6 of 6. Neon: lost to both, 6 of 6 each. Cold reader: hero 65%, mood "like a rest
+stop or a waiting room between places".
+
+*Round 2, twilight, pass four (`d84dc53`, tag `hub-t4`).* Claude judge 10 of 12: 6 of 6 against
+build 1, 4 of 6 against build 2 (the west view lost in both orders: "about 55% of the right
+frame is dead purple void and a featureless bridge"). Neon 12 of 12. The cold reader missed all
+three clauses: hero 70%, mood "calm and cosy… a familiar cosy-hub picture", and it took the
+north stair for the way that matters and the south bridge for "where I came from". Three of
+three readers called the pale ring in the sky a moon, which the lore row forbids, and one
+called the brass kerb with its studs "a magic circle". Both judges' first fault was the
+firelight, "pasted on as flat pads".
+
+*What was measured before repainting.* Share of the frame by brightness, in eighths from dark
+to light: pass four 21 28 35 12 1 1 1 0; Emberwick's lit rooms about 5 45 20 11 12 3 2 0. Pass
+four had 3% of its frame above the middle; Emberwick's lit rooms have about 16%. Pass six
+reads 17 27 31 13 6 4 1 0: 11% above the middle.
+
+*Pass five.* The sky became layers of haze on a shallow dome with a broken viaduct and spires
+far off; a second layer of hanging fragments moves at three quarters of the camera's pace; the
+parapet opens where a bridge comes in and the decks are laid in two courses; the way south is a
+stair whose steps darken pair by pair; the way north pales as it goes; the ring and the studs
+are gone; the lantern at the north mouth is gone; pools became per-pixel. Round 3: Claude judge
+12 of 12 (pass five over pass four 6 of 6, over build 2 6 of 6). Neon: pass five over pass
+four 6 of 6, and pass five lost to build 2 in 6 of 6, having beaten it with pass four the round
+before. Its words: "pale washed-out horizon (top quarter)", "heavy black tile seams", "muddy
+translucent pink glow", "awkwardly top-cropped trees". Cold reader: picked the stair down as
+the way on (60%); mood "quiet and safe… melancholy and dreamlike, like a campfire at the edge
+of the world"; curious about the islands and the bridge; hero found at 60% and called "the
+least readable thing on screen"; the pools "smudges"; and the judge read the dark mat I had put
+under the hero as "a rune hatch… a pit".
+
+*The hero.* The hero's sheet at 1x on the hub's two floor colours (the check
+`procedural-pixel-art` prescribes before touching light): hood and cloak are warm and light, so
+they merge with firelit stone and stand out on cool stone; the legs do the opposite. It is not
+a fault of light. The descent's first frame with `actorFloor` 0.85 changed 336 pixels and still
+read 50%. So the traveller wakes on the cool, worn way south of the rings, the mat is gone, and
+the hero's own drawing is untouched.
+
+*Pass six.* Firelight is no longer a tint over the floor. The stones of the rings take it
+whole; a small flame warms a spot at its foot; elsewhere only the bevel that faces the flame is
+lit, on fewer stones the further out. Round 4, one judge (Claude): pass six over pass five, 6 of
+6. Cold reader: the stair again (60%); hero 65%, "nothing marks it out as you"; mood "calm, a
+little lonely and a little sad… melancholy, dreamlike"; "what sets it apart is the sky setting
+and the floating ruins"; and it noticed the one turquoise lamp as meaning something.
+
+*Pass seven.* A paler band of floor in the terrace's north went (the judge had read it as "a
+back wall"); a great tower and a stronger viaduct; two-step pools; tree pits; the blossom
+drifts went (flagged three times in three forms). Round 5, one judge (Claude): no verdict. It
+chose the right-hand frame in all six, so each pair's two orders disagree, and it said so:
+"low-confidence calls between frames that differ only slightly". Pass seven is not shown to be
+better than pass six.
+
+*Pass eight (`3f3f743`).* Answering Neon's words on pass five, the light became one bright band
+low in the north with dusk above it, and the viaduct and a great tower were drawn against it as
+silhouettes; seams softened, crowns lowered, small pools shrunk. Round 6, both judges, against
+build 2 and against pass six. Claude judge: over build 2 in 6 of 6, and lost to pass six in 6 of
+6 ("the hard-edged arches along the top edge pull the eye away from" the fire; the shorter
+crowns "feel more boxed in"). Neon: lost all 12, to pass six ("glaring near-white sky and
+oversized dark arches hijack the upper-left value hierarchy") and to build 2 ("a cohesive
+indigo-teal nocturnal envelope" against "heavy black brick", "rigid symmetrical masonry" and
+"flat pasted-on floor glow discs"). And the band was wrong in the world: seen from the northern
+terrace it lay to the south of the viewer, with dusk and stars in the north, against the row
+that says the light stands in the north. Cold reader: the stair (60%); hero 65%, "the least
+readable figure in the scene"; mood "quiet, melancholy and safe: a campfire rest stop at the
+edge of nothing"; curious about "why the world is floating in pieces" and the gate on a hanging
+fragment, "a gate I'm not allowed to reach yet".
+
+*Pass nine (not committed alone).* The sky went back to haze palest in the far north, a step
+and a half darker from the hearth; crowns between the two heights. Round 7, Claude judge: over
+build 2 in 6 of 6, lost to pass six in 6 of 6: "stray black columns hang under floating
+islands" (far spires I had let be drawn against the dark south), "a hard dark obelisk", an
+arcade "too close in value to the terrace wall". With the keeper's hair made a hood of the
+robe's cloth, the cold reader still gave the hero 65%: the hair was not the cause.
+
+*Pass ten (`e6c6504`, tag `hub-t10`).* Answering Neon's "nocturnal envelope": the floor a step
+darker with seams a step under it and most bevels worn flat, no pool at all under a small
+flame, darker outer walls, a worn ring and kerb, moss at the wall's foot, far ruins one tone
+under the haze and none in the south. Round 8. Claude judge: lost all 12. To pass six ("the
+right frame's top half is one dull mid-purple", "the flames throw no light at all at their
+feet") and, for the first time with this judge, to build 2 in 6 of 6 ("everything sits at one
+purple value", "reads like a monochrome tileset"). Neon: not back at the time of writing; this line is amended when it is. Cold reader: hero 70%, the
+stair 70%, mood "calm, safe and a little melancholy, like a sanctuary".
+
+*What is kept: pass six.* Every pass after it was put against it and none won: seven no
+verdict, eight lost with both judges, nine and ten lost with the Claude judge (Neon's verdict on ten is the one still out, and it can overturn this sentence). Pass ten's third view was captured with the hero 24 px from where pass six's stands, on the stair's centre line, because in pass six's the hero overlaps a brazier. Passes
+seven to ten each changed several things at once, so nothing in them is shown good or bad on
+its own, and none of it is kept. Pass six was not committed when it was judged; it was rebuilt
+by replaying this session's edits onto `d84dc53`, and its three frames match the judged ones
+pixel for pixel (0 of 82,944 differ in each). It is what `bardo` now holds (`d7f959a`, tag
+`hub-t6`). The lesson of seven to ten is the bundles: each changed five to eight things at
+once, so a loss could not be traced to any one of them. The next changes are tested one at a
+time against `hub-t6`.
+Against the target: with the Claude judge the terrace has beaten build 1 (6 of 6, pass four) and
+build 2 (6 of 6 with passes five, eight and nine). Pass six itself against both builds is
+round 9, below. With Neon it beat both with pass four under a brief that said "clean", and lost to
+build 2 with passes five and eight under a brief I had reworded to say "awe and mystery" and
+"wants to come back to", which are the user's later words. Under that brief the target is
+missed: one outside judge prefers build 2's camp, each time 6 of 6, for its darker, painterly,
+single-envelope night. I changed the brief between the rounds, so the flip between pass four
+and pass five is confounded; the two later rounds are not.
+
+*The descent's first frame (D-51's open question).* Cold reads of where the hero is: `main`'s
+own first frame 65%; the descent arriving at the west entrance 50%, at the edge of the
+firelight 60%, at the entrance with `actorFloor` 0.85 50%. Single readers, so these cannot be
+told apart, and light did not move it. The floor stays off and the descent is still not on
+`main`.
+
+*Engine, for the record.* A colour table per place (`PLACES`, `tableOf`, `renderer.setPlace`),
+an unlit material (`MATERIAL.sky`), `backdrop` layers drawn under the ground, and frame options
+`edgeFade`, `vignette`, `groundLight`, `fx`, `lampSteps`, `lampWobble`, `actorFloor`, all off
+unless a frame asks. The hub uses none of the last three: its light is painted. After every
+pass the river bank's calm seed-7 frame hashed the same as before the work began, and
+`check.mjs` passed (19 of 19 on the kept pass), with `art`, `palette` and `danger` now testing each place's own
+table.
+
+*What this does not prove.* Every verdict is on stills at 2x or 3x; no person has walked the
+hub, and the "does" gate (a fresh agent walking from the wake to the stair) was not run. The
+cold reads are one reader each: 60% and 70% are the same number. The two judges disagree about
+build 2 and each is consistent with itself, so neither count settles it. Pass six was never
+run against build 1, whose frames the user called closer to the right vibe. No reader has used
+the word awe: they say calm, safe, melancholy, dreamlike, curious. Three readers could not
+name the pots. Only the hearth terrace is painted, and the hub is not yet part of the game.
+
+*Open.* What the outside judge prefers in build 2 is a way of painting, not a list of faults:
+one dark envelope, shapes without outlines or a grid, colour that turns as it darkens. Four
+passes of adjusting the masonry did not get there and two of them made it worse. If that is
+the look wanted, it is a repaint of the floor's whole treatment, started from references, not
+another pass. Pass six's own faults, each named by a judge or a reader on its frames and all still in it: the
+pools under the small flames (read as rugs or stickers in every round and every shape); tree
+crowns touching the top of the frame; the paler band of floor in the north (read as a wall);
+the fallen blossom (read as a smear); a pale sky that competes with the fire; side bridges
+that read as wall where the frame cuts them; pots no reader could name. The keeper is drawn larger and sharper than the hero and sits on a mat that
+reads as a marker: readers hesitate between the two. The hero's read: every cold reader, in the hub and on the river bank, finds the hero at
+60 to 70% and says it is the least readable figure; its front view has no face a reader can
+find, and its warm cloth vanishes on warm ground. That is the hero's painting and needs its own
+blind round on both places. The bridges cut by the frame read as wall to two readers. Nothing
+moves yet but the motes and the flames: no flicker in the pools, no sway judged. The other five
+terraces. Wiring the hub into the game, and what a returned traveller changes.
+
+*Round 9, the kept pass against both builds, one judge (Claude), the round-3 brief.* Not back at
+the time of writing; amended when it is.
+
+Evidence (keys, answers and judged frames for rounds 1 to 9):
+`~/Outbox/2026-12-01-chthonia-bardo-hub/evidence/`.
