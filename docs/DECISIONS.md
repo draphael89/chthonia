@@ -1080,3 +1080,96 @@ cannot be replayed (no input log); that count stands in for it.
 Scope. Anything solid stops a lunge now, low stone, jars and poles included, as it stops a
 walker. The centipede still chooses to lunge at a stone it faces; it does not get the
 scorpion's response here.
+
+*D-49, what was built (`6746452`).* Losses and corrections first.
+
+- Two of my own earlier stagings were wrong. The lunge case I added to the `cover` check in
+  D-43, and the show-through measure in D-48, both started their centipede at y 205, inside
+  the room's solid border. The old lunge got out because its 9 px step tests only where it
+  lands. Both are replaced with legal places.
+- The old lunge did more than slide. Square into tall stone on a diagonal it went through:
+  from (337,135) on both seeds its middle came to rest 22 px past the stone's face and bit the
+  hero on the far side.
+- Not everything the stone stops is the player's doing. Over the skilled bot's 200 runs 58% of
+  lunges now end short of their 84 px (the cut lanes' median is 52 px); in 13% the hero stood in
+  the lane's line beyond the cut, and 7.5% were stubs under 12 px, the animal butting something
+  at its nose. It still chooses to lunge at a stone it faces. That is open, as scoped.
+- The review's seed-10 hit is not replayed. I walked its route in the sim (seed 10, attempt 1);
+  my walk is not their live recording tick for tick, and its bites (ticks 364, 517 and 713 on
+  the old tree) were all at arm's length. The 200-seed count above stands in for it.
+- The solid ground under some stones is wider than the drawn stone. At the boulder by (439,126)
+  the head stops about 5 px short of the corner the player sees. That is the walker's collision
+  and not new, but it is seen now.
+- On open ground the stretched head still reaches 27 px ahead of the body's middle, past the end
+  of its lane, where it cannot hurt. Unchanged.
+- No sound for the head on the stone, only grit off the face. A sound I cannot hear is not
+  mine to add unjudged.
+
+The path (`enemies.js`, `laneOf`). The body's front, its radius ahead of its middle and 0.4 r to
+either side of the nose, is marched from where the animal stands, a pixel at a time, until it is
+in something solid; the middle's travel also ends at the room's edge. A side that is already
+against stone where it stands does not stop it until that side has come clear once, so it can
+run along a wall. The lane's length is where the front stops and the middle's travel is that
+less the radius; uncut, both are 84 as before. The shape is clipped on every tick that it
+follows, so nothing shortens on the lock. In the strike the body is placed at a distance along
+the lane and never stepped: a blow moves it along the lane or not at all, and one that had
+shoved it since the lock is undone on the first tick by starting from the lane's nearest point.
+`telegraphAt` is untouched except that a lane of no length holds nothing.
+
+Against the targets.
+
+1. One path: the lunge no longer calls the two-axis step.
+2. The review's case, both seeds: 100, the lane 6 px, the animal at rest where it stood.
+   `review.md`'s other three: open clay from (100,152) bites on tick 50 with an 84 px lane on
+   both trees; the near side, (295,193) at (295,183), bites on 46 on both, the new lane 16 px;
+   the shoulder, (330,180) at (330,145) with a low stone 4 px ahead, bit on 49 on the old tree
+   and stops on the new one, as in the reviewer's study.
+3. A hero between the animal and the outcrop takes 14; stepped past the stone on the lock tick,
+   0; with the lane put back whole, 14 (the control).
+4. The unobstructed charge on seed 5: strike 45, bites on 49, 49 and 48, bodies where they
+   were. Identical on both trees.
+5. The ring: 49 places round 9 stones over the two seeds, the hero behind each. Old tree: 33
+   bitten, 31 of them with the body more than a pixel off its lane (up to 14 px). New: none
+   bitten. In the check the control is the lane put back whole: all 49 are then bitten.
+6. The rule "a lunge that hurts has its body on its lane", on a copy of the old tree: fired 146
+   times in 105 of the skilled bot's 200 runs, 111 in 89 of the dash masher's, 133 in 93 of the
+   attack masher's (median 3 px off, the furthest 25.6). New tree: 0 in every run.
+7. Cut after its lock from a place that shoves it toward stone: never in a solid, never off
+   its lane, and it still bites the hero in its lane.
+8. Where the head stops, measured in the drawings. Square into tall stone, 13 lunges over the
+   two seeds: on the old tree the furthest pixel stands 7.9 to 38.9 px past the face (median
+   24.2), over 2 px in 13 of 13; on the new, at most 1.3 px, in 0 of 13. In the check, all 8
+   facings on both seeds: 0.6 px, against 3.5 at the least with the plain drawings.
+9. No danger colour past the lane's end (486 pixels painted, 535 more when whole). At the
+   sheltered hero's feet, centipede at (295,193) and hero at (295,155): 217 to 231 px on the
+   old tree, 0 on the new. That closes D-48's open point and D-44's.
+10. `lunge`, `graze`, `dodge`, `release` and `cover` pass untouched (100 and 76, the owl 84 on
+    ticks 58 and 57, the scorpion round on tick 222). `check.mjs` 15 of 15, `seen-check` 13 of
+    13 with its control at 0, `play-check` 60 ticks a second.
+11. Bars, 200 seeds: skilled 99.5% (was 97.5), median 179 s (186), 63 health left (65);
+    mashers 0, 0, 1.5 and 0% (0, 0, 4, 0); no violation, no stalemate. The centipede took
+    5194 from the skilled bot before and after.
+12. The drawings (`creatures.js`, `againstWall`; `foe-drawing.js`). With a wall some px of
+    ground ahead of its middle, the strike closes up its front plates behind the head, lifts
+    and buckles them, flings the swept legs forward and the feelers back; the recovery lays
+    what would cross the wall along it. Five walls (20, 14, 10, 7, 4 px), restated per facing
+    because the view is foreshortened north to south. The game takes the loosest whose every
+    pixel stands this side of the stone, by measuring the drawing. The bunched strike is held
+    for the first 8 ticks of the recovery.
+    The cold read: one fresh Claude worker, four unlabelled six-frame strips at 3x (old and
+    new, the near side and a lunge at the pyre with the hero beyond it), each judged alone.
+    New, at the pyre: "in frames 3-4 it looks shorter and bunched toward the ring", its front
+    "up against its near side" (sure 6 of 10), the warning ending "at its near side" (7).
+    Old, at the pyre: "drawn over or inside it" (7), "looks like it is crawling into the
+    fire", the warning "continues across or beyond it" (9). Asked which strips show an animal
+    passing into something solid: the old pyre "clearly", the old near side "possibly".
+    Against the new drawing: on the near side the viewer could not say the hero was hurt
+    ("possibly... it is unclear why the figure flashes pale if the animal doesn't seem to reach
+    it"; on the old strip, "probably yes"); at the pyre "the animal's pale front blends into
+    the ring's stones" and "the empty lower half of the pink box in frames 3-4 also looks
+    odd". One judge, so medium confidence at best that the bunch reads, and a real doubt
+    about the bite at close quarters.
+
+Consequences I chose. A blow that lands on the nine ticks of the lunge no longer knocks the
+body sideways. Low stone, jars, poles and the pyre stop a lunge, as they stop a walker: a hero
+across the fire is out of its reach.
