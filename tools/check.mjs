@@ -53,6 +53,12 @@
 //                bank. Controls: with the bank made quiet from the first tick the sprinter crosses
 //                on every seed and every such win is caught as won without the waves; with the wake
 //                rule cut to the fire's reach alone a route round the fire is found
+//   bardo        for 50 seeds the camp can be walked and the stair down reached on foot from
+//                where the traveller wakes; control: a wall across the hearth's stair must fail
+//   camp         holding south and nothing else, the camp (src/game/camp.js) goes down the stair
+//                within 700 ticks; a swing pressed on every tick changes nothing (and the same
+//                hero handed the swing directly does swing). Control: 3,000 ticks with no input
+//                stay in the camp, and the descent after them takes as long as a fresh one
 //   fight        tools/fight-check.mjs passes (fairness, tokens, replay)
 //   bots         a short bot run: skilled clears, no masher does, no fairness violation
 //                (the full bar is `node tools/bots.mjs --seeds 200 --gate`)
@@ -66,10 +72,12 @@ import { createRng, hashInts } from '../src/engine/rng.js';
 import { buildRoom, validateRoom } from '../src/world/room.js';
 import { bakeRoom } from '../src/world/bake.js';
 import { spawnSync } from 'node:child_process';
-import { feetBlocked } from '../src/game/player.js';
+import { feetBlocked, createPlayer } from '../src/game/player.js';
 import { ANIMS, HERO } from '../src/art/pieces/hero/wayfarer.js';
 import { VERBS, HITS, REACTIONS, FEEDBACK, validateTuning, verbTicks } from '../src/game/tuning.js';
-import { WAVES, wakes, fireReach, DESCENT } from '../src/game/fight-tuning.js';
+import { WAVES, wakes, fireReach, DESCENT, CAMP } from '../src/game/fight-tuning.js';
+import { buildBardo, validateBardo } from '../src/world/bardo.js';
+import { createCamp } from '../src/game/camp.js';
 import { createSim } from '../src/game/sim.js';
 import { createInput } from '../src/engine/input.js';
 import { spawnEnemy } from '../src/game/enemies.js';
@@ -569,6 +577,52 @@ const ROOM_SEEDS = Array.from({ length: ROOMS }, (_, s) => { const seed = hashIn
   result('crossing', !problems.length && controlCaught && routeControl,
     !controlCaught ? `with the bank quiet from the first tick the sprinter crossed on ${controlWon} of ${N} seeds and ${controlCaughtWrong} of those wins were caught as won without the waves, so this check proves nothing` : !routeControl ? 'with the wake rule cut to the fire\'s reach alone no route round the fire was found either, so the route check proves nothing' : problems.length ? problems.join('; ') :
     `a sprinter that runs to the landing and presses interact on every tick finished 0 of ${N} gate seeds (died on ${died}; the bank woke by tick ${wokeBy} at the latest), and on all ${stoodThere} it stood on the landing's approach while the bank fought and the dog never left its seat for it; the skilled bot's ${sk.filter((S) => S.result === 'won').length} won runs of ${sk.length} each cleared all ${WAVES.length} waves and crossed${said.length ? ` (${said.join(', ')})` : ''}; on ${ROOMS} of ${ROOMS} room seeds no route from the arrival to the landing keeps clear of what wakes the bank. Controls: made quiet from the first tick the sprinter crossed on all ${N} and every such win was caught as won without the waves; with the wake rule cut to the fire's reach alone a route round the fire was found on ${controlRoutes} of ${ROOMS}`);
+}
+
+// bardo: the camp can be walked, and the stair down reached on foot from where the traveller wakes.
+// Control: a wall across the hearth's stair must cut it off.
+{
+  const problems = [];
+  for (let s = 1; s <= 50; s++) { const p = validateBardo(buildBardo(s)); if (p.length) problems.push(`seed ${s}: ${p.join(', ')}`); }
+  const walled = buildBardo(7), sb = walled.bridges.find((b) => b.id === 'south');
+  for (let y = 440; y < 444; y++) for (let x = sb.x0 - sb.half; x <= sb.x0 + sb.half; x++) walled.solid[y * walled.w + x] = 1;
+  const control = validateBardo(walled), caught = control.includes('the stair down cannot be walked onto');
+  result('bardo', !problems.length && caught, problems.length ? problems.slice(0, 3).join('; ') : !caught ? `with a wall across the hearth's stair validateBardo said only: ${control.join(', ') || 'nothing'}, so this check proves nothing`
+    : `50 seeds: the camp can be walked and the stair down reached from the entrance; with a wall across the hearth's stair the stair down cannot be walked onto, as it should`);
+}
+
+// camp: holding south and nothing else takes the traveller down the stair and away; a swing does
+// nothing there. Control: a camp left alone for 3,000 ticks has not gone, and then goes down in
+// the same number of ticks as a fresh one.
+{
+  const problems = [], room = buildBardo(7), SOUTH = { axis: { x: 0, y: 1 }, dodge: false }, STILL = { axis: { x: 0, y: 0 }, dodge: false };
+  const descend = (c, limit = 700) => { const t0 = c.tick; while (c.phase !== 'gone' && c.tick - t0 < limit) c.step(SOUTH); return c.phase === 'gone' ? c.tick - t0 : -1; };
+  const fresh = createCamp({ room, woke: 'first' }), took = descend(fresh);
+  if (took < 0) problems.push('holding south did not reach the road within 700 ticks');
+  if (fresh.fade !== CAMP.fade) problems.push(`gone with the fade at ${fresh.fade}, not ${CAMP.fade}`);
+  // the same walk with every swing pressed on every tick, side by side with the plain one
+  const plain = createCamp({ room, woke: 'first' }), swung = createCamp({ room, woke: 'first' });
+  let differ = -1, swungState = '';
+  for (let t = 0; t < 400; t++) {
+    plain.step(SOUTH); swung.step({ ...SOUTH, attack: true, heavy: true, attackPoint: { x: 0, y: 0 }, heavyPoint: { x: 0, y: 0 } });
+    if (VERBS[swung.player.state] && swung.player.state !== 'dodge') swungState = swung.player.state;
+    if (differ < 0 && (plain.player.x !== swung.player.x || plain.player.y !== swung.player.y || plain.player.state !== swung.player.state || plain.phase !== swung.phase)) differ = t;
+  }
+  if (differ >= 0 || swungState) problems.push(`a swing changed the camp (from tick ${differ}${swungState ? `, the hero in '${swungState}'` : ''})`);
+  // (and the comparison can see a swing: the same hero handed the press directly does swing)
+  {
+    const solidAt = (x, y) => x < 0 || y < 0 || x >= room.w || y >= room.h || room.solid[y * room.w + x] === 1, h = createPlayer();
+    h.place(room.sockets.entrance.x, room.sockets.entrance.y); h.bare = true;
+    h.update(1 / 60, { axis: SOUTH.axis, attack: true, heavy: false, dodge: false, aim: null, aimGap: null, consume: () => {} }, solidAt);
+    if (!VERBS[h.state]) problems.push(`a hero handed a swing directly is '${h.state}', so the swing test proves nothing`);
+  }
+  // control: nothing pressed for 3,000 ticks, then the same walk
+  const idle = createCamp({ room, woke: 'fell' });
+  for (let t = 0; t < 3000; t++) idle.step(STILL);
+  const stayed = idle.phase === 'walk', later = descend(idle);
+  if (!stayed) problems.push(`with no input for 3,000 ticks the camp is '${idle.phase}'`);
+  if (later !== took) problems.push(`after 3,000 still ticks the descent took ${later} ticks, a fresh one ${took}`);
+  result('camp', !problems.length, problems.length ? problems.join('; ') : `holding south reaches the road in ${took} ticks (of 700 allowed), the last ${CAMP.fade} of them going dark; every swing pressed on every tick changes nothing; control: 3,000 ticks with no input stay in the camp, and the descent after them takes the same ${later} ticks`);
 }
 
 // the fight's own checks, and a short bot run (the full bar takes minutes: node tools/bots.mjs --seeds 200 --gate)

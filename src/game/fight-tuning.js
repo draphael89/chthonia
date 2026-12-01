@@ -50,6 +50,12 @@ export const DESCENT = {
   fade: 45,                  // ticks the picture takes to fade out on the crossing, before the run is won
 };
 
+/** the camp (src/game/camp.js) and the changes of place between it and the road */
+export const CAMP = {
+  fade: 45,                  // ticks the picture takes to go dark on the way down the stair
+  rise: 30,                  // ticks the picture takes to come up from black after any change of place
+};
+
 // Twelve waves, about three minutes for a hand that knows the fight. Each kind arrives alone
 // before it arrives in company; the tenth is a swarm, the last is everything.
 export const WAVES = [
