@@ -103,11 +103,11 @@ export function buildRoom(seed) {
   cluster(104, 88, 1, true); boulder(232, 80, 0, true); cluster(290, 87, 1, true, { squat: 0.75 });      // on the wet shore
   cluster(w - 26, 128, 2, false, { scale: 1.2 }); boulder(w - 46, 176, 1); boulder(w - 72, 100, 1, true); // the east end
   cluster(266, 160, 1, false, { scale: 1.25, squat: 0.9 }); boulder(118, 172, 0);                       // cover on the bank
-  for (let i = 0; i < 26 && props.length < 64; i++) {
+  for (let i = 0; i < 12 && props.length < 64; i++) {
     const x = rng.range(60, w - 60), y = rng.range(104, 182), size = rng.chance(0.3) ? 1 : 0;
     if (Math.hypot(x - F.x, (y - F.y) * 1.5) < 62 || Math.hypot(x - sockets.entrance.x, y - sockets.entrance.y) < 40) continue;
     if (Math.abs(x - C.x) < 34 && y < 120) continue;
-    if (!clear(x, y, 24)) continue;
+    if (!clear(x, y, 34)) continue;
     boulder(x, y, size);
   }
 

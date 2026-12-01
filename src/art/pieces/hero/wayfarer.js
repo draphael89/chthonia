@@ -42,14 +42,14 @@ const STAND = {
   // silhouette from every side
   handL: [-4.3, 0.8, 9.6], handR: [3.9, 2.2, 13.6],
   sword: [0.24, -0.46, 0.86],
-  cloak: [0, 0], tails: [0.1, -0.55, -0.8], tip: [0.5, -1.5, -2.8],
+  cloak: [0, 0], tails: [0.05, -0.3, -0.95], tip: [0.5, -1.5, -2.8],
 };
 const P = (o) => ({ ...STAND, ...o });
 
 function idlePose(f) {
   // breath: the chest rises over two frames and settles over two; the cloth follows a beat late
   const b = [0, 0.45, 0.6, 0.2][f % 4], late = [0.2, 0, 0.45, 0.6][f % 4];
-  return P({ bob: b * 0.7, handL: [-4.3, 0.8, 9.6 + b * 0.4], handR: [3.9, 2.2, 13.6 + b * 0.5], sword: [0.24, -0.46 - late * 0.03, 0.86], tails: [0.1 + late * 0.12, -0.55, -0.8], tip: [0.5, -1.5, -2.8 + late * 0.3] });
+  return P({ bob: b * 0.7, handL: [-4.3, 0.8, 9.6 + b * 0.4], handR: [3.9, 2.2, 13.6 + b * 0.5], sword: [0.24, -0.46 - late * 0.03, 0.86], tails: [0.05 + late * 0.1, -0.3, -0.95], tip: [0.5, -1.5, -2.8 + late * 0.3] });
 }
 
 function runPose(f) {
@@ -116,8 +116,8 @@ export function poseFor(anim, frame) {
 // cape a full step down from it, the tunic dark, the sash the one saturated note.
 const C = {
   hood: R('bone', 5), hoodHi: R('bone', 6), hoodRim: R('bone', 2), collar: R('bone', 0),
-  cape: R('bone', 3), capeHi: R('bone', 4), sleeve: R('bone', 3), sleeveLo: R('bone', 2),
-  skin: R('ash', 3), skinLo: R('ash', 2), eye: R('indigo', 0),
+  cape: R('bone', 2), capeHi: R('bone', 3), sleeve: R('bone', 2), sleeveLo: R('bone', 1),
+  skin: R('ash', 4), skinLo: R('ash', 3), eye: R('indigo', 0),
   thigh: R('indigo', 3), shin: R('indigo', 2), farLeg: R('indigo', 1), wrap: R('bone', 3), wrapLo: R('bone', 2), farWrap: R('bone', 1),
   tunic: R('indigo', 3), tunicLo: R('indigo', 2),
   sash: R('turq', 4), sashHi: R('turq', 5), sashTip: R('turq', 6), trim: R('turq', 3),
@@ -191,7 +191,7 @@ export function buildFigure(pose, facing) {
   }
 
   // head and hood
-  const hc = up([0, 0.5, HEAD]);
+  const hc = up([0, 1.3, HEAD]);
   ell('head', hc, [3.95, 3.8, 3.95], (h) => {
     const l = fr.l(V.sub(h.p, w(hc)));
     const lt = rot(l, -pose.twist * 0.6);
@@ -238,7 +238,7 @@ export function bakeHero(p) {
   const cast = castFigure(HERO.w, HERO.h, HERO.ox, HERO.oy, fig.solids, fig.fr);
   // ink: sash tails two pixels wide thinning to a glowing tip, the blade two wide to a point
   for (const pts of fig.tails) inkStroke(cast, pts, { name: 'tail', width: 2, taper: 0.62, paint: (u) => ({ c: u > 0.8 ? C.sashTip : C.sashHi, e: u > 0.8 ? 0.22 : 0.06 }) });
-  inkStroke(cast, fig.blade, { name: 'blade', width: 2, taper: 0.86, minLen: 7, paint: (u, second) => ({ c: second ? C.blade : C.bladeHi, s: 1, g: 0.9, n: [0, 0.3] }) });
+  inkStroke(cast, fig.blade, { name: 'blade', width: 2, taper: 0.86, minLen: 7, paint: (u, second, over) => ({ c: second ? (over ? C.line : C.blade) : C.bladeHi, s: second && over ? 0 : 1, g: 0.9, n: [0, 0.3] }) });
   const buf = cleanup(cast, { darker, darkest: () => C.line });
   // eyes: only where the face really shows; one pixel each, the darkest thing on the head
   for (const e of fig.eyes) {

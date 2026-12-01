@@ -209,7 +209,7 @@ export function inkStroke(cast, pts, o) {
     if (!buf.inside(x, y)) return;
     const i = y * w + x;
     if (near[i] > wy + 0.4) return;                                   // the figure is in front here
-    const s = o.paint(u, second);
+    const s = o.paint(u, second, buf.covered(x, y));    // `over`: this pixel crosses the figure
     buf.put(x, y, { c: s.c, h: hgt, n: s.n ?? [0, 0.4], e: s.e, s: s.s, g: s.g });
     part[i] = id; near[i] = wy; depth[i] = -wy;
   };

@@ -240,7 +240,7 @@ void main() {
   // levels, each one a shape, their edges wandering with the ground instead of ruled as rings.
   if (ground) {
     float m = max(max(L.r, L.g), L.b);
-    float wob = (vnoise(world * 0.043) - 0.5) * 0.62 + (vnoise(world * 0.15 + 9.0) - 0.5) * 0.2;
+    float wob = (vnoise(world * 0.034) - 0.5) * 0.4 + (vnoise(world * 0.15 + 9.0) - 0.5) * 0.1;
     float lv = m * (1.0 + wob);
     if (lv >= 0.66) L *= (lv < 1.2 ? 0.95 : lv < 2.15 ? 1.6 : 2.7) / max(m, 1e-3);
   }

@@ -22,7 +22,7 @@ export function paintBank(room) {
       // the far bank: ground, with a pale lip where it meets the water, so a fire on it is
       // plainly standing on land
       const lip = far[x] - y, n = fbm(ns ^ 0xf1, x, y * 2, 18);
-      b.put(x, y, { c: lip < 1.2 ? R('bone', 2) : R('silt', lip < 3 ? 3 : n > 0.58 ? 4 : 3), h: 1 + n, s: lip < 3 ? 0.4 : 0, g: 0.6 });
+      b.put(x, y, { c: lip < 1.2 ? R('bone', 2) : R('silt', lip < 3 ? 4 : n > 0.58 ? 6 : 5), h: 1 + n, s: lip < 3 ? 0.4 : 0, g: 0.6 });
       continue;
     }
     const d = y - shore[x];   // > 0 on the near bank, < 0 in the water
@@ -38,8 +38,9 @@ export function paintBank(room) {
     // the near bank. It is not flat: long low swells run across it, so a fire's light breaks
     // along the ground's own shapes instead of in rings.
     const wet = Math.max(0, 1 - d / 17);
-    const patch = fbm(ns, x, y * 1.7, 34);
-    let i = 3 + (patch > 0.6 ? 1 : 0) - (patch < 0.34 ? 1 : 0);
+    // one ground tone, with only a few broad lighter and darker passages: calm under a fight
+    const patch = fbm(ns, x, y * 1.7, 52);
+    let i = 3 + (patch > 0.7 ? 1 : 0) - (patch < 0.24 ? 1 : 0);
     let hgt = 4 + (vnoise(ns ^ 0x2b, x, y * 1.9, 44) - 0.5) * 7.5 + (vnoise(ns ^ 0x2c, x, y * 1.9, 15) - 0.5) * 2.6, spec = wet * 0.55;
     if (wet > 0.72) i = 1; else if (wet > 0.3) i = 2;
     // drift lines: where the water has stood and left its edge, following the shore

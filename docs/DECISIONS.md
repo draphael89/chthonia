@@ -78,4 +78,84 @@ proof. Emberwick's hero is a 16 px silhouette.
 
 ## Step 2: one room and the hero
 
-(entries follow as they are decided)
+**D-11. The room: Apanohuayan's near bank, composed for a fixed vertical frame.** 480×216, so
+the camera pans east-west only and the far bank and the foreground are in every frame.
+Sockets: the way down (west), the offering fire, a clay spit with two pine torches and a
+paper banner where the dog will come ashore, and the dog itself on the far bank. The seed
+varies the shoreline, the stones and the plants. Everything in it is in LORE.md.
+
+**D-12. Firelight on the ground: flat pools, no dither.** Four treatments were tried, each
+judged blind against Emberwick. Smooth falloff snapped to the palette read as "bullseye
+rings" (round 1). Ordered dither on the ground only, plus grain, read as "mechanical stipple"
+and "blotchy" (round 3; a one-variable dither test on two seeds split one each, so it decided
+nothing). The shipped version quantises the ground's light to three warm levels whose edges
+wander with a slow noise and the ground's own swells. Judges still call it rings (round 5).
+This is the least-solved problem in the frame; see D-16.
+
+**D-13. The firelit ramp was measured, not chosen.** Lit clay does not travel along the clay
+ramp I first wrote: it passes between two ramps, which drew a thin red line at every light
+step. `umber` is now eight tones sampled along the path the light equation actually takes.
+`tools/snap-error.mjs` reports how far the snap moves each pixel (mean ΔE 0.02 on this room).
+
+**D-14. The hero: a ray-cast rig with an inked cleanup pass.** One description in the hero's
+own frame gives 8 facings × 29 drawings (idle 4, run 8, dodge 4, three swings 4+4+5) with
+exact normals and height. Over the cast, the blade and sash tails are redrawn as clean pixel
+lines, the silhouette gets one dark line, the feet a contact shadow, and every hero pixel a
+small light of its own. Value plan after the first critique: bright hood, darker cape, dark
+tunic, one turquoise sash. The sword rests over the shoulder at idle so it is in the
+silhouette from every side. Frame data is in `src/game/tuning.js` and `docs/FRAMEDATA.md`.
+
+**D-15. Outlines: actors get one near-black line, props a dark tone of their own material.**
+So the hero and, later, enemies separate from the scenery by line weight as well as value.
+A lit-edge rim in the light pass warms whichever edge of a thing faces a fire.
+
+**D-16. Where step 2 stands against its bars. It misses the art bar.**
+
+Machine gates, all passing (`node tools/check.mjs`, ten checks, each with a control that
+must fail): art bakes the same twice and on palette; palette survives its snap; the danger
+hue cannot be reached from the scene palette; frame data consistent with its table; 200 room
+seeds playable; a 6000-tick random walk with swings and dodges never enters a solid; 232 hero
+drawings bake unclipped with 8 distinct facings each; legs move between opposite strides;
+the sword stays in the right hand; a press acts on the tick it is read, dodge has its 13
+invulnerable ticks and 62 px, dodge cancels a light's recovery and never its startup. In the
+browser: two fresh loads of seed 7 capture identical bytes after 65 ticks, seed 8 differs;
+100% of pixels on palette; 0 danger-hue pixels. The room gate caught a real bug on the way
+(a fractional row index stamped collision half a room sideways).
+
+Targets set in D-10, and what happened:
+- **Rung 1, under 1% orphan pixels: missed.** 2.4% on the final frame (it was 3.0% to 4.7%
+  on earlier ones). `tools/audit.mjs --gate` fails on that number. Sources are pebbles,
+  embers, water dashes and the edges of the light pools.
+- **Rung 2, win a blind A/B against Emberwick in both orders with two model families:
+  missed.** Five rounds, two frames each, both orders: Claude judged all five, Gemini 4 Neon
+  three. All 32 answers chose Emberwick. Confidence on the last round: high on all four.
+  What the judges consistently credit to Chthonia: one unmistakable focal light, a warm/cool
+  split that reads at a glance, and a hero that is easier to find than Emberwick's. What they
+  consistently fault: firelight on open ground reads as rings; boulders are too alike and too
+  evenly spread; the far bank's rocks, fires and dog read as sitting on water; the foreground
+  is a uniform dark band. What they credit to Emberwick: layered depth from near to far, and
+  dense structure everywhere. The 4-value thumbnail test was not run.
+- **Rung 3, zero unfixed remarks on the hero: missed.** Gemini read the first hero correctly
+  cold (what it is, all eight facings, all five animations) and listed ten faults; those were
+  addressed. A fresh Claude read of the revision scored it 4/10, then 5/10 after one more
+  pass, with seven remarks open: the head blows out under firelight; north-ish facings share
+  a silhouette (four of eight facings were "unsure"); the sash reads as legs from behind; the
+  two dash drawings are too alike; the overhead wind-up hides the arms; a stray teal pixel at
+  the waist; uneven steps on one blade diagonal.
+- **Player gate (a fresh observer, one frame, no explanation): passed on meaning, weak on
+  the hero.** The final observer said: a riverbank at night, "calm and sacred, maybe like a
+  burial ground or a ferry landing"; onward is "up the mound, past the torches"; "a spirit dog
+  is waiting on the far side to guide them across"; and yes, it would stop them scrolling.
+  It found the hero at 75% confidence and called it small and low in contrast.
+
+**D-17. What I would do next, before combat.** The misses share a cause: in a top-down view
+the lit floor is most of the frame, and light computed per pixel on a flat floor does not
+read as painted. Emberwick, side-on, has almost no flat lit floor. The fix is more painted
+structure in the ground itself (banks, ledges and drift at different heights, so light has
+edges to catch and cast on) and fewer, larger, grouped stones; a taller far bank with a
+visible shore; and for the hero, a head with a darker face inside a brighter hood and
+asymmetric shoulders so the back facings differ. That is an art pass on this same room, not
+new systems.
+
+Outside-model calls this step (bestiary `look`, Gemini 4 Neon, trigger: judged by eye): five.
+Frame choice; blind A/B rounds 1, 2 and 3; the first hero read.
