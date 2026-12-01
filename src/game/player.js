@@ -33,8 +33,11 @@ export function feetBlocked(x, y, solidAt) {
   return false;
 }
 
+/** baked hero drawings, kept for the life of the page: a new fight makes a new hero, not new drawings */
+const cache = new Map();
+let queue = null;
+
 export function createPlayer() {
-  const cache = new Map();
   const p = {
     x: 0, y: 0, px: 0, py: 0, vx: 0, vy: 0,
     facing: 0, state: 'idle', t: 0, walked: 0, idleTicks: 0, cooldown: 0,
@@ -171,14 +174,14 @@ export function createPlayer() {
      * change the simulation.
      */
     prebake(anims, budgetMs = 4) {
-      if (!p._queue) { p._queue = []; for (const name of Object.keys(anims)) for (let f = 0; f < (anims[name]?.frames ?? 0); f++) for (let facing = 0; facing < 8; facing++) p._queue.push({ anim: name, frame: f, facing }); }
+      if (!queue) { queue = []; for (const name of Object.keys(anims)) for (let f = 0; f < (anims[name]?.frames ?? 0); f++) for (let facing = 0; facing < 8; facing++) queue.push({ anim: name, frame: f, facing }); }
       const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
-      while (p._queue.length) {
-        const a = p._queue.shift(), key = `${a.anim}:${a.frame}:${a.facing}`;
+      while (queue.length) {
+        const a = queue.shift(), key = `${a.anim}:${a.frame}:${a.facing}`;
         if (!cache.has(key)) cache.set(key, bakeArt(p.art, a, 1));
         if (typeof performance !== 'undefined' && performance.now() - t0 > budgetMs) break;
       }
-      return p._queue.length;
+      return queue.length;
     },
   };
   return p;

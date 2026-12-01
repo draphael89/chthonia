@@ -8,7 +8,7 @@
 //                                                                    +smear lays the swing's smear over
 //                                                                    the drawings it shows on
 //   node tools/hero-sheet.mjs --cells "light3:2:4,idle:0:3;run:0:2"  rows (;) of anim:frame:facing cells
-//   options: --scale 3  --modes albedo,snapped,silhouette  --out out/sheets/hero.png  --ground 0x48372b[,0xc8854a]
+//   options: --scale 3  --modes albedo,snapped,game,silhouette (game: lit, snapped without dither, as the game draws sprites)  --out out/sheets/hero.png  --ground 0x48372b[,0xc8854a]
 //            --no-sword (hide the sword, for the facing read)  --labels (name each row)
 
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -18,7 +18,7 @@ import '../src/art/index.js';
 import { bakeArt } from '../src/art/registry.js';
 import { ANIMS, HERO } from '../src/art/pieces/hero/wayfarer.js';
 import { renderPreview } from '../src/art/preview.js';
-import { RAMPS } from '../src/engine/palette.js';
+import { RAMPS, snap, buildLut } from '../src/engine/palette.js';
 import { VERBS, SMEAR_LINGER, verbFrame } from '../src/game/tuning.js';
 import { encodePng } from './png.mjs';
 import { Img } from './image.mjs';
@@ -60,7 +60,15 @@ const modes = (has('--all') ? ['albedo'] : MODES).flatMap((m) => (m === 'silhoue
 const cols = Math.max(...cells.map((r) => r.length)), rows = cells.length * modes.length;
 const cw = CROP.w * S, ch = CROP.h * S, pad = 2, lw = LABELS ? 120 : 0;
 const img = new Img(lw + pad + cols * (cw + pad), pad + rows * (ch + pad), 0x16151c);
+const LUT = buildLut();
 function view(buf, mode) {
+  // 'game': lit and snapped the way the game draws a sprite, to the nearest palette colour
+  // with no dither (the game dithers open ground only)
+  if (mode === 'game') {
+    const px = renderPreview(buf, 'lit');
+    for (let i = 0; i < buf.w * buf.h; i++) if (px[i * 4 + 3]) { const c = snap(px[i * 4], px[i * 4 + 1], px[i * 4 + 2], 0, 0, 0, LUT); px[i * 4] = c >> 16; px[i * 4 + 1] = (c >> 8) & 255; px[i * 4 + 2] = c & 255; }
+    return px;
+  }
   if (mode !== 'silhouette') return renderPreview(buf, mode);
   const out = new Uint8ClampedArray(buf.w * buf.h * 4);
   for (let i = 0; i < buf.w * buf.h; i++) if (buf.color[i * 4 + 3]) { out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = 10; out[i * 4 + 3] = 255; }

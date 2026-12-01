@@ -13,11 +13,13 @@ import { telegraphAt } from './telegraph.js';
 import { buildNav } from './nav.js';
 
 /**
- * @param {{ seed: number, room: ReturnType<import('../world/room.js').buildRoom>, waves?: boolean }} o
+ * @param {{ seed: number, room: ReturnType<import('../world/room.js').buildRoom>, waves?: boolean, holds?: number }} o
+ *   waves: false gives a quiet room with nothing in it. holds: scales how long the world freezes
+ *   on a blow and how long it runs slow (1 by default; 0.5 with reduced motion)
  */
 export function createSim(o) {
   const room = o.room, rng = createRng(hashInts(o.seed, 0xc0ba7));
-  const player = createPlayer();
+  const player = createPlayer(), hold = (n) => Math.ceil(n * S.holds);
   player.place(room.sockets.entrance.x, room.sockets.entrance.y);
   player.facing = 2;
   const solidAt = (x, y) => x < 0 || y < 0 || x >= room.w || y >= room.h || room.solid[y * room.w + x] === 1;
@@ -25,6 +27,8 @@ export function createSim(o) {
   /** the hero's feet box against the room (the same box player.js walks with) */
   const feetBlocked = (x, y) => boxBlocked(x, y, solidAt);
   const nav = buildNav(room);
+  /** walking distance from the room's entrance: the open bank, as against the pockets behind stones and reeds */
+  const mainGround = nav.flood(room.sockets.entrance.x, room.sockets.entrance.y);
   /** walking distances to the hero, redone when the hero changes cell */
   let heroFlood = null, heroCell = -2;
   const S = {
@@ -37,7 +41,7 @@ export function createSim(o) {
     tokens: { max: 1, held: new Set(), lastStart: -999, lastImpact: -999 },
     wave: 0, phase: o.waves === false ? 'calm' : 'lull', lull: 150, result: null,
     /** steps left frozen after a blow; steps left at half speed after the blow that ends a wave */
-    hitstop: 0, slow: 0, swing: 0, swingHit: new Set(), lastState: 'idle',
+    hitstop: 0, slow: 0, holds: o.holds ?? 1, swing: 0, swingHit: new Set(), lastState: 'idle',
     /** a press is remembered here, and the count does not run down while the world is frozen */
     buf: { attack: 0, heavy: 0, dodge: 0 },
     events: /** @type {any[]} */ ([]),
@@ -51,16 +55,20 @@ export function createSim(o) {
   function spawnWave(n) {
     const list = WAVES[n - 1];
     S.tokens.max = tokensFor(n);
+    // nothing rises where the open bank cannot be walked to from, or the wave could never end
+    const reach = mainGround;
     for (const kind of list) {
       // rise somewhere open, well away from the hero
-      let x = 0, y = 0;
-      for (let tries = 0; tries < 60; tries++) {
+      let x = 0, y = 0, found = false;
+      for (let tries = 0; tries < 200 && !found; tries++) {
         x = rng.range(24, room.w - 24); y = ENEMIES[kind].flies ? rng.range(36, 70) : rng.range(100, 190);
-        const far = Math.hypot(x - player.x, y - player.y) >= TOKENS.spawnDistance - tries;
-        const clear = ENEMIES[kind].flies || (!solidAt(Math.round(x), Math.round(y)) && !solidAt(Math.round(x + 8), Math.round(y)) && !solidAt(Math.round(x - 8), Math.round(y)) && !solidAt(Math.round(x), Math.round(y - 5)));
+        const far = Math.hypot(x - player.x, y - player.y) >= TOKENS.spawnDistance - tries * 0.5;
+        const clear = ENEMIES[kind].flies || (nav.reaches(reach, x, y, ENEMIES[kind].r) && !solidAt(Math.round(x), Math.round(y)) && !solidAt(Math.round(x + 8), Math.round(y)) && !solidAt(Math.round(x - 8), Math.round(y)) && !solidAt(Math.round(x), Math.round(y - 5)));
         const apart = S.enemies.every((e) => Math.hypot(e.x - x, e.y - y) > 26);
-        if (far && clear && apart) break;
+        found = far && clear && apart;
       }
+      // no such place in 200 tries (it has never happened): rise beside the hero's own ground, never in a pocket
+      if (!found && !ENEMIES[kind].flies) { x = player.x + (player.x < room.w / 2 ? 60 : -60); y = player.y; S.violations.push(`tick ${S.tick}: no reachable place found for a ${kind} to rise`); }
       const e = spawnEnemy(S.nextId++, kind, x, y, rng);
       S.enemies.push(e); emit({ type: 'spawn', id: e.id, kind, x, y });
     }
@@ -82,7 +90,7 @@ export function createSim(o) {
     S.stun = HERO_STATS.stun; S.mercy = HERO_STATS.protected;
     S.shove = { dx, dy, t: 0, ticks: HERO_STATS.shoveTicks, px: HERO_STATS.shove };
     player.interrupt?.('hurt');
-    S.hitstop = Math.max(S.hitstop, FEEDBACK.hurt.hitstop);
+    S.hitstop = Math.max(S.hitstop, hold(FEEDBACK.hurt.hitstop));
     emit({ type: 'hurt', x: player.x, y: player.y, dir: [dx, dy], by: e.kind, damage: a.damage });
     if (S.hp <= 0) { S.hp = 0; S.phase = 'dead'; S.result = 'dead'; player.interrupt('dead'); emit({ type: 'dead' }); }
   }
@@ -153,8 +161,8 @@ export function createSim(o) {
       if (landed) {
         // the blow that empties the wave lands hardest of all
         const last = killed && S.phase === 'fight' && S.enemies.every((e) => e.state === 'dead');
-        S.hitstop = Math.max(S.hitstop, FEEDBACK.tier[hit.tier].hitstop + (killed ? FEEDBACK.kill.hitstop : 0) + (last ? FEEDBACK.last.hitstop : 0));
-        if (last) { S.slow = FEEDBACK.last.slow; emit({ type: 'last', x: player.x, y: player.y }); }
+        S.hitstop = Math.max(S.hitstop, hold(FEEDBACK.tier[hit.tier].hitstop + (killed ? FEEDBACK.kill.hitstop : 0) + (last ? FEEDBACK.last.hitstop : 0)));
+        if (last) { S.slow = hold(FEEDBACK.last.slow); emit({ type: 'last', x: player.x, y: player.y }); }
       }
     }
 

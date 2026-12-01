@@ -239,15 +239,18 @@ export function poseFor(anim, frame, facing) {
 // face inside it two full steps darker with one cheek catching light, the cape a step down
 // from the hood, the tunic dark, the sash knot the one saturated note.
 const C = {
-  hood: R('bone', 5), hoodHi: R('bone', 6), hoodRim: R('bone', 3), collar: R('bone', 0),
+  hood: R('bone', 5), hoodHi: R('bone', 6), hoodFar: R('ash', 4), hoodRim: R('bone', 3), collar: R('bone', 0),
   cape: R('bone', 2), capeHi: R('bone', 3), sleeve: R('bone', 2), sleeveLo: R('bone', 1),
   skin: R('ash', 4), face: R('ash', 2), faceLo: R('ash', 1), cheek: R('ash', 3), eye: R('indigo', 0),
-  thigh: R('indigo', 3), shin: R('indigo', 2), farLeg: R('indigo', 1), wrap: R('bone', 3), wrapLo: R('bone', 2), farWrap: R('bone', 1), sole: R('umber', 1),
+  // the nearer leg a step lighter than before, so a stride reads against its own shadow
+  thigh: R('indigo', 4), shin: R('indigo', 3), farLeg: R('indigo', 1), wrap: R('bone', 3), wrapLo: R('bone', 2), farWrap: R('bone', 1), sole: R('umber', 1),
   tunic: R('indigo', 3), tunicLo: R('indigo', 2), belt: R('turq', 2),
   sash: R('turq', 4), sashHi: R('turq', 5), sashTip: R('turq', 6),
   blade: R('obsidian', 3), bladeHi: R('obsidian', 6), guard: R('turq', 3), grip: R('indigo', 1),
   line: R('umber', 0), shadow: R('silt', 0),
 };
+/** where the hood's light comes from: the viewer's upper left */
+const HOOD_KEY = V.unit([-0.55, 0.45, 0.7]);
 const rampIndex = new Map();
 for (const r of Object.values(RAMPS)) r.forEach((c, i) => rampIndex.set(c, [r, i]));
 const darker = (c) => { const k = rampIndex.get(c); return k ? k[0][Math.max(0, k[1] - 1)] : c; };
@@ -341,6 +344,9 @@ export function buildFigure(pose, facing) {
   // head and hood. The face sits deep in the hood: two steps darker than it, one continuous
   // brow shadow under the rim, one cheek catching light on the side nearer the viewer.
   const hc = up([0, 1.3, HEAD]), cheekSide = sideNear > 0.15 ? 1 : -1;
+  // the hood shaded as a form in three planes: lit toward the viewer's upper left, the far
+  // side a step darker and cooler
+  const hoodTone = (n) => { const d = V.dot(n, HOOD_KEY); return d > 0.72 ? C.hoodHi : d > 0.3 ? C.hood : C.hoodFar; };
   // where the face points: with the shoulders, plus `look` when the head stays on the target
   const faceYaw = pose.twist * 0.6 + (pose.look ?? 0), headYaw = pose.twist + (pose.look ?? 0);
   ell('head', hc, [3.95, 3.8, 3.95], (h) => {
@@ -354,19 +360,18 @@ export function buildFigure(pose, facing) {
     }
     if (lt[1] > 1.0 && lt[2] < 2.2) return { c: C.hoodRim };              // the hood's rim
     if (lt[2] < -2.6) return { c: C.hoodRim };                            // and its underside, over the collar
-    return { c: lt[2] > 2.3 ? C.hoodHi : C.hood };
+    return { c: hoodTone(h.n) };
   });
   // the brow and nose: a small plane that stands one pixel proud of the face in profile
   ell('head', V.add(hc, rot([0, 3.55, -0.2], faceYaw)), [0.6, 0.95, 0.75], (h) => ({ c: h.n[2] > 0.3 ? C.cheek : C.face }));
-  // the hood's tail hangs down the back, well off-centre to the left, and swings a beat behind
-  // the head: from behind it breaks the round of the hood and says which way the head turns
-  // the hood's peak leans back and to the left, so the top of the head points somewhere
-  const pk = up([-0.3, -0.6, HEAD + 3.2]), pk2 = V.add(pk, rot([-1.1, -1.3, 1.5], headYaw));
-  const pk3 = V.add(pk2, rot([-0.9 + pose.tip[0] * 0.15, -0.8 + pose.tip[1] * 0.15, -0.2], headYaw));
-  cap('head', pk, pk2, 1.05, (h) => ({ c: h.n[2] > 0.3 ? C.hoodHi : C.hood }));
-  cap('head', pk2, pk3, 0.6, (h) => ({ c: h.n[2] > 0.3 ? C.hood : C.hoodRim }));
-  const tipA = up([-1.3, -3.0, HEAD + 0.6]), tipB = V.add(tipA, rot(pose.tip, pose.twist));
-  cap('hood', tipA, tipB, 0.95, (h) => ({ c: h.n[2] > 0.4 ? C.hoodHi : C.hood }));
+  // the hood's point: short and soft, leaning back off the crown, no more than a pixel above
+  // the dome's line
+  const pk = up([-0.2, -1.2, HEAD + 2.4]), pk2 = V.add(pk, rot([-0.4 + pose.tip[0] * 0.06, -1.3, 0.2], headYaw));
+  cap('head', pk, pk2, 1.0, (h) => ({ c: hoodTone(h.n) }));
+  // the hood's tail hangs down the back, off-centre to the left, a beat behind the head, and
+  // stands a little off the cape so a line of shadow separates them
+  const tipA = up([-1.3, -3.3, HEAD + 0.3]), tipB = V.add(tipA, rot([pose.tip[0], pose.tip[1] - 0.5, pose.tip[2]], pose.twist));
+  cap('hood', tipA, tipB, 1.1, (h) => ({ c: V.dot(h.n, HOOD_KEY) > 0.35 ? C.hood : C.hoodFar }));
 
   // the sash: a muted belt, and one bright knot at the left hip with two tails. The short tail
   // lies over the tunic; the long one streams and breaks the silhouette.
@@ -376,9 +381,10 @@ export function buildFigure(pose, facing) {
   const td = V.unit(pose.tails), lag = [pose.cloak[0] * 0.3, pose.cloak[1] * 0.3];
   const short = [V.add(knot, [-0.5, -0.3, -0.6]), V.add(knot, [-0.75 + lag[0] * 0.5, -0.4 + lag[1] * 0.5, -2.4])];
   const long = [V.add(knot, [-0.3, -0.6, -0.3])];
-  for (let k = 1; k <= 3; k++) {
-    const prev = long[k - 1], droop = td[2] > -0.5 ? -0.15 * k * k : 0, n = 2.1;
-    long.push([prev[0] + td[0] * n + lag[0] * 0.3, prev[1] + td[1] * n + lag[1] * 0.3, Math.max(0.9, prev[2] + td[2] * n + droop)]);
+  // four short segments, each turned a little further than the last, so the ribbon curves
+  for (let k = 1; k <= 4; k++) {
+    const prev = long[k - 1], droop = td[2] > -0.5 ? -0.09 * k * k : 0, n = 1.6, d = rot(td, -0.32 * (k - 1));
+    long.push([prev[0] + d[0] * n + lag[0] * 0.22, prev[1] + d[1] * n + lag[1] * 0.22, Math.max(0.9, prev[2] + d[2] * n + droop - 0.12 * (k - 1))]);
   }
   const tails = { short: short.map(w), long: long.map(w) };
 
@@ -402,6 +408,53 @@ export function bladeScreen(pose, facing) {
   return strokeScreen(buildFigure(pose, facing).blade, HERO.ox, HERO.oy, BLADE_MIN);
 }
 
+/**
+ * The cluster pass a pixel artist makes after the cleanup: inside the figure, a pixel whose
+ * colour matches none of its four neighbours takes the commonest of theirs (the blade and the
+ * sash are lines and keep their own pixels); then every patch of one colour on one part gets
+ * one normal, its average, so the room's light falls on it as a plane, not as speckle.
+ * @param {PixelBuf} buf @param {ReturnType<typeof castFigure>} cast @param {number[][]} [keep] pixels left alone (the eyes)
+ */
+function tidy(buf, cast, keep = []) {
+  const { w, h } = buf, part = cast.part;
+  const skip = new Set(['blade', 'tail', 'knot'].map((n) => cast.names.indexOf(n)).filter((i) => i >= 0));
+  const col = (i) => (buf.color[i * 4 + 3] ? (buf.color[i * 4] << 16) | (buf.color[i * 4 + 1] << 8) | buf.color[i * 4 + 2] : -1);
+  const kept = new Set(keep.map(([x, y]) => y * w + x));
+  for (let pass = 0; pass < 4; pass++) {
+    let fixed = 0;   // in place, so two strays side by side do not just swap colours
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x, c = col(i);
+      if (c < 0 || skip.has(part[i]) || kept.has(i)) continue;
+      const nb = [i - 1, i + 1, i - w, i + w];
+      if (nb.some((j) => col(j) < 0) || nb.some((j) => col(j) === c)) continue;
+      const count = new Map();
+      for (const j of nb) if (!skip.has(part[j])) count.set(col(j), (count.get(col(j)) ?? 0) + 1 + (part[j] === part[i] ? 0.5 : 0));
+      // hemmed in by the blade or the sash: take a diagonal neighbour's colour; failing that,
+      // the pixel joins the line beside it
+      if (!count.size) for (const j of [i - w - 1, i - w + 1, i + w - 1, i + w + 1]) if (col(j) >= 0 && !skip.has(part[j])) count.set(col(j), (count.get(col(j)) ?? 0) + 1);
+      if (!count.size) for (const j of nb) count.set(col(j), (count.get(col(j)) ?? 0) + 1);
+      buf.tint(x, y, [...count.entries()].sort((a, b) => b[1] - a[1])[0][0]); fixed++;
+    }
+    if (!fixed) break;
+  }
+  // one normal per patch
+  const seen = new Uint8Array(w * h);
+  for (let s0 = 0; s0 < w * h; s0++) {
+    if (seen[s0] || col(s0) < 0 || part[s0] < 0 || skip.has(part[s0]) || !buf.nlock[s0]) continue;
+    const c = col(s0), p = part[s0], stack = [s0], cells = [];
+    seen[s0] = 1;
+    while (stack.length) {
+      const i = stack.pop(); cells.push(i);
+      const x = i % w;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < w * h && !seen[j] && part[j] === p && col(j) === c && buf.nlock[j]) { seen[j] = 1; stack.push(j); }
+    }
+    let nx = 0, ny = 0;
+    for (const i of cells) { nx += buf.data[i * 4 + 2]; ny += buf.data[i * 4 + 3]; }
+    nx = Math.round(nx / cells.length); ny = Math.round(ny / cells.length);
+    for (const i of cells) { buf.data[i * 4 + 2] = nx; buf.data[i * 4 + 3] = ny; }
+  }
+}
+
 /** bake one frame: cast, ink, clean up, then the accents a pixel artist would place by hand */
 export function bakeHero(p) { return bakeHeroDetail(p).buf; }
 
@@ -416,15 +469,17 @@ export function bakeHeroDetail(p) {
   const cast = castFigure(HERO.w, HERO.h, HERO.ox, HERO.oy, fig.solids, fig.fr);
   // ink: the short tail darker and lying on the cloth, the long one bright to a glowing tip
   inkStroke(cast, fig.tails.short, { name: 'tail', width: 2, taper: 0.5, paint: (u) => ({ c: u > 0.6 ? C.sashHi : C.sash, e: 0.04 }) });
-  inkStroke(cast, fig.tails.long, { name: 'tail', width: 2, taper: 0.55, paint: (u) => ({ c: u > 0.78 ? C.sashTip : C.sashHi, e: u > 0.78 ? 0.2 : 0.06 }) });
+  // the long tail: two pixels wide from the knot, one at the end, its tip a step darker
+  inkStroke(cast, fig.tails.long, { name: 'tail', width: 2, taper: 0.72, paint: (u) => ({ c: u > 0.8 ? C.sash : C.sashHi, e: 0.06 }) });
   // the blade: a bright edge over a cool dark back on every drawing, so it holds on any ground
-  if (!p.noSword) inkStroke(cast, fig.blade, { name: 'blade', width: 2, taper: 0.86, minLen: BLADE_MIN, paint: (u, second, over) => ({ c: second ? (over ? C.line : C.blade) : C.bladeHi, s: second ? 0.2 : 1, g: 0.9, n: [0, 0.3] }) });
-  const buf = cleanup(cast, { darker, darkest: () => C.line });
+  if (!p.noSword) inkStroke(cast, fig.blade, { name: 'blade', width: 2, taper: 0.86, minLen: BLADE_MIN, paint: (u, second, over) => (second ? { c: over ? C.line : C.blade, s: 0.2, g: 0.9, n: [0, 0.3] } : { c: C.bladeHi, e: 0.38, s: 1, g: 0.9, n: [0, 0.3] }) });
+  const buf = cleanup(cast, { darker, darkest: () => C.line, bare: ['blade'] });
   // eyes: only where the face really shows; one pixel each, the darkest thing on the head
+  const eyes = [];
   for (const e of fig.eyes) {
     const x = Math.floor(HERO.ox + e[0]), y = Math.floor(HERO.oy + e[1] * KY - e[2]);
     const q = buf.get(x, y);
-    if (q && (q.c === C.face || q.c === C.cheek)) buf.tint(x, y, C.eye);
+    if (q && (q.c === C.face || q.c === C.cheek)) { buf.tint(x, y, C.eye); eyes.push([x, y]); }
   }
   // the hero is never lost: a little light of their own on every pixel
   for (let i = 0; i < buf.w * buf.h; i++) if (buf.color[i * 4 + 3] && buf.data[i * 4 + 1] < 28) buf.data[i * 4 + 1] = 28;
@@ -435,7 +490,8 @@ export function bakeHeroDetail(p) {
     const dx = (x + 0.5 - cx) / 6.6, dy = (y + 0.5 - cy) / 2.3;
     if (dx * dx + dy * dy <= 1 && buf.inside(x, y) && !buf.covered(x, y)) buf.put(x, y, { c: C.shadow, h: 0, n: [0, 0] });
   }
-  return { buf, cast, fig, pose };
+  tidy(buf, cast, eyes);
+  return { buf, cast, fig, pose, eyes };
 }
 
 registerArt({

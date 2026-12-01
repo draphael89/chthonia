@@ -1,6 +1,11 @@
-// Ties the pieces together: builds the room, runs the hero, and draws. Exposes window.__game
+// Ties the pieces together: builds the room, runs the fight, and draws. Exposes window.__game
 // so tools and bots can step, capture and drive input deterministically. The simulation is
 // the same fixed 60 Hz loop whether a person or a script is playing.
+//
+// The fight itself (src/game/sim.js) knows nothing about drawing or sound. Each tick this file
+// hands it the presses, reads back the events it emitted (a hit, a kill, a wind-up starting),
+// and makes them seen, heard and felt. Everything here that only decorates (sparks, shake,
+// embers) has its own random stream and its own clock, so it can never change the fight.
 
 import { createRenderer, VIEWS, FX } from '../engine/renderer.js';
 import { createInput } from '../engine/input.js';
@@ -13,8 +18,14 @@ import { buildRoom } from '../world/room.js';
 import { bakeRoom } from '../world/bake.js';
 import { bakeArt, getArt } from '../art/registry.js';
 import { ANIMS } from '../art/pieces/hero/wayfarer.js';
-import { createPlayer, facingVec } from './player.js';
-import { BUFFER, VERBS } from './tuning.js';
+import { CREATURE_ANIMS, CREATURE_SIZE } from '../art/pieces/mictlan/creatures.js';
+import { facingVec } from './player.js';
+import { VERBS, HITS, FEEDBACK } from './tuning.js';
+import { ENEMIES, WAVES } from './fight-tuning.js';
+import { createSim } from './sim.js';
+import { paintTelegraphs } from './telegraph.js';
+import { paintHud } from './hud.js';
+import { skilled, MASHERS } from './bots.js';
 
 /**
  * The room's light, besides its fires. Mictlan is "the place with no smoke hole", so there is
@@ -28,11 +39,18 @@ const MIST = { amount: 0.3, top: 9, color: [0.42, 0.52, 0.6] };
 /** shadow id of the hero: its own footprint never shadows it */
 const HERO_ID = 255;
 const GHOST_EVERY = 3, GHOST_LIFE = 11;
+/** which swing sound each verb makes, and how it is pitched and weighted */
+const SWING = { light1: ['swing1', 1, 1], light2: ['swing2', 1, 1], light3: ['swing3', 1, 1], dashStrike: ['swing1', 1.3, 0.9], heavy: ['swing3', 0.7, 1.3], heavyChain: ['swing3', 0.75, 1.25] };
+/** how each enemy's wind-up is pitched: the big one low, the small one high */
+const TELE_RATE = { centipede: 1, owl: 1.3, scorpion: 0.7 };
 
 /**
  * @param {{ canvas: HTMLCanvasElement, seed: number, view?: string, paused?: boolean, scale?: number, res?: { w: number, h: number },
  *   lightGain?: number, lightRadius?: number, ambient?: number[], dither?: number, fx?: Record<string, boolean>, mute?: boolean,
- *   onStatus?: (s: { seed: number, state: string }) => void }} o
+ *   calm?: boolean, motion?: 'full' | 'reduced', hud?: boolean,
+ *   onStatus?: (s: { seed: number, state: string, text: string }) => void }} o
+ *   calm: the room with nothing in it (for looking at the art). motion 'reduced': no shake, no
+ *   kick, softer flashes, and the world holds half as long on a blow.
  */
 export function createGame(o) {
   const renderer = createRenderer(o.canvas, { scale: o.scale, w: o.res?.w, h: o.res?.h, fx: o.fx });
@@ -40,44 +58,70 @@ export function createGame(o) {
   const input = createInput();
   // sound is output only: nothing in the simulation ever reads it
   const audio = createAudio({ seed: o.seed, muted: !!o.mute });
-  const player = createPlayer();
   const runSeed = o.seed >>> 0;
   const lightGain = o.lightGain ?? 1, radiusGain = o.lightRadius ?? 1;
   const ambient = o.ambient ?? AMBIENT;
+  let motion = o.motion === 'reduced' ? 'reduced' : 'full';
 
   let view = VIEWS.includes(o.view ?? '') ? o.view : 'final';
+  /** `ticks` counts every update, whether or not the fight moved: the clock everything decorative is drawn on */
   let state = 'loading', ticks = 0;
   /** @type {ReturnType<typeof bakeRoom> | null} */ let world = null;
+  /** @type {ReturnType<typeof createSim> | null} */ let sim = null;
+  /** @type {ReturnType<typeof createSim>['player'] | null} */ let player = null;
+  /** how many fights have been started on this page; did the fight move on the last update; updates since it ended */
+  let attempt = 0, advanced = true, over = 0, statusKey = '';
+  /** a rule-made player holding the controls instead of the keys (the demo, and captures of real fights) */
+  let auto = null, autoMem = {};
   let propSprites = [];
   /** renderer sprites, made once per drawing and kept */
   const spriteCache = new Map();
   const sprite = (key, make) => { let s = spriteCache.get(key); if (!s) { s = renderer.createSprite(make()); spriteCache.set(key, s); } return s; };
+  /** baked creature drawings, kept for the life of the page, and the list still to bake ahead of need */
+  const creatureBufs = new Map();
+  const creatureBuf = (kind, anim, frame, facing) => { const k = `${kind}:${anim}:${frame}:${facing}`; let b = creatureBufs.get(k); if (!b) { b = bakeArt(`mictlan.${kind}`, { anim, frame, facing }, 1); creatureBufs.set(k, b); } return b; };
+  let creatureQueue = null;
   /** dodge afterimages: where the hero was, and which drawing */
   let ghosts = [];
   let toBake = 1;
   /** the dog on the far bank: waits, and rises and comes to the water when you reach the landing */
   let dog = { state: 'wait', t: 0, ox: 0, oy: 0, greeted: false, away: 0 };
   let lastStepFrame = -1;
-  // embers: light only, so they have their own random stream and never touch the simulation's
-  let embers = [], emberRng = createRng(1);
-  const fxBuf = new PixelBuf(VIEW_W, VIEW_H);
-  let fxSprite = null;
+  // ---- how a blow is felt: all of it decoration, on its own random stream ----
+  /** shake level 0..1; the view's push along the last blow, in px; ticks the lost flame shows white */
+  let trauma = 0, kick = { x: 0, y: 0 }, hurtFlash = 0;
+  /** short animated drawings (spark, ash, the mark where something rises) */
+  let bursts = [];
+  /** single-pixel debris: chips off a struck body, ash, dust kicked up by a dodge */
+  let motes = [];
+  /** the light a blow throws for a few ticks */
+  let flashes = [];
+  let embers = [], fxRng = createRng(1);
+  const fxBuf = new PixelBuf(VIEW_W, VIEW_H), teleBuf = new PixelBuf(VIEW_W, VIEW_H), hudBuf = new PixelBuf(VIEW_W, VIEW_H);
+  let fxSprite = null, teleSprite = null, hudSprite = null, hudKey = '';
+  let lastShift = { x: 0, y: 0 };
 
   function enterRoom(seed) {
     world = bakeRoom(buildRoom(seed));
-    renderer.disposeSprites(); spriteCache.clear(); fxSprite = null;
+    renderer.disposeSprites(); spriteCache.clear(); fxSprite = teleSprite = hudSprite = null; hudKey = '';
     renderer.setLayer(world.layer);
     renderer.setOccluders(world.occ);
     propSprites = world.sprites.map((s) => ({ ...s, sprite: renderer.createSprite(s.buf), frameSprites: s.frames?.map((f) => renderer.createSprite(f)) }));
     for (const s of propSprites) if (s.art === 'mictlan.dog') s.dogSprites = [0, 1, 2, 3, 4].map((pose) => renderer.createSprite(bakeArt('mictlan.dog', { pose }, 1)));
-    const st = world.room.sockets.entrance;
-    player.place(st.x, st.y);
-    player.facing = 2;
-    ghosts = []; embers = []; emberRng = createRng(hashInts(seed, 0xe3be));
+    embers = []; fxRng = createRng(hashInts(seed, 0xe3be));
     dog = { state: 'wait', t: 0, ox: 0, oy: 0, greeted: false, away: 0 };
-    snapCamera();
+    startFight();
     state = 'play';
-    status();
+    status(true);
+  }
+
+  /** a new fight in the same room: full health, the first wave a breath away */
+  function startFight() {
+    sim = createSim({ seed: hashInts(runSeed, 0xf19, attempt), room: world.room, waves: !o.calm, holds: motion === 'reduced' ? 0.5 : 1 });
+    player = sim.player;
+    advanced = true; over = 0; trauma = 0; kick = { x: 0, y: 0 }; hurtFlash = 0;
+    ghosts = []; bursts = []; motes = []; flashes = [];
+    snapCamera();
   }
 
   // ---- camera --------------------------------------------------------------------
@@ -92,29 +136,83 @@ export function createGame(o) {
   }
   function snapCamera() { const t = cameraTarget(1); cam.x = t.x; cam.y = t.y; }
 
-  // ---- simulation ------------------------------------------------------------------
-  const solidAt = (x, y) => !world || x < 0 || y < 0 || x >= world.room.w || y >= world.room.h || world.room.solid[y * world.room.w + x] === 1;
+  // ---- what the fight's events look, sound and feel like -------------------------------
+  const panOf = (x) => Math.max(-1, Math.min(1, (x - cam.x - VIEW_W / 2) / (VIEW_W / 2))) * 0.6;
+  const shakeBy = (amount) => { trauma = Math.min(1, trauma + amount); };
+  const kickBy = (dir, px) => { if (motion === 'reduced') return; kick.x += dir[0] * px; kick.y += dir[1] * px * 0.6; };
+  /** throw n motes from (x, y, z) along `dir` (or all round, with no dir) */
+  function throwMotes(n, x, y, z, dir, o2) {
+    for (let i = 0; i < n; i++) {
+      const a = dir ? Math.atan2(dir[1], dir[0]) + fxRng.range(-o2.spread, o2.spread) : fxRng.range(0, Math.PI * 2), sp = fxRng.range(o2.speed[0], o2.speed[1]);
+      motes.push({ x: x + fxRng.range(-2, 2), y: y + fxRng.range(-1, 1), z: z + fxRng.range(0, 4), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.6, vz: fxRng.range(o2.up[0], o2.up[1]), g: o2.g, life: 0, max: fxRng.int(o2.life[0], o2.life[1]), tones: o2.tones, e: o2.e ?? 0 });
+    }
+  }
+  const CHIP = { spread: 0.7, speed: [50, 130], up: [30, 90], g: 260, life: [14, 26], tones: [RAMPS.ash[4], RAMPS.ash[3], RAMPS.stone[4]] };
+  const GLINT = { spread: 0.5, speed: [70, 170], up: [20, 70], g: 200, life: [6, 12], tones: [RAMPS.bone[6], RAMPS.turq[6], RAMPS.turq[4]], e: 1 };
+  const ASH = { spread: 0, speed: [6, 30], up: [14, 46], g: 22, life: [26, 54], tones: [RAMPS.ash[4], RAMPS.ash[3], RAMPS.ash[2]] };
+  const DUST = { spread: 2.4, speed: [8, 28], up: [6, 22], g: 60, life: [12, 22], tones: [RAMPS.silt[5], RAMPS.silt[4], RAMPS.silt[3]] };
+
+  function onEvent(ev) {
+    const pan = ev.x !== undefined ? panOf(ev.x) : 0;
+    switch (ev.type) {
+      case 'spawn': bursts.push({ art: 'fx.spawn', x: ev.x, y: ev.y, frames: 4, per: 10, age: 0, params: {} }); audio.play('spawn', { pan }); break;
+      case 'tele': audio.play('tele', { pan, rate: TELE_RATE[ev.kind] ?? 1 }); break;
+      case 'strike': audio.play('strike', { pan, rate: TELE_RATE[ev.kind] ?? 1 }); break;
+      case 'dodge': audio.play('dodge', { pan }); throwMotes(5, ev.x, ev.y, 0, null, DUST); break;
+      case 'hit': {
+        const f = FEEDBACK.tier[ev.tier];
+        shakeBy(f.trauma); kickBy(ev.dir, f.kick);
+        audio.play(`hit${ev.tier + 1}`, { pan });
+        bursts.push({ art: 'fx.spark', x: ev.x, y: ev.y - 7 - ev.z, frames: 4, per: 2, age: 0, params: { tier: ev.tier, dir: ev.facing }, top: true });
+        throwMotes([4, 7, 12][ev.tier], ev.x, ev.y, 6 + ev.z, ev.dir, CHIP);
+        throwMotes([3, 5, 9][ev.tier], ev.x, ev.y, 8 + ev.z, ev.dir, GLINT);
+        flashes.push({ x: ev.x, y: ev.y, z: 10 + ev.z, radius: 46 + 18 * ev.tier, intensity: 1.2 + 0.6 * ev.tier, age: 0, life: 5 + ev.tier * 2 });
+        // a wind-up broken by the blow: the loudest thing a sword can do here
+        if (ev.broke) { audio.play('hit3', { pan, rate: 0.8, gain: 0.8 }); shakeBy(0.15); throwMotes(8, ev.x, ev.y, 8 + ev.z, null, CHIP); }
+        break;
+      }
+      case 'kill':
+        shakeBy(FEEDBACK.kill.trauma); audio.play('kill', { pan });
+        bursts.push({ art: 'fx.ash', x: ev.x, y: ev.y - ev.z, frames: 5, per: 5, age: 0, params: {} });
+        throwMotes(16, ev.x, ev.y, 4 + ev.z, null, ASH); throwMotes(6, ev.x, ev.y, 6 + ev.z, ev.dir, CHIP);
+        break;
+      case 'last': shakeBy(FEEDBACK.last.trauma); break;
+      case 'hurt':
+        shakeBy(FEEDBACK.hurt.trauma); kickBy(ev.dir, FEEDBACK.hurt.kick); audio.play('hurt', { pan });
+        hurtFlash = 16; throwMotes(8, ev.x, ev.y, 10, ev.dir, CHIP);
+        break;
+      case 'cleared': audio.play('wave'); break;
+      case 'dead': audio.play('dead'); break;
+    }
+  }
 
   function update(dt) {
     ticks++;
     input.update();
     if (input.pressed('view')) view = VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length];
-    if (state !== 'play' || !world) return;
-    player.update(dt, {
-      axis: input.axis(),
-      attack: input.buffered('attack', BUFFER.attack), dodge: input.buffered('dodge', BUFFER.dodge),
-      consume: (a) => input.consume(a),
-    }, solidAt);
+    if (state !== 'play' || !world || !sim) return;
 
-    // what the hero just did, for the ear
-    const v = player.verb;
-    if (v && player.t === 1 && player.state === 'dodge') audio.play('dodge', { pan: panOf(player.x) });
-    if (v && player.t === v.startup + 1 && player.state.startsWith('light')) audio.play(`swing${player.state.slice(5)}`, { pan: panOf(player.x) });
-    if (player.state === 'run') {
-      const f = player.anim().frame;
-      if ((f === 0 || f === 4) && f !== lastStepFrame) audio.play('step', { gain: 0.8, pan: panOf(player.x), wet: Math.max(0, 1 - (player.y - world.room.shore[Math.max(0, Math.min(world.room.w - 1, Math.round(player.x)))]) / 26) });
-      lastStepFrame = f;
-    } else lastStepFrame = -1;
+    // after the end, one press begins again
+    if (sim.result && ++over > 80 && (input.pressed('attack') || input.pressed('interact'))) { attempt++; audio.play('rise'); startFight(); status(true); }
+
+    const was = sim.tick;
+    sim.step(auto && !sim.result ? auto(sim, autoMem) : { axis: input.axis(), attack: input.pressed('attack'), heavy: input.pressed('heavy'), dodge: input.pressed('dodge') });
+    advanced = sim.tick !== was;
+    for (const ev of sim.events) onEvent(ev);
+
+    if (advanced) {
+      // the swing is heard as the blade goes live, whether or not it finds anything
+      const v = player.verb, sw = SWING[player.state];
+      if (v && sw && player.t === v.startup + 1) audio.play(sw[0], { pan: panOf(player.x), rate: sw[1], gain: sw[2] });
+      if (player.state === 'run') {
+        const f = player.anim().frame;
+        if ((f === 0 || f === 4) && f !== lastStepFrame) audio.play('step', { gain: 0.8, pan: panOf(player.x), wet: Math.max(0, 1 - (player.y - world.room.shore[Math.max(0, Math.min(world.room.w - 1, Math.round(player.x)))]) / 26) });
+        lastStepFrame = f;
+      } else lastStepFrame = -1;
+      // afterimages while the dodge travels
+      if (player.state === 'dodge' && player.t <= VERBS.dodge.startup + VERBS.dodge.active && player.t % GHOST_EVERY === 0) ghosts.push({ x: player.x, y: player.y, ...player.anim(), age: 0 });
+    }
+    ghosts = ghosts.filter((g) => ++g.age < GHOST_LIFE);
 
     // the dog: it has been waiting for exactly this
     const C = world.room.sockets.crossing, near = Math.hypot(player.x - C.x, player.y - (C.y + 12)) < 34;
@@ -125,31 +223,61 @@ export function createGame(o) {
     else if (dog.state === 'edge') { dog.away = near || Math.hypot(player.x - C.x, player.y - C.y) < 110 ? 0 : dog.away + 1; if (dog.away > 300) { dog.state = 'back'; dog.t = 0; } }
     else if (dog.state === 'back') { const k = 1 - Math.min(1, dog.t / 40); dog.ox = Math.round(12 * k); dog.oy = Math.round(4 * k); if (k <= 0) { dog.state = 'wait'; dog.t = 0; dog.away = 0; } }
 
-    // afterimages while the dodge travels
-    if (player.state === 'dodge' && player.t <= VERBS.dodge.startup + VERBS.dodge.active && player.t % GHOST_EVERY === 0) {
-      const a = player.anim();
-      ghosts.push({ x: player.x, y: player.y, ...a, age: 0 });
+    // what a blow leaves behind keeps moving while the world holds still: that is the point of it
+    trauma = Math.max(0, trauma - FEEDBACK.decayPerSecond * dt);
+    kick.x *= 0.7; kick.y *= 0.7; if (Math.abs(kick.x) + Math.abs(kick.y) < 0.4) kick.x = kick.y = 0;
+    if (hurtFlash > 0) hurtFlash--;
+    bursts = bursts.filter((b) => ++b.age < b.frames * b.per);
+    flashes = flashes.filter((f) => ++f.age < f.life);
+    for (const m of motes) {
+      m.life++; m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt; m.vz -= m.g * dt;
+      if (m.z < 0) { m.z = 0; m.vz *= -0.3; m.vx *= 0.5; m.vy *= 0.5; }
     }
-    ghosts = ghosts.filter((g) => ++g.age < GHOST_LIFE);
+    motes = motes.filter((m) => m.life < m.max);
 
     // embers rise off every fire and drift with the air off the river
     for (const l of world.lights) {
-      if (!l.embers || emberRng.float() > l.embers) continue;
-      embers.push({ x: l.x + emberRng.range(-5, 5), y: l.y + emberRng.range(-2, 2), z: l.z * 0.5 + emberRng.range(0, 6), vx: emberRng.range(-3, 9), vz: emberRng.range(16, 34), life: 0, max: emberRng.int(40, 110), wob: emberRng.range(0, 6.28) });
+      if (!l.embers || fxRng.float() > l.embers) continue;
+      embers.push({ x: l.x + fxRng.range(-5, 5), y: l.y + fxRng.range(-2, 2), z: l.z * 0.5 + fxRng.range(0, 6), vx: fxRng.range(-3, 9), vz: fxRng.range(16, 34), life: 0, max: fxRng.int(40, 110), wob: fxRng.range(0, 6.28) });
     }
     for (const e of embers) { e.life++; e.x += (e.vx + Math.sin(e.life * 0.13 + e.wob) * 6) * dt; e.z += e.vz * dt; e.vz *= 0.992; }
     embers = embers.filter((e) => e.life < e.max);
+    status();
+  }
+
+  /** bake creature drawings ahead of need, a few milliseconds at a time; returns how many are left */
+  function prebakeCreatures(budgetMs) {
+    if (!creatureQueue) { creatureQueue = []; for (const [kind, A] of Object.entries(CREATURE_ANIMS)) for (const [anim, n] of Object.entries(A)) for (let f = 0; f < n; f++) for (let facing = 0; facing < 8; facing++) creatureQueue.push([kind, anim, f, facing]); }
+    const t0 = performance.now();
+    while (creatureQueue.length && performance.now() - t0 < budgetMs) creatureBuf(...creatureQueue.shift());
+    return creatureQueue.length;
+  }
+
+  /** which drawing an enemy shows: the wind-up changes pose the moment its shape locks, so the promise is seen on the body too */
+  function enemyDrawing(e) {
+    const A = CREATURE_ANIMS[e.kind], a = ENEMIES[e.kind].attack;
+    if (e.state === 'tele') return ['tele', Math.min(A.tele - 1, e.tele?.locked ? 1 : 0)];
+    if (e.state === 'active') return ['strike', Math.min(A.strike - 1, Math.floor((e.t * A.strike) / Math.max(1, a.active)))];
+    if (e.state === 'recover') return ['recover', e.t < 8 || a.recovery - e.t < 10 ? 0 : Math.min(A.recover - 1, 1)];
+    if (e.state === 'stagger' || e.state === 'dead') return ['recover', 0];
+    return ['move', Math.floor(e.age / (ENEMIES[e.kind].flies ? 4 : 6)) % A.move];
   }
 
   // ---- drawing -------------------------------------------------------------------
   function render(alpha) {
-    if (!world) return;
-    if (toBake > 0 && !loop.paused) toBake = player.prebake(ANIMS, 4);   // fill the drawing cache between frames
-    const t = cameraTarget(alpha); cam.x = t.x; cam.y = t.y;
+    if (!world || !sim) return;
+    // fill the drawing caches between frames, the hero's first
+    if (!loop.paused) { if (toBake > 0) toBake = player.prebake(ANIMS, 4); else if (toBake === 0 && (creatureQueue === null || creatureQueue.length)) prebakeCreatures(4); }
+    // a world that is holding still is drawn where it stands, not blended toward where it was going
+    const al = advanced ? alpha : 1;
+    const t = cameraTarget(al); cam.x = t.x; cam.y = t.y;
     const pose = player.pose();
-    const hx = player.px + (player.x - player.px) * alpha, hy = player.py + (player.y - player.py) * alpha;
-    const hero = { sprite: sprite(`hero:${pose.key}`, () => pose.buf), buf: pose.buf, x: Math.round(hx) - pose.anchor.x, y: Math.round(hy) - pose.anchor.y, sortY: hy, id: HERO_ID };
-    const casters = [{ x: Math.round(hx), y: Math.round(hy) - 1, rx: 4.5, ry: 2.4, h: 19, id: HERO_ID }];
+    const hx = player.px + (player.x - player.px) * al, hy = player.py + (player.y - player.py) * al;
+    const soft = motion === 'reduced';
+    // struck: white for a few ticks; then a slow blink for as long as nothing else can land
+    const blink = sim.mercy > 0 && sim.stun === 0 && !sim.result && ((ticks >> 2) & 1) === 1;
+    const hero = { sprite: sprite(`hero:${pose.key}`, () => pose.buf), buf: pose.buf, x: Math.round(hx) - pose.anchor.x, y: Math.round(hy) - pose.anchor.y, sortY: hy, id: HERO_ID, flash: hurtFlash > 10 ? (soft ? 0.5 : 1) : blink ? 0.35 : 0 };
+    const casters = [{ x: Math.round(hx), y: Math.round(hy) - 1, rx: 4.5, ry: 2.4, h: player.state === 'fall' && player.t > 22 ? 5 : 19, id: HERO_ID }];
     const extra = [hero];
 
     for (const g of ghosts) {
@@ -158,10 +286,38 @@ export function createGame(o) {
     }
     const lights = [];
     if (player.smear) {
-      const s = player.smear, frame = s.t < s.active ? 0 : 1, key = `slash:${s.verb}:${frame}:${s.facing}`, a = getArt('hero.slash').anchor;
+      const s = player.smear, frame = s.t < s.active ? 0 : 1, key = `slash:${s.anim}:${frame}:${s.facing}`, a = getArt('hero.slash').anchor, tier = HITS[s.verb]?.tier ?? 0;
       const d = facingVec(s.facing);
-      extra.push({ sprite: sprite(key, () => bakeArt('hero.slash', { anim: s.verb, frame, facing: s.facing }, 1)), x: Math.round(hx) - a.x, y: Math.round(hy) - a.y, sortY: hy + (d.y >= 0 ? 0.5 : -0.5) });
-      lights.push({ x: hx + d.x * 12, y: hy + d.y * 12, z: 12, radius: 58, color: 0xbff5e6, intensity: 1.3 * (1 - s.t / s.ticks), flicker: 0 });
+      extra.push({ sprite: sprite(key, () => bakeArt('hero.slash', { anim: s.anim, frame, facing: s.facing }, 1)), x: Math.round(hx) - a.x, y: Math.round(hy) - a.y, sortY: hy + (d.y >= 0 ? 0.5 : -0.5) });
+      lights.push({ x: hx + d.x * 12, y: hy + d.y * 12, z: 12, radius: 58 + tier * 14, color: 0xbff5e6, intensity: (1.3 + tier * 0.4) * (1 - s.t / s.ticks), flicker: 0 });
+    }
+    for (const f of flashes) lights.push({ x: f.x, y: f.y, z: f.z, radius: f.radius, color: 0xe6fbf2, intensity: f.intensity * (1 - f.age / f.life) * (soft ? 0.5 : 1), flicker: 0 });
+
+    // ---- the others ----
+    const telegraphs = [];
+    for (const e of sim.enemies) {
+      const d = ENEMIES[e.kind], size = CREATURE_SIZE[e.kind];
+      if (e.tele && e.state !== 'dead') telegraphs.push(e.tele);
+      if (e.state === 'spawn' && e.t < d.spawn - 10) continue;       // still only a mark on the ground
+      if (e.state === 'dead' && e.dead > 4) continue;                // gone to ash (the ash is a burst)
+      const ex = e.px + (e.x - e.px) * al, ey = e.py + (e.y - e.py) * al, ez = e.pz + (e.z - e.pz) * al;
+      const [anim, frame] = enemyDrawing(e), buf = creatureBuf(e.kind, anim, frame, e.facing);
+      // a struck body shudders for as long as the world holds
+      const jolt = e.flash > 0 && sim.hitstop > 0 && !soft ? ((ticks & 1) ? 1 : -1) : e.state === 'stagger' && e.t < 10 ? ((ticks >> 1) & 1) : 0;
+      const id = 200 + (e.id % 45);
+      extra.push({
+        sprite: sprite(`foe:${e.kind}:${anim}:${frame}:${e.facing}`, () => buf), buf, x: Math.round(ex) - size.ox + jolt, y: Math.round(ey - ez) - size.oy, sortY: ey, id,
+        flash: e.state === 'dead' || e.flash > 0 ? (soft ? 0.5 : 1) : e.state === 'spawn' ? 0.5 : 0,
+      });
+      if (d.flies) {
+        // what flies is placed by its shadow: smaller and fainter the higher it is
+        const rx = Math.max(3, Math.round(8 - ez * 0.18)), ry = Math.max(1, Math.round(rx * 0.4)), sa = getArt('fx.shadow').anchor;
+        extra.push({ sprite: sprite(`shadow:${rx}:${ry}`, () => bakeArt('fx.shadow', { rx, ry }, 1)), x: Math.round(ex) - sa.x, y: Math.round(ey) - sa.y, sortY: ey - 0.6 });
+      } else casters.push({ x: Math.round(ex), y: Math.round(ey) - 1, rx: d.r * 0.9, ry: d.r * 0.45, h: e.kind === 'scorpion' ? 12 : 6, id });
+    }
+    for (const b of bursts) {
+      const frame = Math.min(b.frames - 1, Math.floor(b.age / b.per)), art = getArt(b.art), key = `${b.art}:${frame}:${b.params.tier ?? 0}:${b.params.dir ?? 0}`;
+      extra.push({ sprite: sprite(key, () => bakeArt(b.art, { ...b.params, frame }, 1)), x: Math.round(b.x) - art.anchor.x, y: Math.round(b.y) - art.anchor.y, sortY: b.y + (b.top ? 12 : 0.4) });
     }
 
     const margin = 48;
@@ -180,16 +336,40 @@ export function createGame(o) {
       return d;
     }).concat(extra).sort((a, b) => a.sortY - b.sortY);
 
-    // embers: drawn into one screen-sized layer on top
-    if (embers.length || fxSprite) {
+    // embers and debris: drawn into one screen-sized layer on top
+    if (embers.length || motes.length || fxSprite) {
       fxBuf.color.fill(0); fxBuf.data.fill(0); fxBuf.aux.fill(0);
       for (const e of embers) {
         const k = e.life / e.max, x = Math.round(e.x - cam.x), y = Math.round(e.y - e.z - cam.y);
         if (x < 0 || y < 0 || x >= VIEW_W || y >= VIEW_H) continue;
         fxBuf.put(x, y, { c: RAMPS.ember[k < 0.3 ? 6 : k < 0.65 ? 5 : 3], h: Math.min(255, e.z), e: 1, n: [0, 0] });
       }
+      for (const m of motes) {
+        const k = m.life / m.max, x = Math.round(m.x - cam.x), y = Math.round(m.y - m.z - cam.y);
+        if (x < 0 || y < 0 || x >= VIEW_W - 1 || y >= VIEW_H) continue;
+        const c = m.tones[k < 0.35 ? 0 : k < 0.7 ? 1 : 2], spec = { c, h: Math.min(255, m.z + 2), e: m.e, n: [0, 0] };
+        fxBuf.put(x, y, spec); if (k < 0.4) fxBuf.put(x + 1, y, spec);   // two pixels while it is fresh, one as it dies
+      }
       if (!fxSprite) fxSprite = renderer.createSprite(fxBuf); else fxSprite.update(fxBuf);
       sprites.push({ sprite: fxSprite, x: cam.x, y: cam.y });
+    }
+
+    // what is about to hurt, on the ground, in the one colour that means it; then the hud over everything
+    const overlays = [];
+    if (telegraphs.length) {
+      teleBuf.color.fill(0);
+      paintTelegraphs(teleBuf, cam, telegraphs);
+      if (!teleSprite) teleSprite = renderer.createSprite(teleBuf); else teleSprite.update(teleBuf);
+      overlays.push({ sprite: teleSprite, x: cam.x, y: cam.y, groundOnly: true });
+    }
+    if (!o.calm && o.hud !== false) {
+      const left = sim.enemies.filter((e) => e.state !== 'dead').length, key = `${sim.hp}:${sim.wave}:${left}:${hurtFlash > 0}`;
+      if (key !== hudKey) {
+        hudKey = key; hudBuf.color.fill(0);
+        paintHud(hudBuf, { hp: sim.hp, maxHp: sim.maxHp, wave: sim.wave, waves: WAVES.length, left, hurtFlash });
+        if (!hudSprite) hudSprite = renderer.createSprite(hudBuf); else hudSprite.update(hudBuf);
+      }
+      overlays.push({ sprite: hudSprite, x: cam.x, y: cam.y });
     }
 
     // every animated quantity runs on the tick count, never the wall clock
@@ -205,8 +385,13 @@ export function createGame(o) {
     const F = world.room.sockets.fire;
     audio.ambience({ fire: Math.max(0, 1 - Math.hypot(hx - F.x, hy - F.y) / 190) ** 1.2, river: Math.max(0.15, 1 - Math.max(0, hy - world.room.waterline) / 120), wind: gust });
 
+    // the shake: trauma squared, in whole pixels, a new throw every tick, plus the push along the last blow
+    const amp = soft ? 0 : trauma * trauma * FEEDBACK.shakePx, jit = (k) => ((hashInts(ticks, k) >>> 8) & 0xffff) / 32768 - 1;
+    const shift = { x: Math.round(amp * jit(1) + kick.x), y: Math.round(amp * jit(2) + kick.y) };
+    lastShift = shift;
+
     renderer.render({
-      cam, time, sprites, reflections, casters, lights, ambient, fill: FILL,
+      cam, time, sprites, reflections, casters, lights, ambient, fill: FILL, overlays, shift,
       mist: { ...MIST, waterline: world.room.waterline },
       view, fade: 0, dither: o.dither,
     });
@@ -217,22 +402,37 @@ export function createGame(o) {
   if (typeof window !== 'undefined') {
     window.addEventListener('keydown', (e) => {
       audio.unlock();                                              // browsers allow sound only after a gesture
-      if (e.code === 'KeyP' && !e.repeat) loop.pause(!loop.paused);
-      if (e.code === 'KeyM' && !e.repeat) audio.setMuted(!audio.muted);
+      if (e.repeat) return;
+      if (e.code === 'KeyP') loop.pause(!loop.paused);
+      if (e.code === 'KeyM') audio.setMuted(!audio.muted);
+      if (e.code === 'KeyN') game.setMotion(motion === 'reduced' ? 'full' : 'reduced');
     });
     window.addEventListener('pointerdown', () => audio.unlock());
   }
-  const panOf = (x) => Math.max(-1, Math.min(1, (x - cam.x - VIEW_W / 2) / (VIEW_W / 2))) * 0.6;
 
-  function status() { o.onStatus?.({ seed: runSeed, state }); }
+  /** one line for the page to show; sent only when it changes */
+  function status(force = false) {
+    const text = !sim || o.calm ? '' : sim.result === 'dead' ? (over > 80 ? 'You fell on the bank.  J: rise' : 'You fell on the bank.')
+      : sim.result === 'won' ? (over > 80 ? 'The bank is quiet.  J: call them again' : 'The bank is quiet.')
+        : sim.wave === 0 ? 'Something stirs under the ash' : `wave ${sim.wave} of ${WAVES.length}`;
+    const key = `${state}|${text}|${motion}`;
+    if (!force && key === statusKey) return;
+    statusKey = key;
+    o.onStatus?.({ seed: runSeed, state, text, motion });
+  }
 
   const game = {
     get ready() { return state === 'play' && !!world; },
     get state() { return state; },
     get view() { return view; },
     views: VIEWS, fxNames: FX,
-    loop, renderer, player, audio,
+    loop, renderer, audio,
+    get player() { return player; },
+    get sim() { return sim; },
     get world() { return world; },
+    get motion() { return motion; },
+    /** 'reduced': no shake or kick, softer flashes, half-length holds. Remembered by the page. */
+    setMotion(m) { motion = m === 'reduced' ? 'reduced' : 'full'; if (sim) sim.holds = motion === 'reduced' ? 0.5 : 1; status(); return motion; },
 
     async boot() {
       state = 'loading';
@@ -247,9 +447,15 @@ export function createGame(o) {
       return {
         state, runSeed, tick: ticks, view, room: world?.room.id,
         x: Math.round(player.x * 100) / 100, y: Math.round(player.y * 100) / 100, facing: player.facing,
-        hero: { state: player.state, t: player.t, anim: a.anim, frame: a.frame, invulnerable: player.invulnerable },
+        hero: { state: player.state, t: player.t, anim: a.anim, frame: a.frame, invulnerable: sim.heroInvulnerable(), cooldown: player.cooldown },
+        fight: {
+          attempt, tick: sim.tick, calls: sim.calls, phase: sim.phase, result: sim.result, wave: sim.wave, waves: WAVES.length, hp: sim.hp,
+          enemies: sim.enemies.filter((e) => e.state !== 'dead').map((e) => ({ kind: e.kind, state: e.state, x: Math.round(e.x), y: Math.round(e.y), hp: e.hp })),
+          threats: sim.tokens.held.size, hitstop: sim.hitstop, slow: sim.slow, stats: sim.stats, violations: sim.violations.length, firstViolation: sim.violations[0] ?? null,
+        },
+        feel: { trauma: Math.round(trauma * 1000) / 1000, kick: { ...kick }, motes: motes.length, bursts: bursts.length, motion },
         dog: { state: dog.state, t: dog.t }, sound: { ready: audio.ready, muted: audio.muted },
-        sprites: world?.sprites.length ?? 0, lights: world?.lights.length ?? 0, embers: embers.length, bakeMs: Math.round(world?.ms ?? 0), toBake,
+        sprites: world?.sprites.length ?? 0, lights: world?.lights.length ?? 0, embers: embers.length, bakeMs: Math.round(world?.ms ?? 0), toBake, creaturesToBake: creatureQueue ? creatureQueue.length : -1,
         cam: { ...cam }, viewSize: { w: VIEW_W, h: VIEW_H },
         render: { ...renderer.stats }, fx: { ...renderer.fx },
       };
@@ -258,19 +464,36 @@ export function createGame(o) {
     step(n = 1) { if (!loop.paused) loop.pause(true); loop.step(n); return game.info(); },
     pause(on = true) { loop.pause(on); return loop.paused; },
     setView(v) { if (VIEWS.includes(v)) view = v; return view; },
-    /** PNG data URL of the current frame at internal resolution */
-    capture(v) {
+    /**
+     * PNG data URL of the current frame at internal resolution. `presented`: as the player sees
+     * it, shake and kick included (films of the fight); without it, the frame as rendered (art
+     * captures and audits, which must not move).
+     */
+    capture(v, presented = false) {
       const prev = view;
       if (v) view = v;
       render(1);   // the current tick, not an interpolation toward it
       view = prev;
-      const f = renderer.readFrame();
+      let f = renderer.readFrame();
+      if (presented && (lastShift.x || lastShift.y)) {
+        const out = new Uint8Array(f.rgba.length);
+        for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) {
+          const sx = x + lastShift.x, sy = y + lastShift.y, o4 = (y * f.w + x) * 4;
+          if (sx < 0 || sy < 0 || sx >= f.w || sy >= f.h) { out[o4] = 5; out[o4 + 1] = 5; out[o4 + 2] = 9; out[o4 + 3] = 255; continue; }
+          const i4 = (sy * f.w + sx) * 4; out[o4] = f.rgba[i4]; out[o4 + 1] = f.rgba[i4 + 1]; out[o4 + 2] = f.rgba[i4 + 2]; out[o4 + 3] = 255;
+        }
+        f = { ...f, rgba: out };
+      }
       const c = document.createElement('canvas');
       c.width = f.w; c.height = f.h;
       c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(f.rgba.buffer), f.w, f.h), 0, 0);
       return c.toDataURL('image/png');
     },
     teleport(x, y, facing) { player.place(x, y); if (facing !== undefined) player.facing = facing; snapCamera(); return game.info(); },
+    /** hand the controls to a rule-made player ('skilled', 'attack', 'heavy', 'dash', 'random'), or back to the keys (null) */
+    autoplay(name) { auto = name === 'skilled' ? skilled : MASHERS[name] ?? null; autoMem = { seed: runSeed }; return !!auto; },
+    /** begin the fight again from the top (tools) */
+    restart() { attempt++; startFight(); status(true); return game.info(); },
     input: {
       hold: (a, t) => input.script.hold(a, t), release: (a) => input.script.release(a),
       tap: (a, t) => input.script.tap(a, t), releaseAll: () => input.script.releaseAll(),

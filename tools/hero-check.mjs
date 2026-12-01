@@ -12,6 +12,12 @@
 //   smear        the swing's smear meets the blade: on each active drawing, in all 8 facings,
 //                the brightest leading pixels lie within 2 px of the blade's tip. Control: the
 //                same smear shifted 8 px must fail.
+//   speckle      clean clusters: for every drawing in every facing, pixels inside the figure
+//                (all 4 neighbours covered: the silhouette line steps diagonally by design)
+//                whose colour matches none of their 4 neighbours. The blade, the sash and the
+//                two eyes are excepted: a blade or a ribbon is a line, an eye is one pixel on
+//                purpose. Zero on idle and run; the worst drawing is reported. Control: the
+//                same drawing with 5 scattered pixels recoloured must fail.
 //   arc          every attack lands where the game hits: on its active drawing, in every facing,
 //                the blade tip's ground position (from the feet, ground px) lies inside the
 //                verb's sector: within the half-angle of the facing, no nearer than 40% of the
@@ -108,6 +114,39 @@ const bladePx = (d) => { const id = d.cast.names.indexOf('blade'); let n = 0; if
   for (const name of SWINGS) for (let facing = 0; facing < 8; facing++) { const g = gap(name, facing); worst = Math.max(worst, g); if (!(g <= 2)) bad.push(`${name} F${facing} ${g.toFixed(1)} px`); }
   const ctl = gap('light1', 2, 8), caught = !(ctl <= 2);
   result('smear', !bad.length && caught, !caught ? 'a smear shifted 8 px still met the tip, so this check is broken' : bad.length ? `leading edge away from the tip: ${bad.join(', ')}` : `leading edge within ${worst.toFixed(1)} px of the blade tip on every active drawing, 8 facings; shifted 8 px it is ${ctl.toFixed(1)} px away and fails as it should`);
+}
+
+// ---- speckle ----
+/** isolated pixels in a bake: colour unlike all 4 neighbours, outside the blade, sash and eyes */
+export function speckles(d, recolour = []) {
+  const { buf, cast } = d, { w, h } = buf;
+  const skip = new Set(['blade', 'tail', 'knot'].map((n) => cast.names.indexOf(n)).filter((i) => i >= 0));
+  const eye = new Set((d.eyes ?? []).map(([x, y]) => y * w + x));
+  const col = new Int32Array(w * h).fill(-1);
+  for (let i = 0; i < w * h; i++) if (buf.color[i * 4 + 3]) col[i] = (buf.color[i * 4] << 16) | (buf.color[i * 4 + 1] << 8) | buf.color[i * 4 + 2];
+  for (const [i, c] of recolour) col[i] = c;
+  let n = 0;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x;
+    if (col[i] < 0 || skip.has(cast.part[i]) || eye.has(i) || col[i - 1] < 0 || col[i + 1] < 0 || col[i - w] < 0 || col[i + w] < 0) continue;   // inside the figure only
+    if (col[i - 1] !== col[i] && col[i + 1] !== col[i] && col[i - w] !== col[i] && col[i + w] !== col[i]) n++;
+  }
+  return n;
+}
+{
+  let worst = -1, at = '', total = 0, drawings = 0; const strict = [];
+  for (const name of Object.keys(ANIMS)) for (let f = 0; f < ANIMS[name].frames; f++) for (let facing = 0; facing < 8; facing++) {
+    const n = speckles(bakeHeroDetail({ anim: name, frame: f, facing }));
+    total += n; drawings++;
+    if (n > worst) { worst = n; at = `${name} f${f} F${facing}`; }
+    if ((name === 'idle' || name === 'run') && n > 0) strict.push(`${name} f${f} F${facing} = ${n}`);
+  }
+  // the control: a clean idle drawing with 5 scattered cloak and tunic pixels recoloured
+  const d = bakeHeroDetail({ anim: 'idle', frame: 0, facing: 0 }), w = d.buf.w, picks = [];
+  const inside = (i) => [i, i - 1, i + 1, i - w, i + w].every((j) => d.buf.color[j * 4 + 3]);
+  for (let i = w; i < w * (d.buf.h - 1) && picks.length < 5; i++) if (inside(i) && ['cape', 'tunic', 'head'].includes(d.cast.names[d.cast.part[i]]) && picks.every(([j]) => Math.abs((j % w) - (i % w)) + Math.abs(((j / w) | 0) - ((i / w) | 0)) > 3)) picks.push([i, 0x00ff00 + picks.length]);
+  const ctl = speckles(d, picks), caught = ctl >= 5;
+  result('speckle', !strict.length && caught, !caught ? `5 recoloured pixels gave ${ctl} speckles, so this check is broken` : strict.length ? `isolated pixels on idle/run: ${strict.slice(0, 8).join(', ')}${strict.length > 8 ? ` and ${strict.length - 8} more` : ''}` : `no isolated pixels on idle or run; ${total} across all ${drawings} drawings, worst ${worst} (${at}); 5 recoloured pixels count ${ctl} and fail as they should`);
 }
 
 // ---- arc ----

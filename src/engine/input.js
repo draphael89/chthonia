@@ -7,7 +7,8 @@ export const BINDINGS = {
   left: ['KeyA', 'ArrowLeft'],
   right: ['KeyD', 'ArrowRight'],
   attack: ['KeyJ', 'KeyX'],
-  dodge: ['Space', 'KeyK', 'ShiftLeft'],
+  heavy: ['KeyK', 'KeyC'],
+  dodge: ['Space', 'KeyL', 'ShiftLeft'],
   interact: ['KeyE', 'Enter'],
   view: ['KeyV'],
 };

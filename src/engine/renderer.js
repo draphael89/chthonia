@@ -362,11 +362,13 @@ uniform vec4 u_dst;
 uniform ivec2 u_srcSize;
 uniform int u_ch;
 uniform float u_fade;
+uniform ivec2 u_shift;
 out vec4 o;
 void main() {
   vec2 pc = vec2(gl_FragCoord.x, float(u_ch) - gl_FragCoord.y);
-  ivec2 s = ivec2(floor((pc - u_dst.xy) / u_dst.zw * vec2(u_srcSize)));
-  s = clamp(s, ivec2(0), u_srcSize - 1);
+  // the shake: the finished frame moved by whole internal pixels; what it uncovers is the void
+  ivec2 s = ivec2(floor((pc - u_dst.xy) / u_dst.zw * vec2(u_srcSize))) + u_shift;
+  if (any(lessThan(s, ivec2(0))) || any(greaterThanEqual(s, u_srcSize))) { o = vec4(vec3(0.02, 0.02, 0.035) * (1.0 - u_fade), 1.0); return; }
   s.y = u_srcSize.y - 1 - s.y;
   o = vec4(texelFetch(u_src, s, 0).rgb * (1.0 - u_fade), 1.0);
 }`;
@@ -506,7 +508,8 @@ export function createRenderer(canvas, opts = {}) {
      *   casters?: Array<{ x: number, y: number, rx: number, ry: number, h: number, id: number }>,
      *   lights: Array<{ x: number, y: number, z: number, radius: number, color: number, intensity: number, glow?: number }>,
      *   ambient: number[], fill?: { dir: number[], color: number[] }, mist?: { amount: number, top: number, color: number[], waterline: number },
-     *   view?: string, fade?: number, dither?: number }} f
+     *   view?: string, fade?: number, dither?: number, shift?: { x: number, y: number } }} f
+     *   shift: the finished frame is shown moved by this many whole internal pixels (screen shake)
      *   sprites in draw order (back to front); positions in world pixels (top-left); casters and
      *   lights in world pixels on the ground
      */
@@ -655,6 +658,7 @@ export function createRenderer(canvas, opts = {}) {
       gl.uniform2i(P.present.u.u_srcSize, VIEW_W, VIEW_H);
       gl.uniform1i(P.present.u.u_ch, ch);
       gl.uniform1f(P.present.u.u_fade, Math.max(0, Math.min(1, f.fade ?? 0)));
+      gl.uniform2i(P.present.u.u_shift, Math.round(f.shift?.x ?? 0), Math.round(f.shift?.y ?? 0));
       setRect(P.present, dx, dy, dw, dh, cw, ch);
       gl.drawArrays(gl.TRIANGLES, 0, 6); stats.drawCalls++;
     },

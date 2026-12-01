@@ -254,7 +254,8 @@ export function inkStroke(cast, pts, o) {
  *     goes one tone darker, so an arm reads across a body without a black line
  *  3. the silhouette is outlined in each edge pixel's own darkest tone
  * @param {ReturnType<typeof castFigure>} cast
- * @param {{ darker: (c: number) => number, darkest: (c: number) => number, keep?: (x: number, y: number) => boolean }} o
+ * @param {{ darker: (c: number) => number, darkest: (c: number) => number, keep?: (x: number, y: number) => boolean, bare?: string[] }} o
+ *   bare: parts that get no silhouette line (a blade inked with its own dark edge)
  */
 export function cleanup(cast, o) {
   const { buf, part, depth } = cast, { w, h } = buf;
@@ -289,13 +290,13 @@ export function cleanup(cast, o) {
   }
   for (let i = 0; i < line.length; i += 2) buf.tint(line[i], line[i + 1], o.darker(col(line[i], line[i + 1])));
   // 3. silhouette
-  const edge = [];
+  const edge = [], bare = new Set((o.bare ?? []).map((n) => cast.names.indexOf(n)).filter((i) => i >= 0));
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     if (buf.covered(x, y)) continue;
     for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
       if (!buf.covered(x + dx, y + dy)) continue;
       const s = buf.get(x + dx, y + dy);
-      if (s.e > 0.4) continue;
+      if (s.e > 0.4 || bare.has(part[(y + dy) * w + x + dx])) continue;
       edge.push([x, y, { c: o.darkest(s.c), h: s.h, n: s.n }]);
       break;
     }

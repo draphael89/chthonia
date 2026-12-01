@@ -47,6 +47,12 @@ export function buildNav(room, cell = 8) {
       }
       return dist;
     },
+    /** can a body of radius r standing at (x, y) walk to the flood's goal? (its own cell and, for a wide body, the cells beside it) */
+    reaches(dist, x, y, r = 0) {
+      const gx = Math.floor(x / cell), gy = Math.floor(y / cell);
+      const ok = (X, Y) => X >= 0 && Y >= 0 && X < gw && Y < gh && open[Y * gw + X] === 1 && dist[Y * gw + X] >= 0;
+      return ok(gx, gy) && (r <= 8 || (ok(gx + 1, gy) && ok(gx - 1, gy) && ok(gx, gy + 1) && ok(gx, gy - 1)));
+    },
     /** from (x, y), the unit direction that walks downhill on a flood; null at the goal or if cut off */
     downhill(dist, x, y) {
       const i = cellOf(x, y);

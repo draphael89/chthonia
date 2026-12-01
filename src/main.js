@@ -25,6 +25,9 @@ const fx = (() => {
 })();
 const seed = num('seed') ?? (crypto.getRandomValues(new Uint32Array(1))[0] >>> 0);
 const hud = document.getElementById('hud');
+// reduced motion: asked for in the URL, else remembered from last time, else what the system prefers
+const stored = (() => { try { return localStorage.getItem('chthonia.motion'); } catch { return null; } })();
+const motion = q.get('motion') === 'reduced' || q.get('motion') === 'full' ? q.get('motion') : stored === 'reduced' || stored === 'full' ? stored : (matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'full');
 
 function fail(err) {
   console.error(err);
@@ -40,7 +43,11 @@ try {
     seed, view: q.get('view') ?? undefined, paused: flag('paused'), scale: num('scale'), res,
     lightGain: num('lightgain'), lightRadius: num('lightradius'), dither: num('dither'), fx, mute: flag('mute'),
     ambient: (() => { const a = (q.get('ambient') ?? '').split(',').map(Number); return a.length === 3 && a.every((v) => Number.isFinite(v) && v >= 0) ? a : undefined; })(),
-    onStatus: (s) => { if (hud) hud.textContent = `seed ${s.seed}  ·  ${s.state}`; },
+    calm: flag('calm'), motion, hud: q.get('hud') !== '0',
+    onStatus: (s) => {
+      if (hud) hud.textContent = [s.text || `seed ${s.seed}`, s.motion === 'reduced' ? 'reduced motion' : ''].filter(Boolean).join('  ·  ');
+      try { localStorage.setItem('chthonia.motion', s.motion); } catch { /* private window: nothing to remember */ }
+    },
   });
   /** @type {any} */ (window).__game = game;
   addEventListener('visibilitychange', () => { if (document.hidden) game.loop.stop(); else game.loop.start(); });

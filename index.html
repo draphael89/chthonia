@@ -8,7 +8,7 @@
   html, body { margin: 0; height: 100%; background: #040306; color: #c7bb9b; font: 12px/1.4 ui-monospace, Menlo, monospace; overflow: hidden; }
   canvas#game { display: block; width: 100vw; height: 100vh; outline: none; }
   #hud, #help { position: fixed; left: 10px; padding: 4px 8px; background: rgba(8, 7, 12, 0.72); pointer-events: none; }
-  #hud { top: 8px; }
+  #hud { top: 8px; left: auto; right: 10px; }
   #help { bottom: 8px; color: #77808d; }
   .fail { position: fixed; inset: 0; margin: 0; padding: 24px; background: #08070c; color: #f59a34; white-space: pre-wrap; }
 </style>
@@ -16,7 +16,7 @@
 <body>
 <canvas id="game" tabindex="0"></canvas>
 <div id="hud">loading…</div>
-<div id="help">WASD / arrows move · J or X swing · Space dodge · M mute · P pause</div>
+<div id="help">WASD / arrows move · J cut · K heavy · Space dodge (then J: dash strike) · N reduce motion · M mute · P pause</div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>
