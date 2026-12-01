@@ -26,10 +26,16 @@ export function spawnEnemy(id, kind, x, y, rng) {
 }
 
 /** the shape an enemy's attack will hit, from where it stands toward a direction or point */
-function shapeFor(e, d, dir, at) {
+function shapeFor(e, d, dir, at, w) {
   const a = d.attack;
   // a circle is either dropped on the hero (the diver's mark) or swept around the enemy itself
-  if (a.shape === 'circle') return a.self ? { shape: 'circle', self: true, x: e.x, y: e.y, r: a.r } : { shape: 'circle', self: false, x: at[0], y: at[1], r: a.r };
+  if (a.shape === 'circle' && a.self) {
+    // swept along the ground, so tall stone shelters what is behind it: the shade is part of the
+    // shape, always set (null with no cover in reach) and made again whenever the centre moves
+    const was = e.tele?.shade, shade = was && was.cx === e.x && was.cy === e.y ? was : w.shadeAt?.(e.x, e.y, a.r) ?? null;
+    return { shape: 'circle', self: true, x: e.x, y: e.y, r: a.r, shade };
+  }
+  if (a.shape === 'circle') return { shape: 'circle', self: false, x: at[0], y: at[1], r: a.r };
   if (a.shape === 'line') return { shape: 'line', x: e.x, y: e.y, dir, reach: a.reach, width: a.width };
   return { shape: 'cone', x: e.x, y: e.y, dir, reach: a.reach, half: (a.half * Math.PI) / 180 };
 }
@@ -39,6 +45,7 @@ function shapeFor(e, d, dir, at) {
  * @param {ReturnType<typeof spawnEnemy>} e
  * @param {{ tick: number, hero: { x: number, y: number }, heroOpen: boolean, tokens: { max: number, held: Set<number>, lastStart: number },
  *   rng: any, solidAt: (x: number, y: number) => boolean, bounds: { w: number, h: number }, emit: (ev: any) => void,
+ *   shadeAt?: (x: number, y: number, r: number) => any,
  *   hitHero: (e: any, from: number[]) => void }} w
  */
 export function updateEnemy(e, w) {
@@ -88,7 +95,7 @@ export function updateEnemy(e, w) {
     // until the lock it follows the hero, so standing still is never safe; after it, the shape is a promise
     if (e.t <= a.lock) {
       if (dist > 1) e.facing = facingOf(toHero[0], toHero[1]);
-      Object.assign(e.tele, shapeFor(e, d, toHero, [w.hero.x, w.hero.y]));
+      Object.assign(e.tele, shapeFor(e, d, toHero, [w.hero.x, w.hero.y], w));
       if (e.t === a.lock) { e.tele.locked = true; e.tele.lockTick = w.tick; }
     }
     if (a.shape === 'circle' && !a.self) {                           // the diver climbs over its mark
@@ -132,7 +139,7 @@ export function updateEnemy(e, w) {
 export function beginAttack(e, w) {
   const d = ENEMIES[e.kind], hx = w.hero.x - e.x, hy = w.hero.y - e.y, toHero = unit(hx, hy);
   e.token = true; e.wants = false; e.waited = 0; w.tokens.held.add(e.id); w.tokens.lastStart = w.tick;
-  e.tele = { ...shapeFor(e, d, toHero, [w.hero.x, w.hero.y]), progress: 0, locked: false, lockTick: -1, start: w.tick };
+  e.tele = { ...shapeFor(e, d, toHero, [w.hero.x, w.hero.y], w), progress: 0, locked: false, lockTick: -1, start: w.tick };
   e.landed = false; e.along = 0; e.state = 'tele'; e.t = 0;
   w.emit({ type: 'tele', id: e.id, kind: e.kind, x: e.x, y: e.y });
 }

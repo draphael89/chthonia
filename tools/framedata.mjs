@@ -119,6 +119,11 @@ ${foes.join('\n')}
 - No shape may lock less than ${TOKENS.minWarning} ticks (${ms(TOKENS.minWarning)}) before it hurts, or be drawn for
   less than ${TOKENS.minTelegraph}. An enemy cannot take a turn for ${TOKENS.fresh} ticks after it rises.
 - In recovery an enemy cannot move, turn or attack.
+- Cover and the three attacks. The scorpion's sweep goes along the ground: the part of its circle
+  that stone at least ${COVER_HEIGHT} px tall hides from the scorpion's centre (one straight path on the ground,
+  no flank rays) is neither drawn nor able to hurt. The owl's stoop comes from above and reaches
+  behind any stone. The centipede's lunge is its body, which stops at stone; its lane is still
+  drawn through.
 
 ## The waves
 

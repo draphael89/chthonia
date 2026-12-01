@@ -23,6 +23,14 @@
 //              control: with the room's cover taken away the sheltered one is cut too
 //              a centipede's lunge at a hero behind the outcrop strikes and does not hurt (its
 //              body stops at the stone); control: the same lunge on open ground hurts;
+//              a scorpion's sweep goes along the ground and stops at the outcrop: the hero
+//              behind it keeps 100 and the sweep still strikes; on open ground, over a low
+//              stone and one pixel into the ink at the shoulder it takes 24; an owl's stoop
+//              still takes the sheltered hero to 84; a row of spots across the shoulder is
+//              hurt exactly where the spot is in the shape; painted, the shape leaves no danger
+//              colour on any pixel the stone hides from the scorpion and agrees pixel for
+//              pixel with the blade's own path test; controls: with the cover taken away the
+//              sheltered hero is hurt, and with the shade taken off the shape the wedge is painted
 //              and the blocked swing's arc is not drawn across the stone: every pixel of the
 //              heavy's arc that the outcrop covers is left out; control: with the outcrop not
 //              marked tall, the arc is drawn across it
@@ -36,6 +44,8 @@ import { createRng } from '../src/engine/rng.js';
 import { bakeRoom } from '../src/world/bake.js';
 import { bakeArt, getArt } from '../src/art/registry.js';
 import { smearHidden } from '../src/game/player.js';
+import { telegraphAt, paintTelegraphs } from '../src/game/telegraph.js';
+import { PixelBuf } from '../src/engine/pixelbuf.js';
 import { skilled } from './bots.mjs';
 
 let failed = 0;
@@ -145,7 +155,7 @@ function run(S, e, n = 220, each = () => still) { let k = 0; while (k++ < n && !
 
 // cover: the outcrop south-east of the fire (room.js: OX 300, OY 172) and the low stone on its east shoulder
 {
-  const problems = []; const said = [];
+  const problems = []; const said = []; const enemySaid = [];
   /** one swing at a recovering centipede; returns its health after, and whether the blade met stone */
   const swing = (seed, hero, foe, press, strip = false) => {
     const room = buildRoom(seed); if (strip) room.cover.fill(0);
@@ -194,6 +204,60 @@ function run(S, e, n = 220, each = () => still) { let k = 0; while (k++ < n && !
     if (!lo.hurts) problems.push(`seed ${seed}: on open ground the centipede's lunge never hurt (${lo.strikes} strikes), so the lunge case proves nothing`);
     if (!lb.strikes) problems.push(`seed ${seed}: the centipede never lunged at the hero behind the outcrop, so that case is untested`);
     else if (lb.hurts) problems.push(`seed ${seed}: a centipede's lunge hurt the hero through the outcrop ${lb.hurts} times`);
+    // ---- enemies and cover (D-44): the scorpion's sweep goes along the ground, the owl's stoop comes from above
+    /** one enemy, ready to act, and a hero standing still; runs until its first attack is over. `at`: move the hero there on the tick the shape locks */
+    const attack = (kind, hero, foe, o = {}) => {
+      const room = buildRoom(seed); if (o.strip) room.cover.fill(0);
+      const S = createSim({ seed, room, waves: false }); S.player.place(hero[0], hero[1]); S.phase = 'fight';
+      const e = spawnEnemy(S.nextId++, kind, foe[0], foe[1], createRng(3)); e.state = 'idle'; e.age = 999; e.cooldown = 0; S.enemies.push(e);
+      let strikes = 0, T = null;
+      for (let t = 0; t < 160 && !(strikes && e.state === 'recover'); t++) {
+        S.step(still); strikes += S.events.filter((x) => x.type === 'strike').length;
+        if (e.tele?.locked && !T) { T = { ...e.tele }; if (o.at) S.player.place(o.at[0], o.at[1]); }
+      }
+      return { hp: S.hp, strikes, T, S, room, broke: S.violations.length };
+    };
+    const sweep = ENEMIES.scorpion.attack.damage, stoop = ENEMIES.owl.attack.damage, hp0 = HERO_STATS.hp;
+    const sb = attack('scorpion', ...behind), so = attack('scorpion', ...open), ob = attack('owl', behind[0], [behind[0][0], behind[0][1] - 45]), sc = attack('scorpion', ...behind, { strip: true });
+    if (so.hp !== hp0 - sweep) problems.push(`seed ${seed}: on open ground the sweep left ${so.hp}, so the sweep cases prove nothing`);
+    if (!sb.strikes) problems.push(`seed ${seed}: the scorpion never swept at the hero behind the outcrop, so that case is untested`);
+    else if (sb.hp !== hp0) problems.push(`seed ${seed}: the sweep took the hero behind the outcrop to ${sb.hp}`);
+    if (!sb.T?.shade) problems.push(`seed ${seed}: the sweep by the outcrop carries no shade`);
+    if (ob.hp !== hp0 - stoop) problems.push(`seed ${seed}: the owl's stoop left the hero behind the outcrop on ${ob.hp} (it comes from above: should be ${hp0 - stoop})`);
+    if (sc.hp !== hp0 - sweep) problems.push(`seed ${seed}: with the cover taken away the sweep still left the sheltered hero on ${sc.hp}, so this check proves nothing`);
+    if (sb.broke + so.broke + ob.broke) problems.push(`seed ${seed}: a fairness rule was broken in the sweep cases`);
+    if (low) { const r = attack('scorpion', ...low); if (r.hp !== hp0 - sweep) problems.push(`seed ${seed}: behind a low stone the sweep left ${r.hp}`); }
+    // the shoulder: a row of spots across the edge of the shade, each stood on from the lock; hurt exactly where the spot is in the shape
+    let rowHurt = 0, rowSafe = 0, rowWrong = 0, rowY = -1;
+    for (let y = behind[0][1] + 3; y <= behind[0][1] + 12 && !(rowHurt >= 3 && rowSafe >= 3); y++) {
+      let h = 0, f = 0, w = 0;
+      for (let x = behind[0][0] - 46; x <= behind[0][0]; x++) {
+        if ([-4, 0, 4].some((d) => sb.room.solid[y * sb.room.w + x + d]) || Math.hypot(x - sb.T.x, y - sb.T.y) > sb.T.r) continue;
+        const r = attack('scorpion', ...behind, { at: [x, y] }), inInk = telegraphAt(r.T, x, y) >= 0, hurt = r.hp < hp0;
+        if (hurt !== inInk) w++; else if (hurt) h++; else f++;
+      }
+      if (h >= 3 && f >= 3 || w) { rowHurt = h; rowSafe = f; rowWrong = w; rowY = y; }
+    }
+    if (rowWrong) problems.push(`seed ${seed}: on the row y ${rowY} across the shoulder, ${rowWrong} spots were hurt outside the shape or spared inside it`);
+    else if (rowHurt < 3 || rowSafe < 3) problems.push(`seed ${seed}: no row across the shoulder has both sheltered and exposed spots to stand on, so the edge is untested`);
+    // painted: no danger colour where the stone hides the ground from the scorpion; the shape is the blade's own path test, pixel for pixel
+    const T = sb.T, layer = new PixelBuf(sb.room.w, sb.room.h), bare = new PixelBuf(sb.room.w, sb.room.h);
+    paintTelegraphs(layer, { x: 0, y: 0 }, [{ ...T, progress: 1 }], 999); paintTelegraphs(bare, { x: 0, y: 0 }, [{ ...T, shade: null, progress: 1 }], 999);
+    let inWedge = 0, inArc = 0, bareWedge = 0, differ = 0, wedge = 0;
+    for (let y = Math.floor(T.y - T.r); y <= Math.ceil(T.y + T.r); y++) for (let x = Math.floor(T.x - T.r); x <= Math.ceil(T.x + T.r); x++) {
+      if (Math.hypot(x + 0.5 - T.x, y + 0.5 - T.y) > T.r) continue;
+      const hidden = sb.room.cover[y * sb.room.w + x] === 1 || !!sb.S.coverBetween(T.x, T.y, x + 0.5, y + 0.5);
+      if (hidden) wedge++;
+      if (hidden === (telegraphAt(T, x + 0.5, y + 0.5) >= 0)) differ++;
+      if (layer.covered(x, y)) { if (hidden) inWedge++; else inArc++; }
+      if (hidden && bare.covered(x, y)) bareWedge++;
+    }
+    if (wedge < 200) problems.push(`seed ${seed}: the outcrop hides only ${wedge} pixels of the sweep, so the painted case is untested`);
+    if (inWedge) problems.push(`seed ${seed}: ${inWedge} pixels of danger colour are painted where the stone hides the ground from the scorpion`);
+    if (inArc < 300) problems.push(`seed ${seed}: only ${inArc} pixels of the exposed sweep are painted`);
+    if (differ) problems.push(`seed ${seed}: the shape and the blade's path test disagree on ${differ} pixels`);
+    if (!bareWedge) problems.push(`seed ${seed}: with the shade taken off the shape nothing is painted in the wedge, so the painted case proves nothing`);
+    enemySaid.push(`seed ${seed}: the sweep leaves the hero behind the outcrop on ${sb.hp} and in the open on ${so.hp}, the stoop leaves the sheltered hero on ${ob.hp}; across the shoulder at y ${rowY}, ${rowHurt} spots hurt and ${rowSafe} spared, each as drawn; ${wedge} pixels sheltered, none painted (${bareWedge} painted without the shade)`);
     // the arc of the blocked heavy, as the game draws it: what the outcrop covers must be left out
     const props = bakeRoom(buildRoom(seed)).sprites, arc = bakeArt('hero.slash', { anim: VERBS.heavy.anim, frame: 0, facing: 0 }, 1), anchor = getArt('hero.slash').anchor;
     /** arc pixels still drawn over a cover stone standing in front of a hero at (hx, hy), with `hidden` left out; counted here on its own, not by the game's code */
@@ -218,7 +282,7 @@ function run(S, e, n = 220, each = () => still) { let k = 0; while (k++ < n && !
     else if (smearHidden(arc, far - anchor.x, by - anchor.y, by, props).length) problems.push(`seed ${seed}: at x ${far}, far from any tall stone, part of the arc is left out`);
     said.push(`seed ${seed}: behind the outcrop ${k.hp} and ${j.hp} of ${full}, in the open ${ko.hp} and ${jo.hp}, all ${crossing} pixels of the arc that cross the outcrop left out, and ${lb.strikes} lunges at the hero behind it hurt ${lb.hurts} times (in the open ${lo.hurts} of ${lo.strikes})`);
   }
-  result('cover', !problems.length, problems.length ? problems.join('; ') : `${said.join('; ')}; over a low stone and round the outcrop's edge the heavy lands; with the cover taken away the sheltered one is cut, and with the outcrop not marked tall the arc is drawn across it, as they should be`);
+  result('cover', !problems.length, problems.length ? problems.join('; ') : `${said.join('; ')}; over a low stone and round the outcrop's edge the heavy lands; with the cover taken away the sheltered one is cut, and with the outcrop not marked tall the arc is drawn across it, as they should be. ${enemySaid.join('; ')}; with the cover taken away the sheltered hero is hurt, as it should be`);
 }
 
 if (failed) { console.log(`\n${failed} check(s) failed`); process.exit(1); }

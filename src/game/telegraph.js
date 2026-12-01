@@ -9,6 +9,9 @@
 //           and the shape turns to a pale weave on exactly the ticks it can hurt
 //   whose   a lane with chevrons is a lunge, a reticle with four ticks is something stooping
 //           from above, a plain circle is swept round the enemy standing in it
+// A sweep goes along the ground, so tall stone stops it: the part of its circle that cover hides
+// from the sweeper's centre (the shape's `shade`) is not in the shape. It is not drawn and it does
+// not hurt, by the one test below. What stoops from above is not stopped by a stone beside you.
 // Painted into a screen-sized buffer that the renderer lays over the snapped frame, on the
 // ground only, so the colour never passes through the palette or the lights. DOM-free.
 
@@ -32,12 +35,22 @@ const LOCK_FLASH = 4;
  * @property {boolean} [self]   a circle swept around the enemy itself (else: a mark dropped on the hero)
  * @property {boolean} [locked] it has stopped following the hero: from here the shape is a promise
  * @property {number} [lockTick] the fight's tick on which it locked
+ * @property {{ cx: number, cy: number, x0: number, y0: number, w: number, hid: Uint8Array } | null} [shade]
+ *   for a sweep with cover in reach: a square of pixels from (x0, y0), 1 where tall stone hides the pixel from (cx, cy)
  */
+
+/** does the shape's shade cover the pixel that world point (px, py) lies in? */
+export function shadedAt(t, px, py) {
+  const s = t.shade; if (!s) return false;
+  const x = Math.floor(px) - s.x0, y = Math.floor(py) - s.y0;
+  return x >= 0 && y >= 0 && x < s.w && y < s.w && s.hid[y * s.w + x] === 1;
+}
 
 /** is world point (px, py) inside the shape, and how far along its clock (0..1)? returns -1 outside */
 export function telegraphAt(t, px, py) {
   const dx = px - t.x, dy = py - t.y;
-  if (t.shape === 'circle') { const d = Math.hypot(dx, dy); return d <= t.r ? d / t.r : -1; }
+  // (the shade is asked by whole pixel, so the ink and the hurt end on the same pixel)
+  if (t.shape === 'circle') { const d = Math.hypot(dx, dy); return d <= t.r && !shadedAt(t, px, py) ? d / t.r : -1; }
   const a = dx * t.dir[0] + dy * t.dir[1], b = -dx * t.dir[1] + dy * t.dir[0];
   if (t.shape === 'line') return a >= 0 && a <= t.reach && Math.abs(b) <= t.width / 2 ? a / t.reach : -1;
   const d = Math.hypot(dx, dy);

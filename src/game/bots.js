@@ -62,7 +62,7 @@ export function skilled(S, mem = {}) {
     if (!e.tele) continue;
     const a = ENEMIES[e.kind].attack, left = e.state === 'active' ? 0 : a.telegraph - e.t;
     // look a little ahead of my feet too, so I don't stroll into a line that is about to fire
-    const inside = telegraphAt(e.tele, p.x, p.y) >= 0 || (e.tele.shape === 'line' && telegraphAt({ ...e.tele, width: e.tele.width + 10 }, p.x, p.y) >= 0) || (e.tele.shape === 'circle' && Math.hypot(p.x - e.tele.x, p.y - e.tele.y) < e.tele.r + 6);
+    const inside = telegraphAt(e.tele, p.x, p.y) >= 0 || (e.tele.shape === 'line' && telegraphAt({ ...e.tele, width: e.tele.width + 10 }, p.x, p.y) >= 0) || (e.tele.shape === 'circle' && telegraphAt({ ...e.tele, r: e.tele.r + 6 }, p.x, p.y) >= 0);
     if (inside && (!threat || left < threat.left)) threat = { e, left, a };
   }
   if (threat) {

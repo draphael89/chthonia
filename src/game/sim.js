@@ -57,6 +57,26 @@ export function createSim(o) {
     return mid;
   };
   const nav = buildNav(room);
+  /** every pixel of cover, listed once (x, y pairs): a sweep asks which of them stand within its reach */
+  const coverPts = []; if (room.cover) for (let i = 0; i < room.cover.length; i++) if (room.cover[i]) coverPts.push(i % room.w, (i / room.w) | 0);
+  /**
+   * What tall stone shelters from something swept along the ground round (cx, cy): every pixel
+   * within r whose straight path from the centre crosses cover (coverBetween, the test a blade's
+   * path is put to), and the stone itself. Null when no cover stands in reach, which is most of
+   * the time. Asked once per wind-up, and again only if the sweeper is moved.
+   */
+  const shadeAt = (cx, cy, r) => {
+    let any = false;
+    for (let i = 0; i < coverPts.length && !any; i += 2) any = Math.hypot(coverPts[i] + 0.5 - cx, coverPts[i + 1] + 0.5 - cy) <= r + 1;
+    if (!any) return null;
+    const R = Math.ceil(r) + 1, x0 = Math.floor(cx) - R, y0 = Math.floor(cy) - R, w = 2 * R + 1, hid = new Uint8Array(w * w);
+    for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) {
+      const wx = x0 + x, wy = y0 + y;
+      if (wx < 0 || wy < 0 || wx >= room.w || wy >= room.h || Math.hypot(wx + 0.5 - cx, wy + 0.5 - cy) > r + 1) continue;
+      if (room.cover[wy * room.w + wx] || coverBetween(cx, cy, wx + 0.5, wy + 0.5)) hid[y * w + x] = 1;
+    }
+    return { cx, cy, x0, y0, w, hid };
+  };
   /** walking distance from the room's entrance: the open bank, as against the pockets behind stones and reeds */
   const mainGround = nav.flood(room.sockets.entrance.x, room.sockets.entrance.y);
   /** walking distances to the hero, redone when the hero changes cell */
@@ -218,7 +238,7 @@ export function createSim(o) {
     const world = {
       tick: S.tick, hero: player, heroOpen: S.phase === 'fight', tokens: S.tokens, rng, solidAt,
       path: (e) => nav.downhill(heroFlood, e.x, e.y),
-      bounds: { w: room.w, h: room.h }, emit, hitHero: hurtHero,
+      bounds: { w: room.w, h: room.h }, emit, hitHero: hurtHero, shadeAt,
     };
     for (const e of S.enemies) updateEnemy(e, world);
     // turns: one grant a tick at most, to whoever has waited longest (ties to the older enemy), and
