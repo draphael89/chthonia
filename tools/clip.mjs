@@ -128,7 +128,7 @@ async function main() {
 
     await send('Page.enable'); await send('Runtime.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-    await send('Page.navigate', { url: `${server.url}index.html?seed=${SEED}&paused=1${SOUND ? '' : '&mute=1'}${QUERY ? `&${QUERY}` : ''}` });
+    await send('Page.navigate', { url: `${server.url}index.html?scene=mictlan&seed=${SEED}&paused=1${SOUND ? '' : '&mute=1'}${QUERY ? `&${QUERY}` : ''}` });
     await waitFor('window.__game && window.__game.ready', 'the game to boot', 60000);
     if (SOUND) await evaluate(SOUND_SETUP(((FROM + TICKS) / 60 + 0.25).toFixed(3)));
     if (AUTO !== 'none') await evaluate(`(__game.autoplay(${JSON.stringify(AUTO)}), true)`);

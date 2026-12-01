@@ -178,8 +178,7 @@ a 14th-century treasure text revealed by Karma Lingpa and read aloud to the dyin
 dead; it describes three bardos after death (the clear light at death; the appearing of the
 peaceful and wrathful deities, to be recognised as one's own mind; the bardo of becoming and
 rebirth) over up to forty-nine days. (Cuevas, *Tricycle*, Summer 2006; Cummings, Huntington
-Archive, 1998. SCHOLARLY; neither translation was read, so the six-bardo list, the deity
-counts and the lights are UNVERIFIED and unused.)
+Archive, 1998. SCHOLARLY; the original lore pass used these secondary sources. The chapter 11 check below informed the campground.)
 
 Rules for the hub:
 - Nothing is fought in the Bardo. Its figures are met, not defeated.
@@ -188,5 +187,9 @@ Rules for the hub:
 - The Bardo is never labelled Mexica, and Mictlan is never labelled Buddhist. The game's own
   frame, that one waiting place opens onto many peoples' lands of the dead, is OURS and is
   said plainly to be the game's.
-- Before the hub is built (step 4), the Gyurme Dorje translation gets read and this section
-  gets its own sourced rows.
+
+| Detail | Source and use in this game |
+|---|---|
+| An intermediate state | Gyurme Dorje's translation of *The Tibetan Book of the Dead*, chapter 11, distinguishes dying, reality and rebirth. The beginning of part one describes a person being guided by a voice they know. The game borrows the idea of an interval and gives the traveller ordinary company there. [Chapter 11, part one](https://kadampa-center.org/sites/default/files/The%20Tibetan%20Book%20of%20the%20Dead%20First%20Complete%20Translation%20%28Penguin%20Classics%20Deluxe%20Edition%29.pdf#page=589) |
+| The campground | OURS. Its hearth, trees, canvas shelters, starlit sky, wind harp and stone gate are places the waiting dead have made their own. |
+| People and passages | OURS. Nell tends the lamps, Orris works metal, Fen weaves and Vale reads the stars. Their arrivals after a traveller returns from Mictlan are part of the game's fiction. |

@@ -1246,3 +1246,16 @@ left as written; where this differs, this is the build.
   (see above); its blade, sweep, stoop, shoulder, paint, scorpion and arc cases are unchanged
   and pass. The 55 pixels "on solid ground" in the south lunge from (439,87) are its tail over
   the bank behind where it starts, not its head or its sides.
+
+## The campground and the first descent
+
+**D-50. One quiet place to come home to.** The default entry is a 1,104 × 328 Bardo campground with a west workshop, hearth, footbridge, pavilion, lower wind-harp overlook and eastern gate. Passing a resident or walking up to the gate leaves the player in control. E starts a conversation or a passage. Descending places the Wayfarer at Apanohuayan’s river landing. A finished run brings another resident to camp on each of the first three returns. The existing twelve-wave bank is the playable realm in this build.
+
+**D-51. The opening road and the riverbank.** Two blind, side-swapped comparisons used seed 7 at native resolution enlarged 2×. One fresh reader judged each pair.
+
+- For the camp, the reader chose the lighter flagstone road, sign and footbridge in both orders. The boots stood out against the path, and the crossing drew the eye past the hearth. Its far end was outside the opening frame. Confidence in this still preference is moderate.
+- For the river, the reader chose the revised floor, bluff silhouettes and water in both orders. The route between fire and torches was easier to trace. Some of the blue floor bands looked like steps. Confidence in this still preference is moderate.
+
+The hearth capture had 0.7% isolated-color outliers under the pixel audit’s orphan measure. The riverbank measured 1.1% before and after the pass, above the art target of less than 1%. Both final captures used the scene palette exclusively. These were still comparisons. Human play feel and parity with the commercial references remain open.
+
+**D-52. A click chooses a direction.** Each mouse press stores a point in the displayed world, including camera and presentation offset. Light and heavy presses keep separate targets through hitstop. Keyboard and gamepad retain their directional assist. The browser journey regression plays through defeat and a twelve-wave clear, walks to the overlook, and reloads after three returns. A real-time Mac run reached 60 fight ticks per second with zero dropped milliseconds over fifteen seconds. The existing 200-seed arena benchmark gave the skilled bot 99.5% clears and the best masher 4%, with no fairness violations.

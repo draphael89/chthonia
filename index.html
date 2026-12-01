@@ -3,20 +3,43 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#10101b">
 <title>Chthonia</title>
-<style>
-  html, body { margin: 0; height: 100%; background: #040306; color: #c7bb9b; font: 12px/1.4 ui-monospace, Menlo, monospace; overflow: hidden; }
-  canvas#game { display: block; width: 100vw; height: 100vh; outline: none; }
-  #hud, #help { position: fixed; left: 10px; padding: 4px 8px; background: rgba(8, 7, 12, 0.72); pointer-events: none; }
-  #hud { top: 8px; left: auto; right: 10px; }
-  #help { bottom: 8px; color: #77808d; }
-  .fail { position: fixed; inset: 0; margin: 0; padding: 24px; background: #08070c; color: #f59a34; white-space: pre-wrap; }
-</style>
+<link rel="stylesheet" href="src/shell.css">
 </head>
 <body>
-<canvas id="game" tabindex="0"></canvas>
-<div id="hud">loading…</div>
-<div id="help">WASD / arrows move · J cut · K heavy · Space dodge (then J: dash strike) · N reduce motion · M mute · P pause · a gamepad works too</div>
+<main id="shell" aria-label="Chthonia">
+  <header>
+    <h1>Chthonia</h1>
+    <div class="location"><b id="region">The Bardo</b><span id="place"></span></div>
+  </header>
+  <div id="window">
+    <canvas id="game" tabindex="0" aria-label="Chthonia game. Move with WASD or arrow keys. E interacts. Left click cuts and right click swings heavy."></canvas>
+    <div id="conversation" hidden role="status"><strong id="speaker"></strong><p id="line"></p></div>
+    <button id="prompt" hidden><kbd>E</kbd> <span></span></button>
+  </div>
+  <footer>
+    <div id="hud" role="status">Loading…</div>
+    <div class="keys" aria-label="Controls"><span><kbd>WASD</kbd> Move</span><span id="context-keys"></span><span><kbd>Space</kbd> Dodge</span></div>
+    <button id="controls" aria-haspopup="dialog">Controls</button>
+  </footer>
+</main>
+<dialog id="guide">
+  <h2>Controls</h2>
+  <dl>
+    <dt>Move</dt><dd>WASD · Arrow keys</dd>
+    <dt>Talk / descend / return</dt><dd>E · Enter</dd>
+    <dt>Light attack</dt><dd>Left click · J · X</dd>
+    <dt>Heavy attack</dt><dd>Right click · K · C</dd>
+    <dt>Dodge</dt><dd>Space · L · Left Shift</dd>
+    <dt>Pause / resume</dt><dd>P</dd>
+    <dt>Mute</dt><dd>M</dd>
+    <dt>Reduced motion</dt><dd>N</dd>
+  </dl>
+  <p>Aim clicks at your target. Chain three cuts, or cut as a dodge ends for a dash strike.</p>
+  <p>On a standard gamepad, use the stick to move, the left and top face buttons to attack, the bottom button to dodge, and Start to interact.</p>
+  <form method="dialog"><button autofocus>Back to game</button></form>
+</dialog>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

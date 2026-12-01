@@ -1,18 +1,12 @@
 # Chthonia
 
-**Play:** https://draphael89.github.io/chthonia/ (the public build is step 2: the room and the
-hero. The fight below is in this repository and not yet published.)
+Chthonia is a browser action roguelite. You play one of the dead.
 
-A browser action roguelite. You are one of the dead: you wait in the Bardo and walk down into
-the lands of the dead of other peoples, starting with Mictlan. All art is painted in code, lit
-by fires that cast shadows, and snapped to one palette. No sprite sheets, no build step.
+Start in the Bardo beside Nell’s fire. The west path leads to the workshop. The eastern path crosses a footbridge to the weaver’s pavilion and the gate to Mictlan. A stair off that path leads down to a wind harp.
 
-**Status: step 3 of 5.** One room (the near bank of Apanohuayan, the water passage), the hero,
-and a fight: twelve waves of centipedes, owls and scorpions. Quick cuts chain into a chop or a
-heavy; the dodge turns into a dash strike; every enemy attack is drawn on the ground in one
-reserved colour before it lands. Tall stone is cover: it stops your blade and the scorpion's
-sweep; the owl stoops over it. The art has not cleared its own bar: see D-16 and D-25 in
-`docs/DECISIONS.md`.
+Press **E** at the gate to descend to Apanohuayan. Fight twelve waves on the riverbank, then return after a clear or defeat. Orris, Fen and Vale arrive over your first three finished runs. The camp remembers them in this browser.
+
+All art is painted in code. WebGL lights the scenes at 384×216 and presents them at integer scale. The combat simulation runs at 60 Hz.
 
 ## Run it
 
@@ -22,18 +16,22 @@ Needs Node 22 or later. No install.
 node tools/serve.mjs
 ```
 
-Then open http://127.0.0.1:5173/.
+Open [the local game](http://127.0.0.1:5173/). The public release is available on [GitHub Pages](https://draphael89.github.io/chthonia/).
 
 | Key | Does |
 |---|---|
 | WASD or arrows | move |
-| J or X | cut. Three presses: cut, cut, chop |
-| K or C | the heavy. It commits. Pressed during a cut, it comes out sooner |
+| Left click, J or X | cut. Three presses: cut, cut, chop |
+| Right click, K or C | the heavy. It commits. Pressed during a cut, it comes out sooner |
 | Space, L or Shift | dodge (13 ticks that cannot be hit). J as it lands: the dash strike |
+| E or Enter | talk, sound the harp, descend or return |
 | N | reduced motion: no shake, softer flashes, shorter holds |
 | M, P, V | mute, pause, cycle debug views |
 
-`?seed=7` fixes the room and the fight; `?calm=1` gives the room with nothing in it;
+Mouse attacks aim toward the cursor. Keyboard and gamepad attacks retain directional aim assist. The gamepad’s Start button interacts. Open **Controls** in the footer for all bindings.
+
+`?seed=7` fixes the camp and first descent. Later descents on the same visit use seeds derived from it. `?scene=mictlan` starts the arena directly for combat tests. `?calm=1` opens the empty riverbank for art review. Neither mode advances the camp.
+
 `?paused=1` starts paused; `?motion=reduced`; `?fx=-shadows` switches an effect off (shadows,
 ao, fill, spec, water, mist, glow, vignette, rim); `?res=480x270` tries the other frame. `?sword=0` draws the hero without the sword (for a cold read
 of which way the figure faces); `?face=front` paints the side-on face the other way (D-45);
@@ -53,7 +51,7 @@ whatever hides the hero (D-48).
 
 | Command | What it does |
 |---|---|
-| `node tools/check.mjs` | Fifteen browser-free checks, each with a control that must fail, the hero's played through the fight itself. Run before calling anything done. |
+| `node tools/check.mjs` | Browser-free checks, each with a control that must fail, the hero's played through the fight itself. Run before calling anything done. |
 | `node tools/bots.mjs --seeds 200 --gate` | The challenge bar: a skilled bot and four mashers play 200 seeds. Skilled must clear at least 90%, the best masher at most 10%, with no fairness violation. |
 | `node tools/fight-check.mjs` | Eleven checks on the fight's rules (only hurt inside the drawn shape, turns, protection after a hit, replay, tall stone as cover, the lunge's one path that ends at stone). |
 | `node tools/seen-check.mjs` | Fairness on the picture: every hit on a hero who never dodges had the danger colour drawn where it landed beforehand, read from rendered frames; fails with telegraphs hidden. Also stages the two hits a hero can take behind the tall outcrop (a scorpion that has come round, an owl from above), which must be drawn at the hero's feet through the stone; fails with `?through=0`. |
@@ -62,7 +60,7 @@ whatever hides the hero (D-48).
 | `node tools/capture.mjs --seed 7 --views final,shadow` | Real WebGL frames from headless Chromium, stepped to an exact tick. `--eval`, `--script`, `--query`, `--name`. |
 | `node tools/tour.mjs` | The hero alone: every verb in all eight facings, to `out/chthonia-tour.mp4`. |
 | `node tools/tour-script.mjs` | Plans that capture by simulation and fails unless every verb shows in every facing. |
-| `node tools/play-check.mjs --gl metal` | Plays unpaused with real key events on the GPU: boot time, every verb's key, then fifteen seconds of a real fight at full speed. |
+| `node tools/play-check.mjs --gl metal` | Plays unpaused with real key events on the GPU: the camp, three returns including a full clear, saved residents after reload, every combat key and fifteen seconds of a fight at full speed. Use `--journey-only` for the camp loop. |
 | `node tools/audit.mjs frame.png --gate` | Pixel audit: on-palette share, orphan pixels, danger hue, value bands. `--notan` writes a 4-value thumbnail. |
 | `node tools/snap-error.mjs lit.png final.png` | Where the palette fails the lit scene, and which colours it is missing. |
 | `node tools/sheet.mjs --only mictlan` | Contact sheets of pieces at 1x and 4x with normals and silhouettes. |

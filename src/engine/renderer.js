@@ -485,6 +485,7 @@ export function createRenderer(canvas, opts = {}) {
   const pos = new Float32Array(MAX_LIGHTS * 4), col = new Float32Array(MAX_LIGHTS * 4), own = new Float32Array(MAX_LIGHTS);
   const stats = { drawCalls: 0, lights: 0, sprites: 0, floatTargets, scale: 1 };
   let scaleOverride = opts.scale | 0;
+  let presented = null;
 
   function setRect(prog, x, y, w, h, tw, th) {
     gl.uniform4f(prog.u.u_rect, x, y, w, h);
@@ -498,6 +499,18 @@ export function createRenderer(canvas, opts = {}) {
     VIEW_W, VIEW_H, VIEWS, fx,
     stats,
     set scale(v) { scaleOverride = v | 0; },
+
+    /** Invert the presentation of the last visible frame, including letterboxes and hit shake. */
+    worldPoint(clientX, clientY) {
+      if (!presented) return null;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      const { dx, dy, k, cam, shiftX, shiftY } = presented;
+      const x = Math.floor(((clientX - rect.left) * canvas.width / rect.width - dx) / k);
+      const y = Math.floor(((clientY - rect.top) * canvas.height / rect.height - dy) / k);
+      if (x < 0 || y < 0 || x >= VIEW_W || y >= VIEW_H) return null;
+      return { x: cam.x + x + shiftX, y: cam.y + y + shiftY };
+    },
 
     /** the room's baked ground layer (world origin at 0, 0) */
     setLayer(buf) { layer = upload(buf, layer); },
@@ -671,7 +684,8 @@ export function createRenderer(canvas, opts = {}) {
       const dpr = (typeof devicePixelRatio === 'number' && devicePixelRatio) || 1;
       const cw = Math.max(1, Math.round(canvas.clientWidth * dpr)) || VIEW_W, ch = Math.max(1, Math.round(canvas.clientHeight * dpr)) || VIEW_H;
       if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
-      const k = scaleOverride > 0 ? scaleOverride : Math.max(1, Math.floor(Math.min(cw / VIEW_W, ch / VIEW_H)));
+      const fit = Math.min(cw / VIEW_W, ch / VIEW_H);
+      const k = scaleOverride > 0 ? scaleOverride : fit < 1 ? fit : Math.floor(fit);
       stats.scale = k;
       const dw = VIEW_W * k, dh = VIEW_H * k, dx = Math.floor((cw - dw) / 2), dy = Math.floor((ch - dh) / 2);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -683,9 +697,11 @@ export function createRenderer(canvas, opts = {}) {
       gl.uniform2i(P.present.u.u_srcSize, VIEW_W, VIEW_H);
       gl.uniform1i(P.present.u.u_ch, ch);
       gl.uniform1f(P.present.u.u_fade, Math.max(0, Math.min(1, f.fade ?? 0)));
-      gl.uniform2i(P.present.u.u_shift, Math.round(f.shift?.x ?? 0), Math.round(f.shift?.y ?? 0));
+      const shiftX = Math.round(f.shift?.x ?? 0), shiftY = Math.round(f.shift?.y ?? 0);
+      gl.uniform2i(P.present.u.u_shift, shiftX, shiftY);
       setRect(P.present, dx, dy, dw, dh, cw, ch);
       gl.drawArrays(gl.TRIANGLES, 0, 6); stats.drawCalls++;
+      presented = { dx, dy, k, cam, shiftX, shiftY };
     },
 
     /** the last frame at internal resolution, rows top-down, RGBA */

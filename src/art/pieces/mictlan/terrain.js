@@ -11,12 +11,12 @@
 //  - On the edge of the light a few larger stones (room.marks, placed by rule) catch the last of it.
 
 import { PixelBuf } from '../../../engine/pixelbuf.js';
-import { fbm, vnoise, rand01, hashInts, createRng } from '../../../engine/rng.js';
+import { fbm, vnoise, hashInts, createRng } from '../../../engine/rng.js';
 import { RAMPS } from '../../../engine/palette.js';
 import { R } from '../../paintkit.js';
 import { getArt } from '../../registry.js';
 
-const WATER = { m: 1, s: 0.8, g: 0.85 };
+const WATER = { m: 1, s: 0.38, g: 0.65 };
 /** height of the far bank's cut face (the room's FAR_FACE; repeated here so art never imports the world) */
 const FAR_FACE = 5;
 /** move a colour k steps along whichever ramp it belongs to (unchanged if it is on none) */
@@ -29,18 +29,73 @@ const step = (c, k) => {
 };
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-/** distance from a point to a polyline (the path), and how far along it (0..1) */
-function alongPath(pts, x, y) {
-  let best = 1e9, at = 0, total = 0, run = 0;
-  for (let i = 0; i + 1 < pts.length; i++) total += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
-  for (let i = 0; i + 1 < pts.length; i++) {
-    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy, len = Math.sqrt(l2);
-    const t = Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / l2));
-    const d = Math.hypot(x - x0 - dx * t, y - y0 - dy * t);
-    if (d < best) { best = d; at = (run + len * t) / total; }
-    run += len;
+// Long, broken crests turn around the head of the landing and trail downstream. The gaps
+// leave space for the animated fire reflections. Every stroke retains the water material.
+function paintCurrents(buf, room, rng) {
+  const { w, shore, far } = room;
+  for (const [depth, stretch, tone] of [[0.18, 18, 3], [0.35, 32, 3], [0.57, 27, 4], [0.82, 15, 4]]) {
+    const offset = rng.range(0, 5);
+    for (let x = -30; x < w; ) {
+      const length = rng.int(5, stretch), gap = rng.int(15, 46);
+      for (let i = 0; i < length; i++) {
+        const wx = x + i;
+        if (wx < 0 || wx >= w) continue;
+        const curve = 1.5 * Math.sin(wx / 31 + offset) + Math.sin(i / length * Math.PI);
+        const y = Math.round(far[wx] + (shore[wx] - far[wx]) * depth + curve);
+        const accent = i > length * 0.4 && i < length * 0.67;
+        buf.put(wx, y, { c: R('water', tone + (accent ? 1 : 0)), n: [0, 0], ...WATER });
+        if (i > length * 0.18 && i < length * 0.76) {
+          buf.put(wx, y + 1, { c: R('water', tone - 1), n: [0, 0], ...WATER });
+        }
+      }
+      x += length + gap;
+    }
   }
-  return { d: best, t: at };
+}
+
+// A cropped escarpment rises behind the opposite bank. Fractures share a prevailing
+// slant; the shelf in front stays clear around the sheltered dog and its small fire.
+function paintFarBluffs(buf, room, rng) {
+  for (const [start, widths] of [[-5, [17, 13, 21, 10]], [126, [12, 21, 16]], [215, [20, 12, 11]], [363, [16, 21, 12]]]) {
+    let x = start;
+    for (const width of widths) {
+      const foot = Math.round(room.far[Math.max(0, x)]) - rng.int(9, 14);
+      const ridge = x + Math.round(width * 0.58), toe = ridge + rng.int(1, 4);
+      const back = rng.int(5, 9), lip = rng.int(2, 4);
+      const face = { c: R('obsidian', 2), h: 6, n: [-0.35, -0.15] };
+      const seam = { c: R('obsidian', 3), h: 6, n: [-0.4, -0.15] };
+      buf.poly([[x - back, -1], [ridge - 3, -1], [toe, foot - lip], [x, foot]], face);
+      buf.poly([[ridge - 3, -1], [x + width - back, -1], [x + width, foot - 4],
+        [toe, foot - lip]], { c: R('indigo', 1), h: 5, n: [0.4, 0] });
+      if (width > 15) buf.line(x + 1, foot - 1, toe - 3, foot - lip, seam);
+      x += width;
+    }
+  }
+}
+
+// Low exposed shale, broken by long shallow steps. The rims are only a pixel high;
+// these are layers of the ground itself, so the combat silhouettes still have room.
+function paintStrata(buf, landAt, rng) {
+  const beds = [[-6, 119, 85, 11], [29, 179, 57, 6], [87, 98, 66, 5],
+    [201, 182, 86, 9], [247, 104, 56, 5], [291, 140, 71, 7],
+    [354, 191, 94, 9], [416, 124, 77, 7]];
+  for (const [left, y, width, depth] of beds) {
+    const tilt = rng.range(-0.075, 0.05), phase = rng.range(0, 6);
+    for (let i = 0; i < width; i++) {
+      const x = left + i, t = i / width;
+      const contour = y + i * tilt + 2.2 * Math.sin(t * Math.PI * 1.7 + phase);
+      const top = Math.floor(contour + Math.abs(t - 0.4) * 4);
+      const thickness = Math.floor(Math.min(1, t * 6, (1 - t) * 3) * depth);
+      for (let j = 0; j < thickness; j++) {
+        const py = top + j;
+        if (landAt(x, py) !== 'bank') continue;
+        const seam = j === 0 && (i < width * 0.34 || i > width * 0.64);
+        const lower = j >= thickness - 2;
+        buf.put(x, py, { c: R('obsidian', seam ? 4 : lower ? 1 : 2), h: lower ? 1 : 2,
+          n: lower ? [0.1, 0.4] : [-0.08, -0.17], s: seam ? 0.25 : 0.05, g: 0.6 });
+      }
+    }
+  }
 }
 
 /** @param {ReturnType<import('../../../world/room.js').buildRoom>} room */
@@ -96,7 +151,12 @@ export function paintBank(room) {
     } else if (z === 'water') {
       // the river: darkest in the channel, paler in the shallows on either side
       const dn = shore[x] - y, df = y - far[x], dd = Math.min(dn, df);
-      let i = dd < 2 ? 3 : dd < 6 ? 2 : dd < 15 ? 1 : 0;
+      const bank = vnoise(ns ^ 0x615, x, 0, 32);
+      // Pale silt shelves curve into dark open water. Their edges describe the shape
+      // below the surface while the live specular highlights move across it.
+      const shelf = dn - 9 * bank - 3 * Math.sin(x * 0.045);
+      let i = shelf < 3 ? 4 : shelf < 10 ? 3 : dd < 10 ? 2 : 1;
+      if (df < 2.5) i = 1;
       if (dn < 1.2 && vnoise(ns ^ 0x33, x, 0, 11) > 0.45) i = 4;       // a broken pale line at the near clay, in lengths
       b.put(x, y, { c: R('water', i), h: 0, n: [0, 0], ...WATER });
     } else {
@@ -106,14 +166,14 @@ export function paintBank(room) {
       // (the steps down follow a slow wander, so they are drifts of shade, not ruled lines or arcs)
       const wob = (fbm(ns ^ 0xd17, x, y * 1.5, 26) - 0.5) * 16;
       const fall = smooth(174, 206, y), dim = (y + wob > 186 ? 1 : 0) + (y + wob * 0.6 > 201 ? 1 : 0) + (fd + wob * 2 > 165 ? 1 : 0);
-      // The pool is three shapes, each its own ground. rr is distance from the fire with a slow wander,
-      // so no band is a circle.
-      //   core   (< ~24 px)   trampled flat, one golden tone and two or three trodden patches
-      //   middle (~24..62)    redder earth (umber): under the light it steps to orange, not only darker
-      //   outer  (~62..104)   duller red-brown with grey-brown patches, where the light gives out
-      //   beyond              plain dark silt, calm, cool under the night
+      // Ground near the fire is trampled smooth. Away from it the wash cuts through
+      // the rougher stone and the firelight catches the silt in warmer patches.
       const rr = bandR(x, y);
-      const band = rr < 24 ? 0 : rr < 62 ? 1 : rr < 104 ? 2 : 3;
+      // Rain carried the ash downslope in long drifts. Running these through the
+      // different firelit bands avoids a disk of brown in the centre of the arena.
+      const drift = 136 + 20 * Math.sin(x * 0.021 - 1.7) - (x - F.x) * 0.12;
+      const wash = Math.abs(y - drift) + (vnoise(ns ^ 0xed, x, y * 2, 23) - 0.5) * 15;
+      const band = rr < 20 ? 0 : rr < 62 ? 1 : rr < 104 ? 2 : 3;
       const sw = band === 1 || band === 2 ? swell(x, y, (z === 'path' ? 0.6 : 1) * (1 - fall * 0.5)) : [0, 0];
       const tilt = [sw[0], sw[1] + fall * 0.42];
       if (band === 0 && z !== 'strand') {
@@ -132,21 +192,25 @@ export function paintBank(room) {
       const patch = fbm(ns, x, y * 1.7, 40);
       if (z === 'strand') {
         const wet = Math.max(0, 1 - d / 9);
-        b.put(x, y, { c: R('silt', wet > 0.6 ? 1 : 2), h: 1.5 + mound, n: mn ?? undefined, s: 0.25 + wet * 0.4, g: 0.6 });
+        b.put(x, y, { c: wet > 0.6 ? R('obsidian', 3) : R('silt', 3), h: 1.5 + mound, n: mn ?? undefined, s: 0.25 + wet * 0.4, g: 0.6 });
       } else if (band === 1) {
-        b.put(x, y, { c: R('umber', patch > 0.64 ? 3 : 2), h: 2 + mound, n: mn ?? tilt });
+        b.put(x, y, { c: wash < 12 ? R('silt', 5) : wash < 29 ? R('silt', 4) : R('stone', patch > 0.62 ? 3 : 2), h: 2 + mound, n: mn ?? tilt });
       } else if (band === 2) {
-        b.put(x, y, { c: patch < 0.42 ? R('umber', 1) : R('silt', 2), h: 2 + mound, n: mn ?? tilt });
+        b.put(x, y, { c: wash < 19 ? R('silt', 4) : wash < 32 ? R('silt', 3) : R('stone', patch < 0.44 ? 2 : 3), h: 2 + mound, n: mn ?? tilt });
       } else if (z === 'path') {
         // worn pale and smooth by everyone who came this way: the quiet ground a figure reads on
-        b.put(x, y, { c: step(R('silt', 4), -dim), h: 2 + mound, n: mn ?? tilt });
+        b.put(x, y, { c: step(R('stone', 4), -Math.min(1, dim)), h: 2 + mound, n: mn ?? tilt });
       } else {
-        b.put(x, y, { c: step(R('silt', patch < 0.3 ? 2 : 3), -dim), h: 2 + mound, n: mn ?? tilt });
+        b.put(x, y, { c: wash < 25 ? R('silt', 3) : step(R('stone', patch < 0.3 ? 2 : 3), -Math.min(1, dim)), h: 2 + mound, n: mn ?? tilt });
       }
     }
   }
   const at = (x, y) => (x >= 0 && y >= 0 && x < w && y < h ? kind[y * w + x] : 'out');
   const land = (z) => z === 'bank' || z === 'path' || z === 'strand';
+
+  paintFarBluffs(b, room, createRng(hashInts(ns, 0xb1aff)));
+  paintCurrents(b, room, createRng(hashInts(ns, 0xbed)));
+  paintStrata(b, at, createRng(hashInts(ns, 0x51a7e)));
 
   // ---- relief ------------------------------------------------------------------------------------
   // A form is painted the way a pixel artist paints a clod under a low light: a lit face on the

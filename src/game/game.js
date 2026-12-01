@@ -16,11 +16,12 @@ import { createRng, hashInts } from '../engine/rng.js';
 import { RAMPS, DANGER } from '../engine/palette.js';
 import { buildRoom } from '../world/room.js';
 import { bakeRoom } from '../world/bake.js';
+import { buildBardo, bakeBardo } from '../world/bardo.js';
 import { bakeArt, getArt } from '../art/registry.js';
 import { ANIMS, runContacts } from '../art/pieces/hero/wayfarer.js';
 import { CREATURE_ANIMS, CREATURE_SIZE, CREATURE_WALLS } from '../art/pieces/mictlan/creatures.js';
 import { enemyDrawing as drawingOf } from './foe-drawing.js';
-import { facingVec, smearHidden, SMEAR_OVER } from './player.js';
+import { facingVec, feetBlocked, smearHidden, SMEAR_OVER } from './player.js';
 import { VERBS, HITS, FEEDBACK } from './tuning.js';
 import { ENEMIES, WAVES } from './fight-tuning.js';
 import { createSim } from './sim.js';
@@ -29,6 +30,7 @@ import { paintTelegraphs } from './telegraph.js';
 import { paintHud } from './hud.js';
 import { createDog, updateDog, dogDrawing } from './dog.js';
 import { skilled, MASHERS } from './bots.js';
+import { loadBardoProgress, recordBardoReturn, bardoResidents, nearestResident, residentLine, residentSprite } from './bardo-residents.js';
 
 /**
  * The room's light, besides its fires. Mictlan is "the place with no smoke hole", so there is
@@ -39,6 +41,8 @@ import { skilled, MASHERS } from './bots.js';
 const AMBIENT = [0.3, 0.35, 0.5];
 const FILL = { dir: [-0.35, -0.55, 0.76], color: [0.1, 0.16, 0.24] };
 const MIST = { amount: 0.3, top: 9, color: [0.42, 0.52, 0.6] };
+const CAMP_AMBIENT = [0.74, 0.76, 0.81];
+const PASSAGE_TICKS = 18; // ticks to fade out, then as many to come back in
 const HERO_LIGHT = { z: 9, radius: 28, color: 0x9fd4f2, intensity: 0.9 };
 /** shadow id of the hero: its own footprint never shadows it */
 const HERO_ID = 255;
@@ -57,8 +61,8 @@ const TELE_RATE = { centipede: 1, owl: 1.3, scorpion: 0.7 };
 /**
  * @param {{ canvas: HTMLCanvasElement, seed: number, view?: string, paused?: boolean, scale?: number, res?: { w: number, h: number },
  *   lightGain?: number, lightRadius?: number, ambient?: number[], dither?: number, fx?: Record<string, boolean>, mute?: boolean,
- *   calm?: boolean, motion?: 'full' | 'reduced', hud?: boolean, heroLight?: number, demo?: boolean, telegraphs?: boolean,
- *   onStatus?: (s: { seed: number, state: string, text: string }) => void }} o
+ *   realm?: boolean, calm?: boolean, motion?: 'full' | 'reduced', hud?: boolean, heroLight?: number, demo?: boolean, telegraphs?: boolean,
+ *   onStatus?: (s: object) => void }} o
  *   calm: the room with nothing in it (for looking at the art). demo: a rule-made player fights
  *   until a key is pressed, then a fresh fight is the player's. heroLight: scales the light the
  *   hero carries (0 switches it off). telegraphs false: enemy attacks are not drawn (only for
@@ -68,7 +72,10 @@ const TELE_RATE = { centipede: 1, owl: 1.3, scorpion: 0.7 };
 export function createGame(o) {
   const renderer = createRenderer(o.canvas, { scale: o.scale, w: o.res?.w, h: o.res?.h, fx: o.fx });
   const VIEW_W = renderer.VIEW_W, VIEW_H = renderer.VIEW_H;
-  const input = createInput();
+  const input = createInput(window, {
+    canvas: o.canvas, worldPoint: (x, y) => renderer.worldPoint(x, y),
+    enabled: () => state === 'play' && !loop.paused && !passage && !dialogue,
+  });
   // sound is output only: nothing in the simulation ever reads it
   const audio = createAudio({ seed: o.seed, muted: !!o.mute });
   // every one-shot the game asks for, with the tick it asked on: the tools read this (game.heard())
@@ -76,12 +83,16 @@ export function createGame(o) {
   audio.play = (name, opt) => { heard.push([ticks, name]); if (heard.length > 2000) heard.shift(); playShot(name, opt); };
   const runSeed = o.seed >>> 0;
   const lightGain = o.lightGain ?? 1, radiusGain = o.lightRadius ?? 1;
-  const ambient = o.ambient ?? AMBIENT, heroLight = o.heroLight ?? 0;
+  const heroLight = o.heroLight ?? 0;
   let motion = o.motion === 'reduced' ? 'reduced' : 'full';
 
   let view = VIEWS.includes(o.view ?? '') ? o.view : 'final';
   /** `ticks` counts every update, whether or not the fight moved: the clock everything decorative is drawn on */
   let state = 'loading', ticks = 0;
+  let inCamp = false, campWorld = null, passage = null, dialogue = null;
+  let directRealm = !!(o.realm || o.calm || o.demo);
+  let progress = loadBardoProgress(), residents = [], lastArrival = null;
+  const conversations = new Map();
   /** @type {ReturnType<typeof bakeRoom> | null} */ let world = null;
   /** @type {ReturnType<typeof createSim> | null} */ let sim = null;
   /** @type {ReturnType<typeof createSim>['player'] | null} */ let player = null;
@@ -128,8 +139,13 @@ export function createGame(o) {
   const slashBufs = new Map(); let cutSprite = null, cutKey = '';
   let lastShift = { x: 0, y: 0 };
 
-  function enterRoom(seed) {
-    world = bakeRoom(buildRoom(seed));
+  function enterRoom(camp) {
+    inCamp = camp;
+    const seed = attempt ? hashInts(runSeed, attempt) : runSeed;
+    world = camp ? (campWorld ??= bakeBardo(buildBardo(runSeed))) : bakeRoom(buildRoom(seed));
+    dialogue = null;
+    residents = camp ? bardoResidents(progress, world.room.sockets.residents) : [];
+    conversations.clear();
     renderer.disposeSprites(); spriteCache.clear(); fxSprite = teleSprite = hudSprite = cutSprite = null; hudKey = cutKey = '';
     renderer.setLayer(world.layer);
     renderer.setOccluders(world.occ);
@@ -144,11 +160,58 @@ export function createGame(o) {
 
   /** a new fight in the same room: full health, the first wave a breath away */
   function startFight() {
-    sim = createSim({ seed: hashInts(runSeed, 0xf19, attempt), room: world.room, waves: !o.calm, holds: motion === 'reduced' ? 0.5 : 1 });
-    player = sim.player; player.bare = o.sword === false; player.face = o.face === 'front' ? 'front' : null; player.side = o.stride === 'side';
+    sim = createSim({ seed: hashInts(runSeed, 0xf19, attempt), room: world.room, waves: !inCamp && !o.calm, holds: motion === 'reduced' ? 0.5 : 1 });
+    player = sim.player; player.bare = inCamp || o.sword === false; player.face = o.face === 'front' ? 'front' : null; player.side = o.stride === 'side';
+    if (inCamp) {
+      const spawn = world.room.sockets.entrance;
+      player.place(spawn.x, spawn.y);
+    } else if (!directRealm) {
+      // Step ashore at the water passage. The old fire-side start remains the combat test fixture.
+      const landing = world.room.sockets.crossing;
+      for (const dy of [12, 18, 24]) {
+        if (feetBlocked(landing.x, landing.y + dy, sim.solidAt)) continue;
+        player.place(landing.x, landing.y + dy);
+        break;
+      }
+    }
     advanced = true; over = 0; trauma = 0; kick = { x: 0, y: 0 }; hurtFlash = 0;
     ghosts = []; bursts = []; motes = []; flashes = []; deaths = []; decals = []; flinch.clear(); hudJolt = 0;
+    lastStepFrame = -1;
+    autoMem = { seed: runSeed };
     snapCamera();
+  }
+
+  function atGate() {
+    const gate = world.room.sockets.crossing;
+    return Math.hypot(player.x - gate.x, player.y - gate.y) < 29;
+  }
+
+  function atLookout() {
+    const harp = world.room.sockets.lookout;
+    return harp && Math.hypot(player.x - harp.x, player.y - harp.y) < 25;
+  }
+
+  function startPassage(toCamp) {
+    passage = { toCamp, tick: 0 };
+    dialogue = null;
+    audio.play(toCamp ? 'rise' : 'arrive');
+    status(true);
+  }
+
+  function interactInCamp() {
+    if (dialogue) { dialogue = null; return; }
+    if (atLookout()) {
+      dialogue = { title: 'The wind harp', line: 'The lowest string is warm under your hand. Across the gap, the camp lamps tremble in time with its note.' };
+      audio.play('harp');
+      return;
+    }
+    if (atGate()) { startPassage(false); return; }
+    const resident = nearestResident(residents, player.x, player.y);
+    if (!resident) return;
+    const visit = conversations.get(resident.id) ?? 0;
+    dialogue = { resident, title: `${resident.name} · ${resident.role}`, line: residentLine(resident, progress, visit) };
+    conversations.set(resident.id, visit + 1);
+    if (lastArrival?.id === resident.id) lastArrival = null;
   }
 
   // ---- camera --------------------------------------------------------------------
@@ -158,7 +221,8 @@ export function createGame(o) {
     const W = world ? world.room.w : VIEW_W, H = world ? world.room.h : VIEW_H;
     return {
       x: Math.max(0, Math.min(W - VIEW_W, Math.round(x - VIEW_W / 2))),
-      y: Math.max(0, Math.min(Math.min(H - VIEW_H, world?.room.camMaxY ?? 1e9), Math.round(y - 14 - VIEW_H / 2))),
+      y: inCamp ? Math.round(world.room.cameraY(y, VIEW_H))
+        : Math.max(0, Math.min(Math.min(H - VIEW_H, world?.room.camMaxY ?? 1e9), Math.round(y - 14 - VIEW_H / 2))),
     };
   }
   function snapCamera() { const t = cameraTarget(1); cam.x = t.x; cam.y = t.y; }
@@ -250,11 +314,41 @@ export function createGame(o) {
     if (input.pressed('view')) view = VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length];
     if (state !== 'play' || !world || !sim) return;
 
-    // after the end, one press begins again
-    if (sim.result && ++over > 80 && (demo ? over > 240 : input.pressed('attack') || input.pressed('interact'))) { attempt++; audio.play('rise'); startFight(); status(true); }
+    if (passage) {
+      passage.tick++;
+      if (passage.tick === PASSAGE_TICKS) {
+        if (passage.toCamp) attempt++;
+        enterRoom(passage.toCamp);
+      }
+      if (passage.tick >= PASSAGE_TICKS * 2) passage = null;
+      status();
+      return;
+    }
+    if (inCamp && input.pressed('interact')) {
+      interactInCamp();
+      if (passage) return;
+    }
+    if (sim.result && ++over > 48 && (demo ? over > 240 : input.pressed('interact') || input.pressed('attack'))) {
+      if (directRealm) { attempt++; audio.play('rise'); startFight(); }
+      else startPassage(true);
+      status(true);
+      return;
+    }
 
-    const was = sim.tick;
-    sim.step(auto && !sim.result ? auto(sim, autoMem) : { axis: input.axis(), attack: input.pressed('attack'), heavy: input.pressed('heavy'), dodge: input.pressed('dodge') });
+    const was = sim.tick, previousResult = sim.result;
+    sim.step(auto && !inCamp && !sim.result ? auto(sim, autoMem) : {
+      axis: input.axis(), attack: !inCamp && input.pressed('attack'), heavy: !inCamp && input.pressed('heavy'),
+      attackPoint: input.point('attack'), heavyPoint: input.point('heavy'), dodge: input.pressed('dodge'),
+    });
+    if (dialogue && (dialogue.resident
+      ? nearestResident(residents, player.x, player.y)?.id !== dialogue.resident.id
+      : !atLookout())) dialogue = null;
+    if (!directRealm && !inCamp && sim.result && !previousResult) {
+      const anchors = campWorld.room.sockets.residents;
+      const before = bardoResidents(progress, anchors).length;
+      progress = recordBardoReturn(progress);
+      lastArrival = bardoResidents(progress, anchors)[before] ?? null;
+    }
     advanced = sim.tick !== was;
     for (const ev of sim.events) onEvent(ev);
     // the moment an attack stops following: an ember glint on the body that made the promise
@@ -267,7 +361,7 @@ export function createGame(o) {
       if (player.state === 'run') {
         // a footfall is heard on the drawing where a foot comes down, which is not the same drawing in every facing
         const f = player.anim().frame, down = (stepFrames[player.facing] ??= runContacts(player.facing, player.side ? 'side' : undefined));
-        if (down.includes(f) && f !== lastStepFrame) audio.play('step', { gain: 0.8, pan: panOf(player.x), wet: Math.max(0, 1 - (player.y - world.room.shore[Math.max(0, Math.min(world.room.w - 1, Math.round(player.x)))]) / 26) });
+        if (down.includes(f) && f !== lastStepFrame) audio.play('step', { gain: 0.8, pan: panOf(player.x), wet: inCamp ? 0 : Math.max(0, 1 - (player.y - world.room.shore[Math.max(0, Math.min(world.room.w - 1, Math.round(player.x)))]) / 26) });
         lastStepFrame = f;
       } else lastStepFrame = -1;
       // afterimages while the dodge travels
@@ -276,7 +370,7 @@ export function createGame(o) {
     ghosts = ghosts.filter((g) => ++g.age < GHOST_LIFE);
 
     // the dog: it has been waiting for exactly this (dog.js has the rule; here it is only heard)
-    for (const name of updateDog(dog, player, world.room.sockets.crossing)) audio.play(name, name === 'dogStir' ? { pan: 0.3 } : {});
+    if (!inCamp) for (const name of updateDog(dog, player, world.room.sockets.crossing)) audio.play(name, name === 'dogStir' ? { pan: 0.3 } : {});
 
     // what a blow leaves behind keeps moving while the world holds still: that is the point of it
     trauma = Math.max(0, trauma - FEEDBACK.decayPerSecond * dt);
@@ -322,7 +416,7 @@ export function createGame(o) {
   function render(alpha) {
     if (!world || !sim) return;
     // fill the drawing caches between frames, the hero's first
-    if (!loop.paused) { if (toBake > 0) toBake = player.prebake(ANIMS, 4); else if (toBake === 0 && (creatureQueue === null || creatureQueue.length)) prebakeCreatures(4); }
+    if (!loop.paused && !inCamp) { if (toBake > 0) toBake = player.prebake(ANIMS, 4); else if (toBake === 0 && (creatureQueue === null || creatureQueue.length)) prebakeCreatures(4); }
     // a world that is holding still is drawn where it stands, not blended toward where it was going
     const al = advanced ? alpha : 1;
     const t = cameraTarget(al); cam.x = t.x; cam.y = t.y;
@@ -335,10 +429,14 @@ export function createGame(o) {
     const hero = { sprite: sprite(`hero:${pose.key}`, () => pose.buf), buf: pose.buf, x: Math.round(hx) - pose.anchor.x, y: Math.round(hy) - pose.anchor.y, sortY: hy, id: HERO_ID, flash: hurtFlash > 10 ? (soft ? 0.5 : 1) : blink ? -0.45 : 0 };
     const casters = [{ x: Math.round(hx), y: Math.round(hy) - 1, rx: 4.5, ry: 2.4, h: player.state === 'fall' && player.t > 22 ? 5 : 19, id: HERO_ID }];
     const extra = [hero];
+    for (const r of residents) {
+      if (Math.abs(r.x - cam.x - VIEW_W / 2) > VIEW_W / 2 + 35) continue;
+      extra.push(residentSprite(r, ticks, sprite));
+    }
 
     for (const g of ghosts) {
       const tone = g.age < 4 ? 4 : g.age < 8 ? 3 : 2, key = `ghost:${g.anim}:${g.frame}:${g.facing}:${tone}`;
-      extra.push({ sprite: sprite(key, () => ghostOf(bakeArt(player.art, g, 1), tone)), x: Math.round(g.x) - pose.anchor.x, y: Math.round(g.y) - pose.anchor.y, sortY: g.y - 0.5 });
+      extra.push({ sprite: sprite(key, () => ghostOf(bakeArt(player.art, player.variant(g), 1), tone)), x: Math.round(g.x) - pose.anchor.x, y: Math.round(g.y) - pose.anchor.y, sortY: g.y - 0.5 });
     }
     const lights = [];
     if (player.smear) {
@@ -446,8 +544,19 @@ export function createGame(o) {
     }
 
     // embers and debris: drawn into one screen-sized layer on top
-    if (embers.length || motes.length || fxSprite) {
+    if (inCamp || embers.length || motes.length || fxSprite) {
       fxBuf.color.fill(0); fxBuf.data.fill(0); fxBuf.aux.fill(0);
+      if (inCamp) {
+        // Luminous seeds drift over the path in world space, so they pass the walker as the camera pans.
+        for (let i = 0; i < 45; i++) {
+          const seed = hashInts(runSeed, i, 0xbad0);
+          const phase = ticks * 0.013 + (seed & 255);
+          const x = Math.round((seed >>> 9) % world.room.w + 9 * Math.sin(phase * 0.44) - cam.x);
+          const y = Math.round(66 + (seed >>> 21) % 126 + 4 * Math.sin(phase) - cam.y);
+          if (x < 0 || x >= VIEW_W || y < 0 || y >= VIEW_H || Math.sin(phase * 0.7) < 0.1) continue;
+          fxBuf.put(x, y, { c: RAMPS.turq[Math.sin(phase) > 0.8 ? 5 : 3], h: 2, e: 0.8 });
+        }
+      }
       for (const e of embers) {
         const k = e.life / e.max, x = Math.round(e.x - cam.x), y = Math.round(e.y - e.z - cam.y);
         if (x < 0 || y < 0 || x >= VIEW_W || y >= VIEW_H) continue;
@@ -474,7 +583,7 @@ export function createGame(o) {
       // player cannot see is no warning (D-48). Where the stone shelters, there is nothing to show.
       overlays.push({ sprite: teleSprite, x: cam.x, y: cam.y, groundOnly: true, through: heroHidden && o.through !== false ? [Math.round(hx) - cam.x, Math.round(hy) - cam.y, THROUGH_R] : null });
     }
-    if (!o.calm && o.hud !== false) {
+    if (!inCamp && !o.calm && o.hud !== false) {
       const key = `${sim.hp}:${sim.wave}:${hurtFlash > 0}`;
       if (key !== hudKey) {
         hudKey = key; hudBuf.color.fill(0);
@@ -496,18 +605,19 @@ export function createGame(o) {
 
     // the ear: how near the fire and the water are, and how hard the air is moving
     const F = world.room.sockets.fire;
-    audio.ambience({ fire: Math.max(0, 1 - Math.hypot(hx - F.x, hy - F.y) / 190) ** 1.2, river: Math.max(0.15, 1 - Math.max(0, hy - world.room.waterline) / 120), wind: gust });
+    audio.ambience({ fire: Math.max(0, 1 - Math.hypot(hx - F.x, hy - F.y) / 190) ** 1.2, river: inCamp ? 0.05 : Math.max(0.15, 1 - Math.max(0, hy - world.room.waterline) / 120), wind: gust });
 
     // the shake: trauma squared, in whole pixels, a new throw every tick, plus the push along the last blow
     const amp = soft ? 0 : trauma * trauma * FEEDBACK.shakePx, jit = (k) => ((hashInts(ticks, k) >>> 8) & 0xffff) / 32768 - 1;
     const shift = { x: Math.round(amp * jit(1) + kick.x), y: Math.round(amp * jit(2) + kick.y) };
     lastShift = shift;
 
+    const passageFade = passage ? 1 - Math.abs(passage.tick / PASSAGE_TICKS - 1) : 0;
     renderer.render({
-      cam, time, sprites, reflections, casters, lights, ambient, fill: FILL, overlays, shift,
-      mist: { ...MIST, waterline: world.room.waterline },
+      cam, time, sprites, reflections, casters, lights, ambient: o.ambient ?? (inCamp ? CAMP_AMBIENT : AMBIENT), fill: FILL, overlays, shift,
+      mist: { ...MIST, amount: inCamp ? 0 : MIST.amount, waterline: world.room.waterline },
       // struck: the whole picture dips for a breath
-      view, fade: hurtFlash > 0 && !soft ? 0.2 * (hurtFlash / 16) : 0, dither: o.dither,
+      view, fade: Math.max(passageFade, hurtFlash > 0 && !soft ? 0.2 * (hurtFlash / 16) : 0), dither: o.dither,
     });
   }
 
@@ -516,26 +626,55 @@ export function createGame(o) {
   if (typeof window !== 'undefined') {
     window.addEventListener('keydown', (e) => {
       audio.unlock();                                              // browsers allow sound only after a gesture
-      if (e.repeat) return;
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target?.closest?.('dialog')) return;
       // the demo ends, and a fresh fight begins, at the first key that is not a browser shortcut
-      if (demo && !e.metaKey && !e.ctrlKey && !e.altKey) { demo = false; auto = null; attempt++; startFight(); status(true); }
-      if (e.code === 'KeyP') loop.pause(!loop.paused);
-      if (e.code === 'KeyM') audio.setMuted(!audio.muted);
+      if (demo) { demo = false; directRealm = false; auto = null; enterRoom(true); }
+      if (e.code === 'KeyP') game.pause(!loop.paused);
+      if (e.code === 'KeyM') game.setMuted(!audio.muted);
       if (e.code === 'KeyN') game.setMotion(motion === 'reduced' ? 'full' : 'reduced');
     });
     window.addEventListener('pointerdown', () => audio.unlock());
     window.addEventListener('gamepadconnected', () => audio.unlock());
   }
 
-  /** one line for the page to show; sent only when it changes */
+  // The normal page and assistive technology get the same place, prompt and conversation.
   function status(force = false) {
-    const text = !sim || o.calm ? '' : demo ? 'a demonstration  ·  press any key to play' : sim.result === 'dead' ? (over > 80 ? 'You fell on the bank.  J: rise' : 'You fell on the bank.')
-      : sim.result === 'won' ? (over > 80 ? 'The bank is quiet.  J: call them again' : 'The bank is quiet.')
-        : sim.wave === 0 ? 'Something stirs under the ash' : `wave ${sim.wave} of ${WAVES.length}`;
-    const key = `${state}|${text}|${motion}`;
+    if (!sim) return;
+    let place, text, action = '';
+    if (inCamp) {
+      const sockets = world.room.sockets;
+      const x = player.x;
+      place = sockets.lookout && player.y > sockets.lookout.y - 51 ? 'The lower overlook' : x < (sockets.residents.smith.x + sockets.fire.x) / 2 ? 'West workshop'
+        : x < (sockets.fire.x + sockets.residents.weaver.x) / 2 ? 'The campground'
+          : x < (sockets.residents.weaver.x + sockets.crossing.x) / 2 ? 'Weaver’s pavilion' : 'The descent gate';
+      const direction = x > sockets.crossing.x ? '←  Gate to Mictlan' : 'Gate to Mictlan  →';
+      text = lastArrival ? `${lastArrival.name} has joined the camp.` : direction;
+      const nearby = nearestResident(residents, x, player.y);
+      if (dialogue) action = dialogue.resident ? 'Leave conversation' : 'Step away';
+      else if (atLookout()) action = 'Sound the wind harp';
+      else if (atGate()) action = 'Descend into Mictlan';
+      else if (nearby) action = `Talk to ${nearby.name}`;
+    } else {
+      place = 'Apanohuayan';
+      text = o.calm ? 'The riverbank' : demo ? 'Demonstration · Press a key to play' : sim.result === 'dead' ? 'You fell on the bank.'
+        : sim.result === 'won' ? 'You cleared the riverbank.' : sim.wave ? `Wave ${sim.wave} of ${WAVES.length}` : 'Something stirs under the ash.';
+      if (sim.result && over > 48) action = directRealm ? 'Rise again' : 'Return to the Bardo';
+    }
+    if (passage) action = '';
+    const detail = { state, region: inCamp ? 'The Bardo' : 'Mictlan', place, text, action,
+      speaker: dialogue?.title ?? '', line: dialogue?.line ?? '',
+      paused: loop.paused, muted: audio.muted, motion };
+    const key = JSON.stringify(detail);
     if (!force && key === statusKey) return;
     statusKey = key;
-    o.onStatus?.({ seed: runSeed, state, text, motion });
+    o.onStatus?.(detail);
+  }
+
+  function enterToolArena() {
+    if (!inCamp) return;
+    passage = null;
+    directRealm = true;
+    enterRoom(false);
   }
 
   const game = {
@@ -553,8 +692,8 @@ export function createGame(o) {
 
     async boot() {
       state = 'loading';
-      enterRoom(runSeed);
       if (o.paused) loop.pause(true);
+      enterRoom(!directRealm);
       loop.start();
       render(1);
     },
@@ -563,6 +702,8 @@ export function createGame(o) {
       const a = player.anim();
       return {
         state, runSeed, tick: ticks, view, room: world?.room.id,
+        journey: { location: inCamp ? 'bardo' : 'mictlan', passage: passage?.toCamp === true ? 'return' : passage ? 'descend' : null,
+          returns: progress.returns, residents: residents.map((r) => r.id), speaker: dialogue?.resident?.id ?? null },
         x: Math.round(player.x * 100) / 100, y: Math.round(player.y * 100) / 100, facing: player.facing,
         hero: { state: player.state, t: player.t, anim: a.anim, frame: a.frame, invulnerable: sim.heroInvulnerable(), cooldown: player.cooldown },
         fight: {
@@ -591,7 +732,12 @@ export function createGame(o) {
     heard() { return heard.splice(0); },
     /** pause and advance exactly n ticks */
     step(n = 1) { if (!loop.paused) loop.pause(true); loop.step(n); return game.info(); },
-    pause(on = true) { loop.pause(on); return loop.paused; },
+    pause(on = true) {
+      if (!on && loop.paused) input.discardPending();
+      loop.pause(on); status(true);
+      return loop.paused;
+    },
+    setMuted(on) { audio.setMuted(on); status(true); return audio.muted; },
     setView(v) { if (VIEWS.includes(v)) view = v; return view; },
     /**
      * PNG data URL of the current frame at internal resolution. `presented`: as the player sees
@@ -633,12 +779,13 @@ export function createGame(o) {
     },
     teleport(x, y, facing) { player.place(x, y); if (facing !== undefined) player.facing = facing; snapCamera(); return game.info(); },
     /** hand the controls to a rule-made player ('skilled', 'attack', 'heavy', 'dash', 'random'), or back to the keys (null) */
-    autoplay(name) { auto = name === 'skilled' ? skilled : MASHERS[name] ?? null; autoMem = { seed: runSeed }; return !!auto; },
+    autoplay(name) { if (name) enterToolArena(); auto = name === 'skilled' ? skilled : MASHERS[name] ?? null; autoMem = { seed: runSeed }; return !!auto; },
     /**
      * Set a scene by hand (tools and checks of what is seen): the hero at a place and facing, and
      * enemies put down in a given state, replacing whatever was there. `foes`: [kind, x, y, state].
      */
     stage(hero, foes = []) {
+      enterToolArena();
       player.place(hero.x, hero.y); if (hero.facing !== undefined) player.facing = hero.facing;
       sim.enemies.length = 0; sim.tokens.held.clear();
       for (const [kind, x, y, st] of foes) { const e = spawnEnemy(sim.nextId++, kind, x, y, createRng(hashInts(runSeed, sim.nextId))); e.state = st ?? 'idle'; e.t = 0; e.age = 999; e.px = x; e.py = y; sim.enemies.push(e); }
@@ -646,7 +793,7 @@ export function createGame(o) {
       return game.info();
     },
     /** begin the fight again from the top (tools) */
-    restart() { attempt++; startFight(); status(true); return game.info(); },
+    restart() { if (inCamp) enterToolArena(); else { attempt++; startFight(); } status(true); return game.info(); },
     input: {
       hold: (a, t) => input.script.hold(a, t), release: (a) => input.script.release(a),
       tap: (a, t) => input.script.tap(a, t), releaseAll: () => input.script.releaseAll(),

@@ -23,7 +23,9 @@
 //   response     through the fight: a press changes the hero on the tick it is read; dodge has
 //                the invulnerable ticks the table says; dodge cancels a quick cut's recovery
 //                but not its startup; the heavy commits; the chains chain; a press made while
-//                the world is frozen by a hit is kept
+//                the world is frozen by a hit keeps its target; a clicked owl is hit
+//   mouse        independent left/right taps; movement, keyboard and scripted controls;
+//                control: clicks in a letterbox or during a pause never attack
 //   dodge-spam   mashing dodge and attack leaves the hero hittable most of the time;
 //                control: with no clock on the dodge the same test must fail
 //   dog          the dog tells a passer-by from an arrival (seeds 7 and 21, walked through the
@@ -52,6 +54,7 @@ import { ANIMS, HERO } from '../src/art/pieces/hero/wayfarer.js';
 import { VERBS, HITS, REACTIONS, FEEDBACK, validateTuning, verbTicks } from '../src/game/tuning.js';
 import { WAVES } from '../src/game/fight-tuning.js';
 import { createSim } from '../src/game/sim.js';
+import { createInput } from '../src/engine/input.js';
 import { spawnEnemy } from '../src/game/enemies.js';
 import { paintHud } from '../src/game/hud.js';
 import { paintTelegraphs } from '../src/game/telegraph.js';
@@ -246,6 +249,15 @@ const heroBuf = (anim, frame, facing) => bakeArt('hero.wayfarer', { anim, frame,
   if (S.player.state !== 'light1' || S.player.anim().frame !== VERBS.light1.frames[0][0]) problems.push(`attack press: state ${S.player.state} after one tick`);
   S = mk(); tick(S, { heavy: true });
   if (S.player.state !== 'heavy') problems.push(`heavy press: state ${S.player.state} after one tick`);
+  // A nearby bird is drawn above its feet. Clicking its body while backing away aims at the bird.
+  S = mk();
+  const owl = spawnEnemy(S.nextId++, 'owl', S.player.x + 9, S.player.y, createRng(8));
+  owl.state = 'recover'; S.enemies.push(owl);
+  const owlBody = { x: owl.x, y: owl.y - owl.z - 3 };
+  tick(S, { axis: { x: -1, y: 0 }, heavy: true, heavyPoint: owlBody });
+  if (S.player.facing !== 2) problems.push('right-clicking the owl while moving west missed its ground position');
+  for (let i = 0; i < VERBS.heavy.startup + VERBS.heavy.active; i++) tick(S);
+  if (owl.hp > 0) problems.push('the aimed heavy never hit the nearby owl');
   S = mk(); tick(S, { dodge: true });
   if (S.player.state !== 'dodge') problems.push(`dodge press: state ${S.player.state} after one tick`);
   // invulnerable ticks match the table
@@ -279,12 +291,62 @@ const heroBuf = (anim, frame, facing) => bakeArt('hero.wayfarer', { anim, frame,
   tick(S, { attack: true }); let guard = 0; while (S.hitstop === 0 && guard++ < 30) tick(S);
   if (S.hitstop === 0) problems.push('the staged cut never landed, so the frozen-press test proves nothing');
   else {
-    const frozenAt = S.tick; tick(S, { attack: true });                // pressed on a frozen step
+    const frozenAt = S.tick;
+    const west = { x: S.player.x - 60, y: S.player.y - 12 };
+    tick(S, { attack: true, attackPoint: west });                     // turn away from the scorpion on the next cut
     if (S.tick !== frozenAt) problems.push('the world moved during hitstop');
-    let chained = false; for (let k = 0; k < 40; k++) { tick(S); if (S.player.state === 'light2') chained = true; }
-    if (!chained) problems.push('an attack pressed during hitstop was lost: the string did not go on');
+    let chained = false; for (let k = 0; k < 40; k++) {
+      tick(S);
+      if (S.player.state === 'light2' && S.player.facing === 6) chained = true;
+    }
+    if (!chained) problems.push('the cut buffered during hitstop did not chain toward its click');
   }
   result('response', !problems.length && controlCaught, !controlCaught ? 'a dodge cancelled a swing during startup: swings must swing' : problems.length ? problems.join('; ') : 'through the fight: presses act on the tick read; dodge is invulnerable for the table\'s ticks and travels its distance; dodge cancels recovery, never startup; the heavy commits; light>light>light, light>heavy and dodge>dash>light chain; a press during hitstop is kept');
+}
+
+// Each mouse button shares the fight entry point with the keyboard and the scripted input.
+{
+  const problems = [], win = new EventTarget(), canvas = new EventTarget();
+  let active = true;
+  canvas.focus = () => {};
+  const input = createInput(win, {
+    canvas, enabled: () => active,
+    worldPoint: (x, y) => x < 0 ? null : { x: OPEN.x + x, y: OPEN.y + y },
+  });
+  const send = (target, name, props) => target.dispatchEvent(Object.assign(new Event(name, { cancelable: true }), props));
+  const press = (button, x) => send(canvas, 'mousedown', { button, clientX: x, clientY: -12 });
+  const key = (type, code) => send(win, type, { code });
+  const sample = () => {
+    input.update();
+    return { axis: input.axis(), attack: input.pressed('attack'), attackPoint: input.point('attack'),
+      heavy: input.pressed('heavy'), heavyPoint: input.point('heavy'), dodge: input.pressed('dodge') };
+  };
+  key('keydown', 'KeyA');
+  const stage = () => { const s = quiet(); s.player.place(OPEN.x, OPEN.y); s.player.facing = 4; return s; };
+  const read = (s) => { s.step(sample()); return [s.player.state, s.player.facing].join('/'); };
+  let s = stage();
+  press(0, 55);
+  if (read(s) !== 'light1/2') problems.push('left mouse did not cut east while walking west');
+  press(0, 50);
+  const second = sample();
+  if (!second.attack || second.attackPoint?.x !== OPEN.x + 50) problems.push('a second left press on the next tick was lost');
+  if (sample().attack) problems.push('one click fired again without another press');
+  s = stage(); press(2, 42);
+  if (read(s) !== 'heavy/2') problems.push('right mouse did not cleave east');
+  if (send(canvas, 'contextmenu', { clientX: 42, clientY: -12 })) problems.push('the browser menu opened on a combat click');
+  s = stage(); key('keydown', 'KeyJ');
+  const keyboard = sample(); s.step(keyboard);
+  if (keyboard.attackPoint || s.player.state !== 'light1' || s.player.facing !== 6) problems.push('keyboard cut inherited the last click');
+  key('keyup', 'KeyJ'); sample();
+  s = stage(); input.script.tap('heavy');
+  if (read(s) !== 'heavy/6') problems.push('scripted heavy inherited the last click');
+  input.script.releaseAll(); key('keyup', 'KeyA'); sample();
+  active = false; press(2, 42);
+  if (sample().heavy) problems.push('click while paused reached combat');
+  active = true; press(0, -1);
+  if (sample().attack) problems.push('click in the letterbox reached combat');
+  result('mouse', problems.length === 0, problems.length ? problems.join('; ') :
+    'left cuts and right cleaves toward the click while moving away; consecutive taps, letterbox and pause checked; keyboard and scripted blows follow their own direction');
 }
 
 // dodge-spam: the dodge and the dash strike, mashed, must not make the hero safe

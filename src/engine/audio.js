@@ -253,6 +253,13 @@ export function createAudio(opts = {}) {
       s.thump({ dur: 3.2, f0: 55.6, f1: 51.4, peak: 0.035, at: 0.5 });
     },
 
+    // A plucked bass string with two sympathetic strings ringing behind it.
+    harp(s) {
+      s.thump({ dur: 2, f0: 147, f1: 146.8, peak: 0.18, at: 0.008 });
+      s.thump({ delay: 0.05, dur: 1.5, f0: 220, f1: 220, peak: 0.09, at: 0.014 });
+      s.thump({ delay: 0.12, dur: 1.1, f0: 367, f1: 366.5, peak: 0.06, at: 0.02 });
+    },
+
     // Hits sit on top of the swing, so they are all attack and no tail. Each tier adds a lower,
     // longer layer to the one before: weight is heard as what is under the crack.
     hit1(s) {

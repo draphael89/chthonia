@@ -13,6 +13,7 @@ import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './serve.mjs';
+import { checkJourney } from './check-journey.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
@@ -81,8 +82,19 @@ async function main() {
 
     await send('Page.enable'); await send('Runtime.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await send('Page.navigate', { url: server.url + 'index.html?seed=7&mute=1' });
+    await waitFor('window.__game?.ready', 'camp');
+    const journey = await evaluate(`(${checkJourney.toString()})()`);
+    await send('Page.reload', { ignoreCache: true });
+    await waitFor('window.__game?.ready && __game.info().tick < 100 && __game.info().journey.residents.length === 4', 'saved camp after reload');
+    console.log('PASS  journey ' + JSON.stringify(journey));
+    if (process.argv.includes('--journey-only')) {
+      if (errors.length) throw new Error(errors.join('\n'));
+      ws.close();
+      return;
+    }
     const t0 = Date.now();
-    await send('Page.navigate', { url: `${server.url}index.html?seed=${SEED}` });
+    await send('Page.navigate', { url: `${server.url}index.html?scene=mictlan&seed=${SEED}` });
     await waitFor('window.__game && window.__game.ready', 'the game to boot', 60000);
     const bootMs = Date.now() - t0;
     const key = (type, code, k) => evaluate(`(window.dispatchEvent(new KeyboardEvent(${JSON.stringify(type)}, { code: ${JSON.stringify(code)}, key: ${JSON.stringify(k)}, bubbles: true })), true)`);
