@@ -6,9 +6,11 @@
 import { createRng, hashInts } from '../engine/rng.js';
 import { STEP } from '../engine/loop.js';
 import { createPlayer, facingVec } from './player.js';
-import { VERBS, BUFFER, HERO_STATS, ENEMIES, TOKENS, WAVES, FEEDBACK } from './tuning.js';
-import { spawnEnemy, updateEnemy, strikeEnemy, arcHits, facingOf } from './enemies.js';
+import { VERBS, BUFFER } from './tuning.js';
+import { HERO_STATS, HITS, ENEMIES, TOKENS, WAVES, FEEDBACK } from './fight-tuning.js';
+import { spawnEnemy, updateEnemy, strikeEnemy, beginAttack, arcHits, facingOf } from './enemies.js';
 import { telegraphAt } from './telegraph.js';
+import { buildNav } from './nav.js';
 
 /**
  * @param {{ seed: number, room: ReturnType<import('../world/room.js').buildRoom>, waves?: boolean }} o
@@ -20,13 +22,18 @@ export function createSim(o) {
   player.facing = 2;
   const solidAt = (x, y) => x < 0 || y < 0 || x >= room.w || y >= room.h || room.solid[y * room.w + x] === 1;
 
+  /** the hero's feet box against the room (the same box player.js walks with) */
+  const feetBlocked = (x, y) => { for (const [dx, dy] of [[-4, -3], [4, -3], [-4, 1], [4, 1], [0, -3], [0, 1]]) if (solidAt(Math.floor(x + dx), Math.floor(y + dy))) return true; return false; };
+  const nav = buildNav(room);
+  /** walking distances to the hero, redone when the hero changes cell */
+  let heroFlood = null, heroCell = -2;
   const S = {
-    tick: 0, room, player, solidAt,
+    tick: 0, room, player, solidAt, nav,
     hp: HERO_STATS.hp, maxHp: HERO_STATS.hp,
     /** ticks of no control after being hit; ticks left of invulnerability; the shove in progress */
     stun: 0, mercy: 0, shove: null,
     enemies: /** @type {ReturnType<typeof spawnEnemy>[]} */ ([]), nextId: 1,
-    tokens: { max: 1, held: new Set(), lastStart: -999 },
+    tokens: { max: 1, held: new Set(), lastStart: -999, lastImpact: -999 },
     wave: 0, phase: o.waves === false ? 'calm' : 'lull', lull: 150, result: null,
     hitstop: 0, swing: 0, swingHit: new Set(), lastState: 'idle',
     /** a press is remembered here, and the count does not run down while the world is frozen */
@@ -70,7 +77,7 @@ export function createSim(o) {
     }
     S.hp -= a.damage; S.stats.hurts++; S.stats.damageBy[e.kind] = (S.stats.damageBy[e.kind] ?? 0) + a.damage;
     const [dx, dy] = (() => { const x = player.x - from[0], y = player.y - from[1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; })();
-    S.stun = HERO_STATS.stun; S.mercy = HERO_STATS.stun + HERO_STATS.mercy;
+    S.stun = HERO_STATS.stun; S.mercy = HERO_STATS.protected;
     S.shove = { dx, dy, t: 0, ticks: HERO_STATS.shoveTicks, px: HERO_STATS.shove };
     player.interrupt?.('hurt');
     S.hitstop = Math.max(S.hitstop, FEEDBACK.hurt.hitstop);
@@ -101,7 +108,8 @@ export function createSim(o) {
       S.stun--; player.px = player.x; player.py = player.y;
       if (S.shove && S.shove.t < S.shove.ticks) {
         const k0 = S.shove.t / S.shove.ticks, k1 = (S.shove.t + 1) / S.shove.ticks, ease = (k) => 1 - (1 - k) * (1 - k), d = S.shove.px * (ease(k1) - ease(k0));
-        for (const [mx, my] of [[S.shove.dx * d, 0], [0, S.shove.dy * d]]) { const nx = player.x + mx, ny = player.y + my; if (!solidAt(Math.round(nx), Math.round(ny))) { player.x = nx; player.y = ny; } }
+        // the shove is stopped by whatever the hero's feet would be stopped by: never into a wall
+        for (const [mx, my] of [[S.shove.dx * d, 0], [0, S.shove.dy * d]]) { const nx = player.x + mx, ny = player.y + my; if (!feetBlocked(nx, ny)) { player.x = nx; player.y = ny; } }
         S.shove.t++;
       }
       if (S.stun === 0) player.interrupt?.('idle');
@@ -126,7 +134,7 @@ export function createSim(o) {
       if (player.verb && player.t === 1) { S.swing++; S.swingHit = new Set(); emit({ type: player.state === 'dodge' ? 'dodge' : 'swing', verb: player.state, x: player.x, y: player.y, facing: player.facing }); if (player.state === 'dodge') S.stats.dodges++; }
       S.lastState = player.state;
     }
-    const v = player.verb, hit = v?.hit;
+    const v = player.verb, hit = v ? HITS[player.state] : null;
     if (hit && player.t - 1 >= v.startup && player.t - 1 < v.startup + v.active) {
       const F = facingVec(player.facing);
       let landed = false, killed = false;
@@ -142,22 +150,40 @@ export function createSim(o) {
     }
 
     // ---- the others ----
+    const hc = nav.cellOf(player.x, player.y);
+    if (hc !== heroCell) { heroCell = hc; heroFlood = nav.flood(player.x, player.y); }
     const world = {
       tick: S.tick, hero: player, heroOpen: S.phase === 'fight', tokens: S.tokens, rng, solidAt,
+      path: (e) => nav.downhill(heroFlood, e.x, e.y),
       bounds: { w: room.w, h: room.h }, emit, hitHero: hurtHero,
     };
     for (const e of S.enemies) updateEnemy(e, world);
+    // turns: one grant a tick at most, to whoever has waited longest (ties to the older enemy), and
+    // only if its strike would begin far enough after the last one that a dodge can answer both
+    if (S.tokens.held.size < S.tokens.max && S.tick - S.tokens.lastStart >= TOKENS.gap) {
+      let pick = null;
+      for (const e of S.enemies) {
+        if (!e.wants || e.state !== 'idle') continue;
+        if (S.tick + ENEMIES[e.kind].attack.telegraph < S.tokens.lastImpact + TOKENS.impactGap) continue;
+        if (!pick || e.waited > pick.waited) pick = e;
+      }
+      if (pick) { beginAttack(pick, world); S.tokens.lastImpact = S.tick + ENEMIES[pick.kind].attack.telegraph; }
+    }
+    // the tokens held must be exactly the enemies winding up or striking: no leaks, no strays
+    const liveThreats = S.enemies.filter((e) => e.state === 'tele' || e.state === 'active').length;
+    if (liveThreats !== S.tokens.held.size) S.violations.push(`tick ${S.tick}: ${S.tokens.held.size} tokens held but ${liveThreats} enemies winding up or striking`);
     if (S.tokens.held.size > S.tokens.max) S.violations.push(`tick ${S.tick}: ${S.tokens.held.size} live threats with ${S.tokens.max} tokens`);
-    // bodies do not stack: push apart, gently, and never hurt by touching
+    // bodies do not stack: push apart, gently, never through anything solid, and never hurt by touching
+    const nudge = (e, mx, my) => { const nx = e.x + mx, ny = e.y + my; if (ENEMIES[e.kind].flies || !solidAt(Math.round(nx), Math.round(ny))) { e.x = nx; e.y = ny; } };
     const alive = S.enemies.filter((e) => e.state !== 'dead' && e.state !== 'spawn');
     for (let i = 0; i < alive.length; i++) {
       const a = alive[i], ra = ENEMIES[a.kind].r;
       for (let j = i + 1; j < alive.length; j++) {
         const b = alive[j], dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy) || 0.01, need = ra + ENEMIES[b.kind].r;
-        if (dist < need && a.state !== 'active' && b.state !== 'active') { const k = (need - dist) * 0.25 / dist; a.x -= dx * k; a.y -= dy * k; b.x += dx * k; b.y += dy * k; }
+        if (dist < need && a.state !== 'active' && b.state !== 'active') { const k = (need - dist) * 0.25 / dist; nudge(a, -dx * k, -dy * k); nudge(b, dx * k, dy * k); }
       }
       const dx = a.x - player.x, dy = a.y - player.y, dist = Math.hypot(dx, dy) || 0.01, need = ra + 4;
-      if (dist < need && a.state !== 'active' && !ENEMIES[a.kind].flies) { const k = (need - dist) * 0.5 / dist; a.x += dx * k; a.y += dy * k; }
+      if (dist < need && a.state !== 'active' && !ENEMIES[a.kind].flies) { const k = (need - dist) * 0.5 / dist; nudge(a, dx * k, dy * k); }
     }
     S.enemies = S.enemies.filter((e) => !(e.state === 'dead' && e.dead > 30));
 

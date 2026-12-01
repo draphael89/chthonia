@@ -3,7 +3,7 @@
 // it, and then stands open for long enough to be punished. Numbers live in tuning.js.
 // DOM-free and deterministic: the page and the bots run the same code.
 
-import { ENEMIES, TOKENS } from './tuning.js';
+import { ENEMIES, TOKENS } from './fight-tuning.js';
 import { telegraphAt } from './telegraph.js';
 
 const TAU = Math.PI * 2;
@@ -18,6 +18,8 @@ export function spawnEnemy(id, kind, x, y, rng) {
     id, kind, x, y, px: x, py: y, z: d.hover ?? 0, pz: d.hover ?? 0, vx: 0, vy: 0, facing: 0, hp: d.hp,
     state: 'spawn', t: 0, age: 0, flash: 0, token: false, cooldown: rng.int(20, 70),
     strafe: rng.chance(0.5) ? 1 : -1, strafeT: rng.int(50, 120),
+    /** asking for a turn, and how long since its last one ended: the longest wait is served first */
+    wants: false, waited: 0, along: 0,
     /** the attack in progress: its drawn shape, when it locked, and whether it has landed */
     tele: null, landed: false, dead: 0,
   };
@@ -67,18 +69,17 @@ export function updateEnemy(e, w) {
     const [near, far] = d.band, sp = d.speed / 60;
     if (--e.strafeT <= 0) { e.strafe = -e.strafe; e.strafeT = w.rng.int(60, 150); }
     let mx = 0, my = 0;
-    if (dist > far) { mx = toHero[0]; my = toHero[1]; }
-    else if (dist < near) { mx = -toHero[0] * 0.7; my = -toHero[1] * 0.7; }
+    const ready = e.cooldown === 0 && e.age >= TOKENS.fresh;
+    // when its turn could come, it closes to striking distance instead of idling out of reach forever
+    // when it has to come to the hero it walks the way round (w.path), not into the shelf
+    if (dist > far || (ready && dist > a.range - 4)) { const way = (!d.flies && dist > 28 && w.path(e)) || toHero; mx = way[0]; my = way[1]; }
+    else if (dist < near && !ready) { mx = -toHero[0] * 0.7; my = -toHero[1] * 0.7; }
     else { mx = -toHero[1] * e.strafe * 0.55; my = toHero[0] * e.strafe * 0.55; }
     move(mx * sp, my * sp);
     if (d.hover) e.z += (d.hover - e.z) * 0.12;
-    // take a turn: only with a token, only when in range, never two starts on top of each other
-    const free = w.tokens.held.size < w.tokens.max && w.tick - w.tokens.lastStart >= TOKENS.gap;
-    if (free && w.heroOpen && e.cooldown === 0 && e.age >= TOKENS.fresh && dist <= a.range) {
-      e.token = true; w.tokens.held.add(e.id); w.tokens.lastStart = w.tick;
-      e.tele = { ...shapeFor(e, d, toHero, [w.hero.x, w.hero.y]), progress: 0, locked: false, lockTick: -1, start: w.tick };
-      e.landed = false; go('tele'); w.emit({ type: 'tele', id: e.id, kind: e.kind, x: e.x, y: e.y });
-    }
+    e.waited++;
+    // it asks; the fight (sim.js) grants turns, oldest wait first, so none is starved
+    e.wants = ready && w.heroOpen && dist <= a.range;
     return;
   }
 
@@ -100,14 +101,20 @@ export function updateEnemy(e, w) {
 
   if (e.state === 'active') {
     const T = e.tele;
+    let reached = true;
     if (a.shape === 'line') {                                        // the lunge: the body travels the drawn line
-      const step = a.reach / a.active;
+      const step = a.reach / a.active, was = e.along;
       move(T.dir[0] * step, T.dir[1] * step);
+      e.along = (e.x - T.x) * T.dir[0] + (e.y - T.y) * T.dir[1];
+      // swept, not sampled: whatever the body passed over this tick, even if neither end touches it
+      const ah = (w.hero.x - T.x) * T.dir[0] + (w.hero.y - T.y) * T.dir[1];
+      reached = ah >= was - d.r && ah <= e.along + d.r;
     } else if (a.shape === 'circle') {
       e.x = T.x; e.y = T.y; e.z = Math.max(0, e.z - (d.hover ?? 0) * 1.5 / Math.max(1, a.active - 2));
+      reached = e.t >= a.active - 2;                                 // it lands at the end of the stoop
     }
     // it hurts only inside the shape that was drawn, and only once
-    if (!e.landed && telegraphAt(T, w.hero.x, w.hero.y) >= 0 && (a.shape !== 'line' || Math.hypot(w.hero.x - e.x, w.hero.y - e.y) <= a.width / 2 + 6) && (a.shape !== 'circle' || e.t >= a.active - 2)) {
+    if (!e.landed && reached && telegraphAt(T, w.hero.x, w.hero.y) >= 0) {
       e.landed = true; w.hitHero(e, a.shape === 'circle' ? [T.x, T.y] : [e.px, e.py]);
     }
     if (e.t >= a.active) { release(); e.tele = null; go('recover'); if (a.shape === 'circle') e.z = 0; }
@@ -117,6 +124,15 @@ export function updateEnemy(e, w) {
   if (e.state === 'recover') {                                       // open: it cannot move, turn or attack
     if (e.t >= a.recovery) { go('idle'); e.cooldown = w.rng.int(40, 90); }
   }
+}
+
+/** grant this enemy its turn: it takes a token and starts to show what it will do */
+export function beginAttack(e, w) {
+  const d = ENEMIES[e.kind], hx = w.hero.x - e.x, hy = w.hero.y - e.y, toHero = unit(hx, hy);
+  e.token = true; e.wants = false; e.waited = 0; w.tokens.held.add(e.id); w.tokens.lastStart = w.tick;
+  e.tele = { ...shapeFor(e, d, toHero, [w.hero.x, w.hero.y]), progress: 0, locked: false, lockTick: -1, start: w.tick };
+  e.landed = false; e.along = 0; e.state = 'tele'; e.t = 0;
+  w.emit({ type: 'tele', id: e.id, kind: e.kind, x: e.x, y: e.y });
 }
 
 /**

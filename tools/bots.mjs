@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { createSim } from '../src/game/sim.js';
 import { buildRoom } from '../src/world/room.js';
 import { hashInts } from '../src/engine/rng.js';
-import { ENEMIES, VERBS, WAVES } from '../src/game/tuning.js';
+import { VERBS } from '../src/game/tuning.js';
+import { ENEMIES, WAVES, HITS } from '../src/game/fight-tuning.js';
 import { telegraphAt } from '../src/game/telegraph.js';
 import { facingVec } from '../src/game/player.js';
 
@@ -20,13 +21,25 @@ const unit = (x, y) => { const l = Math.hypot(x, y) || 1; return { x: x / l, y: 
 /** snap a direction to the 8 the keys can make */
 const eight = (v) => { const a = Math.round(Math.atan2(v.y, v.x) / (Math.PI / 4)) * (Math.PI / 4); return (Math.abs(v.x) + Math.abs(v.y) < 0.01) ? { x: 0, y: 0 } : unit(Math.round(Math.cos(a)), Math.round(Math.sin(a))); };
 const live = (S) => S.enemies.filter((e) => e.state !== 'dead' && e.state !== 'spawn');
+/** the way to walk toward a target: round obstacles (a flood from the target, redone as it moves), else straight */
+function toward(S, mem, e) {
+  const p = S.player, cell = S.nav.cellOf(e.x, e.y);
+  if (mem.goal !== e.id || mem.goalCell !== cell) { mem.goal = e.id; mem.goalCell = cell; mem.flood = S.nav.flood(e.x, e.y); }
+  const way = Math.hypot(e.x - p.x, e.y - p.y) > 24 ? S.nav.downhill(mem.flood, p.x, p.y) : null;
+  return way ? eight({ x: way[0], y: way[1] }) : eight(unit(e.x - p.x, e.y - p.y));
+}
 const nearest = (S, list) => list.reduce((b, e) => { const d = Math.hypot(e.x - S.player.x, e.y - S.player.y); return !b || d < b.d ? { e, d } : b; }, null);
 
-/** the masher: no reading, no dodging */
-export function masher(S) {
+/**
+ * The masher: no reading, no dodging. It walks at the nearest enemy and, once that enemy is in
+ * reach of a swing, presses attack on every tick (a fresh press each tick, through the same
+ * buffer a player's presses go through). It does not swing at empty air on the way.
+ */
+export function masher(S, mem = {}) {
   const n = nearest(S, live(S));
   if (!n) return { axis: { x: 0, y: 0 } };
-  return { axis: n.d > 14 ? eight(unit(n.e.x - S.player.x, n.e.y - S.player.y)) : { x: 0, y: 0 }, attack: true };
+  const inReach = n.d <= HITS.light1.reach + ENEMIES[n.e.kind].r;
+  return { axis: inReach ? { x: 0, y: 0 } : toward(S, mem, n.e), attack: inReach };
 }
 
 /** the skilled bot: what a player who has learned the three attacks does */
@@ -60,9 +73,9 @@ export function skilled(S, mem = {}) {
   const safe = foes.filter((e) => e.state === 'idle' || (e.state === 'tele' && ENEMIES[e.kind].attack.telegraph - e.t > 24));
   const pick = nearest(S, open) ?? nearest(S, safe) ?? nearest(S, foes);
   if (!pick) return out;
-  const { e, d } = pick, reach = VERBS.light1.hit.reach + ENEMIES[e.kind].r - 5;
+  const { e, d } = pick, reach = HITS.light1.reach + ENEMIES[e.kind].r - 5;
   const to = unit(e.x - p.x, e.y - p.y);
-  if (d > reach) { out.axis = eight(to); return out; }
+  if (d > reach) { out.axis = toward(S, mem, e); return out; }
   // in reach: face it and keep the string going; a big one that is open gets the heavy
   out.axis = p.verb ? { x: 0, y: 0 } : eight(to);
   const F = facingVec(p.facing), facing = F.x * to.x + F.y * to.y > 0.6;
