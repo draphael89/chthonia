@@ -8,27 +8,46 @@
 import { writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HZ, MOVE, VERBS, HITS, HERO_STATS, FEEDBACK, BUFFER, SMEAR_LINGER, IDLE_GESTURE, verbTicks } from '../src/game/tuning.js';
+import { HZ, MOVE, VERBS, HITS, HERO_STATS, FEEDBACK, BUFFER, SMEAR_LINGER, IDLE_GESTURE, GHOST_STEP, WALL_SLAM, POISE_RULES, verbTicks } from '../src/game/tuning.js';
+import { WEAPON_IDS, WEAPONS } from '../src/game/weapons.js';
 import { ENEMIES, TOKENS, WAVES, tokensFor } from '../src/game/fight-tuning.js';
+import { BOSS_XOCHITONAL } from '../src/game/boss.js';
 import { COVER_HEIGHT } from '../src/world/room.js';
 
 const ms = (t) => `${Math.round((t * 1000) / HZ)} ms`;
 
+const formatShape = (a) => (
+  a.shape === 'line' ? `line ${a.reach}×${a.width} px from itself`
+    : a.shape === 'ring' ? `ring r ${a.innerR}–${a.r} px around itself`
+    : a.shape === 'circle' ? `circle r ${a.r} px ${a.self ? 'around itself' : 'on the hero'}`
+    : `cone ${a.reach} px, ±${a.half}°`
+);
+
 export function frameDataMarkdown() {
-  const rows = Object.entries(VERBS).map(([name, v]) => {
+  const formatVerbRow = ([name, v]) => {
     const total = verbTicks(v), c = v.cancel ?? {};
     const cancel = v.commits ? 'commits' : [c.dodge !== undefined ? `dodge from ${c.dodge}` : null, c.next !== undefined ? `${v.next} from ${c.next}` : null, c.heavy !== undefined ? `${v.heavy} from ${c.heavy}` : null].filter(Boolean).join('; ') || 'none';
     const inv = v.invulnerable ? `${v.invulnerable[0]}–${v.invulnerable[1]} (${v.invulnerable[1] - v.invulnerable[0] + 1})` : 'none';
     const frames = v.frames.map(([f, h]) => `${f}×${h}`).join(' ');
     const travel = v.travel ? (v.gather !== undefined ? `${v.travel} px (${v.gather} gathering)` : `${v.travel} px`) : '0';
     return `| ${name} | ${v.startup} | ${v.active} | ${v.recovery} | ${total} (${ms(total)}) | ${inv} | ${cancel} | ${travel} | ${v.anim}: ${frames} |`;
-  });
+  };
+  const rows = Object.entries(VERBS).map(formatVerbRow);
   const hits = Object.entries(HITS).map(([name, h]) => `| ${name} | ${h.reach} px | ±${h.half}° | ${h.damage} | ${h.knockback} | ${h.tier} |`);
   const tiers = FEEDBACK.tier.map((t, i) => `| ${['0: quick cut', '1: chop', '2: heavy'][i]} | ${t.hitstop} (${ms(t.hitstop)}) | ${t.trauma} | ${t.kick} px |`);
   const foes = Object.entries(ENEMIES).map(([name, d]) => {
-    const a = d.attack, shape = a.shape === 'line' ? `line ${a.reach}×${a.width} px from itself` : a.shape === 'circle' ? `circle r ${a.r} px ${a.self ? 'around itself' : 'on the hero'}` : `cone ${a.reach} px, ±${a.half}°`;
+    const a = d.attack, shape = formatShape(a);
     return `| ${name} | ${d.hp} | ${d.poise} | ${d.speed} px/s | ${shape} | ${a.telegraph} (${ms(a.telegraph)}) | ${a.lock} | ${a.telegraph - a.lock} (${ms(a.telegraph - a.lock)}) | ${a.active} | ${a.recovery} (${ms(a.recovery)}) | ${a.damage} |`;
   });
+  const bossMoves = Object.entries(BOSS_XOCHITONAL.moves).map(([name, m]) => (
+    `| ${name} | ${formatShape(m)} | ${m.telegraph} (${ms(m.telegraph)}) | ${m.lock} | ${m.telegraph - m.lock} (${ms(m.telegraph - m.lock)}) | ${m.active} | ${m.recovery} (${ms(m.recovery)}) | ${m.damage} |`
+  ));
+  const weaponSections = WEAPON_IDS.map((id) => {
+    const w = WEAPONS[id];
+    const vRows = Object.entries(w.verbs).map(formatVerbRow).join('\n');
+    const hRows = Object.entries(w.hits).map(([k, h]) => `| ${k} | ${h.reach} px | ±${h.half}° | ${h.damage} | ${h.knockback} | ${h.poise ?? '—'} | ${h.tier} |`).join('\n');
+    return `### ${w.name} (\`${id}\`)\n\n${w.subtitle}. Move speed ×${w.moveSpeedMul}, dodge charges: ${w.dodgeCharges}.\n\n| Verb | Startup | Active | Recovery | Total | Invulnerable ticks | Cancel windows | Travel | Drawings (frame×ticks) |\n|---|---|---|---|---|---|---|---|---|\n${vRows}\n\n| Hit | Reach | Arc | Damage | Knockback | Poise | Tier |\n|---|---|---|---|---|---|---|\n${hRows}`;
+  }).join('\n\n');
   const waves = WAVES.map((w, i) => `| ${i + 1} | ${w.join(', ')} | ${w.reduce((n, k) => n + ENEMIES[k].hp, 0)} | ${tokensFor(i + 1)} |`);
   const inv = VERBS.dodge.invulnerable[1] - VERBS.dodge.invulnerable[0] + 1;
   return `# Frame data
@@ -150,6 +169,24 @@ ${TOKENS.lull} ticks of quiet between waves. Health carries over.
 | Acceleration | ${MOVE.accel} px/s², full speed in ${Math.ceil((MOVE.speed / MOVE.accel) * HZ)} ticks |
 | Friction | ${MOVE.friction} px/s², stops in ${Math.ceil((MOVE.speed / MOVE.friction) * HZ)} ticks |
 | Run cycle | 8 drawings per ${MOVE.cycleDistance} px of travel seen from the side; ${(MOVE.cycleDistance / MOVE.cadence[0]).toFixed(2)} px heading south and ${(MOVE.cycleDistance / MOVE.cadence[4]).toFixed(2)} px heading north, where the camera halves the stride (cadence by facing, south first: ${MOVE.cadence.join(', ')}; D-46). The speed is the same in every direction. \`?stride=side\` runs every facing on the side view's cycle. |
+
+## Combat Systems (Ghost-Step, Wall-Slam, Poise)
+
+- **Ghost-Step (Perfect Dodge)**: reactive dodge after a telegraph locks within ${GHOST_STEP.window} ticks triggers ${GHOST_STEP.slowTicks} ticks of slow-motion dilation, refreshes dodge cooldown, and grants a ${GHOST_STEP.riposteWindow}-tick **Counter-Riposte** window (×${GHOST_STEP.riposteDmgMul} guaranteed crit, +${GHOST_STEP.ripostePoiseBonus} poise).
+- **Wall-Slam**: shoving an enemy into tall cover stone at ≥ ${WALL_SLAM.minSpeed} px/tick deals ${WALL_SLAM.damage} crunch damage, ${WALL_SLAM.poise} poise damage, and ${WALL_SLAM.hitstop} ticks of hitstop (${WALL_SLAM.cooldown}-tick cooldown).
+- **Poise Break**: depleting cumulative poise staggers an enemy for ${POISE_RULES.staggerDuration} ticks with ×${POISE_RULES.executionBonus} execution damage.
+
+## All Playable Weapons
+
+${weaponSections}
+
+## Biome Boss: ${BOSS_XOCHITONAL.name}
+
+HP ${BOSS_XOCHITONAL.hp}, Poise ${BOSS_XOCHITONAL.poiseMax}, Phase 2 at ${Math.round(BOSS_XOCHITONAL.phase2Ratio * 100)}% HP. Crashing a Ford Charge or Twin Surge into a tall basalt pillar self-staggers Xochitonal for ${BOSS_XOCHITONAL.pillarStagger} ticks (−${BOSS_XOCHITONAL.pillarPoiseLoss} poise, −${BOSS_XOCHITONAL.pillarSelfDamage} HP).
+
+| Move | Shape | Telegraph | Locks at | Warning after lock | Active | Recovery (open) | Damage |
+|---|---|---|---|---|---|---|---|
+${bossMoves.join('\n')}
 `;
 }
 

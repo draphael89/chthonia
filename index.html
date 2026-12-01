@@ -5,18 +5,405 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chthonia</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #040306; color: #c7bb9b; font: 12px/1.4 ui-monospace, Menlo, monospace; overflow: hidden; }
-  canvas#game { display: block; width: 100vw; height: 100vh; outline: none; }
-  #hud, #help { position: fixed; left: 10px; padding: 4px 8px; background: rgba(8, 7, 12, 0.72); pointer-events: none; }
-  #hud { top: 8px; left: auto; right: 10px; }
-  #help { bottom: 8px; color: #77808d; }
-  .fail { position: fixed; inset: 0; margin: 0; padding: 24px; background: #08070c; color: #f59a34; white-space: pre-wrap; }
+  :root {
+    --void: #08070c;
+    --ink: #0e0e16;
+    --ink-soft: rgba(12, 12, 19, 0.92);
+    --stone-dark: #1f212b;
+    --stone: #2d313d;
+    --stone-mid: #404654;
+    --stone-light: #58606f;
+    --stone-pale: #77808d;
+    --obsidian: #1c2029;
+    --obsidian-hi: #9cbcbd;
+    --bone-dim: #a39679;
+    --bone: #c7bb9b;
+    --bone-hi: #e4dcc0;
+    --bone-bright: #f5f1e0;
+    --ember-dark: #862812;
+    --ember: #e06a1f;
+    --ember-hi: #f59a34;
+    --amber: #ffc85a;
+    --turq-dark: #0f4248;
+    --turq-mid: #1c8482;
+    --turq: #30a99c;
+    --turq-hi: #62cdb8;
+    --turq-bright: #a6ecd6;
+    --indigo-dark: #191a36;
+    --indigo: #4f5896;
+    --indigo-hi: #7480b9;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: #040306; color: var(--bone);
+    font: 12px/1.45 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+    -webkit-font-smoothing: none;
+    user-select: none;
+  }
+  canvas#game { display: block; width: 100vw; height: 100vh; outline: none; image-rendering: pixelated; }
+
+  /* Viewport-synced overlay stage aligned strictly to the letterboxed WebGL game frame */
+  #ui-stage {
+    position: fixed; inset: 0; pointer-events: none; overflow: visible;
+    z-index: 10;
+  }
+  #ui-stage.hidden-chrome #hud,
+  #ui-stage.hidden-chrome #help,
+  #ui-stage.hidden-chrome #ui-prompt { display: none !important; }
+
+  /* Crisp stepped pixel-art frame utility (zero browser rounding) */
+  .px-frame {
+    background: var(--ink-soft);
+    border: 2px solid var(--stone-mid);
+    box-shadow:
+      0 0 0 2px var(--void),
+      inset 0 2px 0 rgba(199, 187, 155, 0.08),
+      inset 0 -2px 0 rgba(4, 3, 6, 0.65),
+      0 8px 24px rgba(0, 0, 0, 0.65);
+  }
+
+  /* Subtle bottom-right status whisper & bottom-left control strip (sits below canvas when letterboxed!) */
+  #hud {
+    position: absolute; bottom: 6px; right: 10px;
+    padding: 3px 8px;
+    background: rgba(8, 7, 12, 0.72);
+    border: 1px solid var(--stone);
+    color: var(--bone-dim);
+    font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;
+    text-shadow: 1px 1px 0 var(--void);
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  #hud:empty { display: none; }
+
+  #help {
+    position: absolute; left: 10px; bottom: 6px;
+    padding: 3px 8px;
+    background: rgba(8, 7, 12, 0.68);
+    border: 1px solid rgba(45, 49, 61, 0.8);
+    color: var(--stone-pale);
+    font-size: 11px; letter-spacing: 0.03em;
+    text-shadow: 1px 1px 0 var(--void);
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  #ui-stage.chrome-below #hud,
+  #ui-stage.chrome-below #help {
+    top: calc(100% + 6px); bottom: auto;
+  }
+  #ui-stage.chrome-below #hud { right: 0; }
+  #ui-stage.chrome-below #help { left: 0; }
+  #ui-stage.modal-open #hud,
+  #ui-stage.modal-open #help { opacity: 0; }
+  #help kbd {
+    display: inline-block; padding: 0 3px; margin: 0 1px;
+    background: var(--stone-dark); border: 1px solid var(--stone-mid);
+    color: var(--bone-hi); font: inherit; font-size: 10px;
+  }
+
+  /* Room-entry whisper banner */
+  #ui-banner {
+    position: absolute; top: 14%; left: 50%; transform: translateX(-50%);
+    min-width: 280px; max-width: 82%;
+    padding: 10px 26px 11px;
+    text-align: center;
+    background: linear-gradient(90deg, transparent, rgba(8, 7, 12, 0.88) 14%, rgba(8, 7, 12, 0.88) 86%, transparent);
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.45s ease, transform 0.45s ease;
+  }
+  #ui-banner.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #ui-banner .banner-rule {
+    height: 2px; margin: 0 auto 6px; width: 72%;
+    background: linear-gradient(90deg, transparent, var(--turq-mid) 25%, var(--bone-dim) 50%, var(--turq-mid) 75%, transparent);
+  }
+  #ui-banner .banner-title {
+    color: var(--bone-bright); font-size: 16px; font-weight: 700;
+    letter-spacing: 0.2em; text-transform: uppercase;
+    text-shadow: 2px 2px 0 var(--void);
+  }
+  #ui-banner .banner-sub {
+    margin-top: 3px; color: var(--bone-dim); font-size: 11px;
+    letter-spacing: 0.1em; text-shadow: 1px 1px 0 var(--void);
+  }
+
+  /* Diegetic proximity prompt anchored over world interactables */
+  #ui-prompt {
+    position: absolute; left: 50%; top: 50%;
+    transform: translate(-50%, -100%);
+    padding: 4px 10px 5px;
+    background: rgba(8, 7, 12, 0.9);
+    border: 2px solid var(--turq-mid);
+    box-shadow: 0 0 0 2px var(--void), 0 4px 12px rgba(0, 0, 0, 0.6);
+    color: var(--bone-bright);
+    font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
+    white-space: nowrap; text-shadow: 1px 1px 0 var(--void);
+    display: none; pointer-events: none;
+  }
+  #ui-prompt.visible { display: flex; align-items: center; gap: 7px; }
+  #ui-prompt.below { transform: translate(-50%, 14px); }
+  #ui-prompt .prompt-key {
+    display: inline-block; padding: 1px 5px;
+    background: var(--turq-dark); border: 1px solid var(--turq-hi);
+    color: var(--turq-bright); font-weight: 700;
+  }
+  #ui-prompt .prompt-sub {
+    color: var(--amber); font-size: 10px; margin-left: 4px;
+  }
+
+  /* Modal backdrop & container */
+  #ui-modal {
+    position: absolute; inset: 0; overflow: hidden;
+    display: none; align-items: center; justify-content: center;
+    padding: 20px;
+    background: rgba(8, 7, 12, 0.78);
+    pointer-events: auto;
+  }
+  #ui-modal.open { display: flex; }
+
+  .modal-panel {
+    width: min(760px, 94%); max-height: 92%; overflow-y: auto;
+    padding: 18px 22px 16px;
+    background: #0d0d14;
+    border: 2px solid var(--stone-light);
+    box-shadow:
+      0 0 0 2px var(--void),
+      0 0 0 4px var(--stone-dark),
+      inset 0 2px 0 rgba(228, 220, 192, 0.1),
+      0 14px 40px rgba(0, 0, 0, 0.85);
+    color: var(--bone);
+  }
+  .modal-panel.deity-xiuhtecuhtli { border-color: var(--ember-hi); }
+  .modal-panel.deity-itzpapalotl  { border-color: var(--obsidian-hi); }
+  .modal-panel.deity-ehecatl      { border-color: var(--turq-hi); }
+  .modal-panel.deity-tezcatlipoca { border-color: var(--indigo-hi); }
+  .modal-panel.theme-victory      { border-color: var(--turq-hi); }
+  .modal-panel.theme-smith        { border-color: var(--ember-hi); }
+
+  .modal-header {
+    display: flex; align-items: center; gap: 14px;
+    padding-bottom: 12px; margin-bottom: 14px;
+    border-bottom: 2px solid var(--stone);
+  }
+  .modal-header.centered { justify-content: center; text-align: center; flex-direction: column; gap: 5px; }
+  .modal-icon {
+    width: 44px; height: 44px; flex: 0 0 auto;
+    image-rendering: pixelated;
+    background: var(--void);
+    border: 2px solid var(--stone-mid);
+    padding: 3px;
+  }
+  .modal-kicker {
+    color: var(--turq-hi); font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase;
+  }
+  .modal-title {
+    margin: 0; color: var(--bone-bright); font-size: 18px; font-weight: 700;
+    letter-spacing: 0.14em; text-transform: uppercase;
+    text-shadow: 2px 2px 0 var(--void);
+  }
+  .modal-sub {
+    margin: 2px 0 0; color: var(--bone-dim); font-size: 11px; letter-spacing: 0.04em;
+  }
+  .modal-footer {
+    margin-top: 14px; padding-top: 10px;
+    border-top: 1px solid var(--stone);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    color: var(--stone-pale); font-size: 11px; letter-spacing: 0.06em;
+  }
+
+  /* Boon / Artifact 3-Card Grid */
+  .card-grid {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
+  }
+  @media (max-width: 680px) { .card-grid { grid-template-columns: 1fr; } }
+
+  .px-card {
+    position: relative; display: flex; flex-direction: column; gap: 8px;
+    padding: 12px 12px 11px;
+    background: var(--obsidian);
+    border: 2px solid var(--stone-mid);
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.04), 0 4px 0 var(--void);
+    color: var(--bone); text-align: left; font: inherit;
+    cursor: pointer; outline: none;
+    transition: transform 0.08s steps(2), border-color 0.08s;
+  }
+  .px-card:hover, .px-card.selected {
+    background: #171c26;
+    border-color: var(--turq-hi);
+    box-shadow: 0 0 0 2px var(--void), inset 0 0 0 1px rgba(166, 236, 214, 0.25), 0 4px 0 var(--void);
+    transform: translateY(-2px);
+  }
+  .px-card.deity-xiuhtecuhtli.selected, .px-card.deity-xiuhtecuhtli:hover { border-color: var(--amber); }
+  .px-card.deity-itzpapalotl.selected,  .px-card.deity-itzpapalotl:hover  { border-color: var(--obsidian-hi); }
+  .px-card.deity-ehecatl.selected,      .px-card.deity-ehecatl:hover      { border-color: var(--turq-bright); }
+  .px-card.deity-tezcatlipoca.selected, .px-card.deity-tezcatlipoca:hover { border-color: var(--indigo-hi); }
+
+  .card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .card-key {
+    padding: 1px 5px; background: var(--void); border: 1px solid var(--stone-light);
+    color: var(--bone-hi); font-size: 10px; font-weight: 700;
+  }
+  .px-card.selected .card-key { background: var(--turq-dark); border-color: var(--turq-hi); color: var(--turq-bright); }
+  .card-tag {
+    padding: 1px 6px; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase;
+    background: var(--stone-dark); border: 1px solid var(--stone-mid); color: var(--bone-dim);
+  }
+  .card-head { display: flex; align-items: center; gap: 9px; }
+  .card-icon {
+    width: 34px; height: 34px; flex: 0 0 auto; image-rendering: pixelated;
+    background: var(--void); border: 1px solid var(--stone-mid); padding: 2px;
+  }
+  .card-name {
+    color: var(--bone-bright); font-size: 13px; font-weight: 700; letter-spacing: 0.05em;
+    text-shadow: 1px 1px 0 var(--void);
+  }
+  .card-deity { color: var(--stone-pale); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; }
+  .card-desc { color: var(--bone-hi); font-size: 11.5px; line-height: 1.45; flex: 1; }
+  .card-synergy {
+    padding: 4px 6px;
+    background: rgba(15, 66, 72, 0.55);
+    border: 1px solid var(--amber);
+    color: var(--amber);
+    font-size: 10px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase;
+  }
+
+  /* Mythic Event Modal */
+  .event-cite {
+    color: var(--turq-hi); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+  .event-body {
+    padding: 12px 14px; margin-bottom: 14px;
+    background: var(--void); border: 1px solid var(--stone);
+    color: var(--bone-hi); font-size: 12.5px; line-height: 1.6;
+  }
+  .choice-list { display: flex; flex-direction: column; gap: 8px; }
+  .px-choice {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    width: 100%; padding: 10px 12px;
+    background: var(--obsidian); border: 2px solid var(--stone-mid);
+    color: var(--bone-bright); font: inherit; text-align: left;
+    cursor: pointer; outline: none;
+  }
+  .px-choice:hover:not(:disabled), .px-choice.selected:not(:disabled) {
+    background: #171d27; border-color: var(--turq-hi);
+  }
+  .px-choice:disabled { opacity: 0.42; cursor: not-allowed; }
+  .choice-left { display: flex; align-items: center; gap: 9px; }
+  .choice-hint { color: var(--amber); font-size: 11px; text-align: right; white-space: nowrap; }
+  .event-outcome {
+    padding: 14px; background: var(--void); border: 2px solid var(--turq-mid);
+    color: var(--turq-bright); font-size: 12.5px; line-height: 1.55; margin-bottom: 12px;
+  }
+
+  /* Smith Forge & Chronicle */
+  .currency-pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 4px 10px; margin-left: auto;
+    background: var(--void); border: 2px solid var(--turq-mid);
+    color: var(--turq-bright); font-weight: 700; font-size: 13px;
+  }
+  .currency-pill canvas { width: 18px; height: 18px; image-rendering: pixelated; }
+
+  .smith-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .smith-col {
+    padding: 10px; background: var(--obsidian); border: 2px solid var(--stone);
+    display: flex; flex-direction: column; gap: 8px; cursor: pointer;
+  }
+  .smith-col.selected { border-color: var(--amber); background: #171c25; }
+  .smith-col-head { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--stone); }
+  .temper-row {
+    padding: 6px 7px; background: var(--void); border: 1px solid var(--stone-dark);
+    font-size: 11px;
+  }
+  .temper-row.owned { border-color: var(--turq-mid); }
+  .temper-row.next  { border-color: var(--amber); background: #14141d; }
+  .temper-name { display: flex; justify-content: space-between; color: var(--bone-bright); font-weight: 700; font-size: 11px; }
+  .temper-desc { color: var(--bone-dim); font-size: 10.5px; margin-top: 2px; line-height: 1.35; }
+  .temper-cost { color: var(--turq-hi); font-size: 10px; }
+  .temper-done { color: var(--amber); font-size: 10px; }
+
+  .chronicle-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 14px; }
+  @media (max-width: 680px) { .chronicle-grid, .smith-grid { grid-template-columns: 1fr; } }
+  .stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+  .stat-box {
+    padding: 7px 9px; background: var(--void); border: 1px solid var(--stone);
+  }
+  .stat-label { color: var(--stone-pale); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; }
+  .stat-val { color: var(--bone-bright); font-size: 15px; font-weight: 700; margin-top: 1px; }
+  .stat-val.turq { color: var(--turq-hi); }
+  .stat-val.amber { color: var(--amber); }
+
+  .syn-list { display: flex; flex-direction: column; gap: 5px; }
+  .syn-item {
+    padding: 5px 8px; background: var(--void); border: 1px solid var(--stone-dark);
+    font-size: 10.5px; display: flex; justify-content: space-between; gap: 8px;
+  }
+  .syn-item.found { border-color: var(--amber); color: var(--bone-hi); }
+  .syn-item.locked { color: var(--stone-light); }
+
+  .route-trail {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 8px 10px; margin-bottom: 12px;
+    background: var(--void); border: 1px solid var(--stone);
+    flex-wrap: wrap;
+  }
+  .route-node {
+    padding: 2px 7px; border: 1px solid var(--stone-mid);
+    background: var(--obsidian); color: var(--bone-dim);
+    font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em;
+  }
+  .route-node.done { border-color: var(--turq-mid); color: var(--turq-bright); }
+  .route-node.boss { border-color: var(--amber); color: var(--amber); }
+  .route-arrow { color: var(--stone-light); font-size: 10px; }
+
+  .chip-strip { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  .px-chip {
+    padding: 2px 7px; background: var(--obsidian); border: 1px solid var(--stone-mid);
+    color: var(--bone-hi); font-size: 10.5px;
+  }
+  .px-chip.syn { border-color: var(--amber); color: var(--amber); }
+  .px-chip.art { border-color: var(--turq-mid); color: var(--turq-bright); }
+
+  /* Action buttons */
+  .btn-row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+  .px-btn {
+    padding: 8px 16px;
+    background: var(--obsidian); border: 2px solid var(--stone-light);
+    box-shadow: 0 2px 0 var(--void);
+    color: var(--bone-bright); font: inherit; font-weight: 700;
+    font-size: 11.5px; letter-spacing: 0.1em; text-transform: uppercase;
+    cursor: pointer; outline: none;
+  }
+  .px-btn:hover:not(:disabled), .px-btn.primary:hover:not(:disabled), .px-btn.focused {
+    border-color: var(--turq-bright); background: var(--turq-dark); color: var(--bone-bright);
+  }
+  .px-btn.primary { border-color: var(--turq-hi); background: rgba(15, 66, 72, 0.72); color: var(--turq-bright); }
+  .px-btn.ember { border-color: var(--amber); background: rgba(134, 40, 18, 0.45); color: var(--amber); }
+  .px-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .controls-table { display: flex; flex-direction: column; gap: 5px; font-size: 11px; }
+  .controls-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 4px 7px; background: var(--void); border: 1px solid var(--stone-dark); }
+  .controls-row span:first-child { color: var(--turq-hi); font-weight: 700; white-space: nowrap; flex-shrink: 0; }
+  .controls-row span:last-child { color: var(--bone-hi); text-align: right; }
+
+  .fail { position: fixed; inset: 0; margin: 0; padding: 24px; background: #08070c; color: #f59a34; white-space: pre-wrap; z-index: 99; }
 </style>
 </head>
 <body>
 <canvas id="game" tabindex="0"></canvas>
-<div id="hud">loading…</div>
-<div id="help">WASD / arrows move · left click or J cut · right click or K heavy · Space dodge (then cut: dash strike) · N reduce motion · M mute · P pause · a gamepad works too</div>
+<div id="ui-stage">
+  <div id="hud"></div>
+  <div id="ui-banner" aria-live="polite">
+    <div class="banner-rule"></div>
+    <div class="banner-title"></div>
+    <div class="banner-sub"></div>
+  </div>
+  <div id="ui-prompt"></div>
+  <div id="ui-modal" role="dialog" aria-modal="true"></div>
+  <div id="help"><kbd>WASD</kbd> Move · <kbd>LMB</kbd>/<kbd>J</kbd> Cut · <kbd>RMB</kbd>/<kbd>K</kbd> Heavy · <kbd>Space</kbd> Dodge / Ghost-Step · <kbd>E</kbd> Interact · <kbd>N</kbd> Motion · <kbd>M</kbd> Mute · <kbd>P</kbd> Pause</div>
+</div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

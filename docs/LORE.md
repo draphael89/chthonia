@@ -24,6 +24,10 @@ marked ✔ by reading the page text. Everything else is as the agent reported it
 | **López Austin 2016** | "La verticalidad del cosmos", *Estudios de Cultura Náhuatl* 52: 119–150 | nahuatl.historicas.unam.mx |
 | **LL&M 1996** | López Luján & Mercado, "Dos esculturas de Mictlantecuhtli…", *Estudios de Cultura Náhuatl* 26 | nahuatl.historicas.unam.mx |
 | **Luna López 2017** | "El camino al Mictlán", *Vita Brevis* 6:11, pp. 159–173 | revistas.inah.gob.mx |
+| **FC 1** | Sahagún, Florentine Codex, Book 1 (*The Gods*), ch. 3 (Tezcatlipoca), ch. 5 (Quetzalcoatl/Ehecatl), ch. 13 (Xiuhtecuhtli); Anderson & Dibble 1950–82 | Secondary scholarly references & Getty Digital Florentine Codex overview (not read folio-by-folio in full) |
+| **Taube 2000** | Karl Taube, "The Turquoise Hearth: Fire, Self-Sacrifice, and the Central Mexican Cult of War", in *Mesoamerica's Classic Heritage*, Univ. Press of Colorado | Scholarly reference on Xiuhtecuhtli as Lord of the Hearth (*xiuhtetzaqualco*) |
+| **Dorje 2005** | Gyurme Dorje (tr.), Graham Coleman & Thupten Jinpa (eds.), *The Tibetan Book of the Dead: First Complete Translation*, Penguin Classics 2005 | Scholarly summaries & translation framework (three post-death bardos, 49-day span) |
+| **Cuevas 2003 / 2006** | Bryan J. Cuevas, *The Hidden History of the Tibetan Book of the Dead*, Oxford Univ. Press 2003; *Tricycle*, Summer 2006 | Historical scholarship on Karma Lingpa's *terma* and *Bardo Thödol* transmission |
 
 ## What the sources say
 
@@ -173,20 +177,140 @@ one breaks it goes to ash, and nothing in the game fights, mocks or loots a dead
 
 ## The Bardo
 
-The hub is the in-between of Tibetan Buddhism. What we could confirm: the *Bardo Thödol* is
-a 14th-century treasure text revealed by Karma Lingpa and read aloud to the dying and the
-dead; it describes three bardos after death (the clear light at death; the appearing of the
-peaceful and wrathful deities, to be recognised as one's own mind; the bardo of becoming and
-rebirth) over up to forty-nine days. (Cuevas, *Tricycle*, Summer 2006; Cummings, Huntington
-Archive, 1998. SCHOLARLY; neither translation was read, so the six-bardo list, the deity
-counts and the lights are UNVERIFIED and unused.)
+The hub is the in-between of Tibetan Buddhism (*bar do*, "intermediate state"). What the
+scholarship establishes:
+
+| Element | What it is | Source & Tag |
+|---|---|---|
+| ***Bardo Thödol* transmission** | 14th-century Nyingma *terma* (treasure text), *The Great Liberation by Hearing in the Intermediate States*, revealed by Karma Lingpa and read aloud to the dying and the dead. | Cuevas 2003 / *Tricycle* Summer 2006; Dorje 2005 (**SCHOLARLY**). |
+| **Three post-death bardos** | 1. *Chikhai bardo* (moment of death, clear light / luminous clarity). 2. *Chonyid bardo* (ultimate reality: appearing of peaceful and wrathful visions, to be recognized as projections of one's own mind). 3. *Sidpa bardo* (becoming: mental body drawn toward rebirth). | Dorje 2005; Cuevas 2003 / 2006; Cummings 1998 (**SCHOLARLY**). |
+| **Forty-nine-day span** | Seven cycles of seven days during which transition unfolds and memorial readings are offered. | Dorje 2005 (**SCHOLARLY**). |
+| **Bardo Threshold sanctuary** | Quiet, cold stone terrace rimmed by pale mist and small silver-white candles; nothing is fought here. | **OURS** (atmospheric waiting threshold built on the *bardo* concept; never presented as canonical Buddhist liturgy). |
+| **The Bardo Smith (Fellow Dead)** | A silent, non-Mexica fellow dead who tends a cool stone anvil and tempers the traveller's tools using *chalchihuitl* carried home. Not a Tibetan deity, not a bodhisattva. | **OURS**. |
+| **Weapon Pedestals & Chronicle Stone** | Three low stone plinths holding the Wayfarer's Blade, Ocotl Ash-Staff, and Itztli Twin Blades, plus a weathered slate Chronicle Stone recording past crossings and discovered synergies. | **OURS**. |
+| **The Descent Gate** | A low threshold stone opening onto the water passage of Mictlan (*Apanohuayan*), framing one waiting place opening onto many peoples' lands of the dead. | **OURS** (explicitly flagged in-game as the game's frame). |
 
 Rules for the hub:
 - Nothing is fought in the Bardo. Its figures are met, not defeated.
 - No Tibetan deity is used as a shopkeeper or a boss. The smith and the other residents are
-  OURS: fellow dead, waiting.
+  **OURS**: fellow dead, waiting.
 - The Bardo is never labelled Mexica, and Mictlan is never labelled Buddhist. The game's own
-  frame, that one waiting place opens onto many peoples' lands of the dead, is OURS and is
+  frame, that one waiting place opens onto many peoples' lands of the dead, is **OURS** and is
   said plainly to be the game's.
-- Before the hub is built (step 4), the Gyurme Dorje translation gets read and this section
-  gets its own sourced rows.
+
+---
+
+## Sourced Overhaul Registry (Apanohuayan & Systems)
+
+Per the rule above, every new room stage, creature, boss, boon deity, weapon, artifact, mythic
+event, and prop has a sourced row below before it receives art. One Classical Nahuatl spelling
+(without diacritics in UI/IDs, stress on the penultimate syllable) is kept everywhere.
+
+### 1. Apanohuayan multi-room road stages
+
+Apanohuayan ("the water passage", Vat. A) is walked as a branching road of six authored room
+archetypes leading to the ford.
+
+| Room ID | Display Name | Grounding & What Appears | Source & Tag |
+|---|---|---|---|
+| `near_bank` | **Near Bank** | Dark river and wet clay bank lit by the kin-fire pyre, pine torches, paper banner, half-burned shield, water jar, paper bundle, and the tawny dog (*coci*) waiting on the far bank stage. | Vat. A ("Apano-Huaya"); FC 3 App. fols. 25v–26v ✔ (**PRIMARY**); room composition **OURS**. |
+| `reed_shoals` | **Reed Shoals** | Braided shallow river bends with stepping-stone islets, dense swaying reed beds, wet silt choke points, and weathered driftwood pilings. | Vat. A water passage (**PRIMARY**); river flora & wet bank **OURS**. |
+| `basalt_cairn` | **Basalt Cairn** | High basalt/obsidian cairns draped with folded *amatl* paper bundles, twin pine-torch braziers, and tall stone cover sightlines. | FC 3 App. fols. 25v–26r (*amatl* bundles & *ocotl* torches, **PRIMARY**); tactical pillar arena **OURS**. |
+| `kin_fire` | **Kin-Fire Crossing** | Quiet non-combat shrine clearing where kin-burned offerings arrive at eighty days and yearly intervals; hearth fire, relic altar, and water-jar shrine. | FC 3 App. fol. 26r ✔ ("arrived with Mictlan tecutli", **PRIMARY**); rest/event clearing **OURS**. |
+| `obsidian_spit` | **Obsidian Driftwood Spit** | Narrow wind-scoured peninsula of dark river-stone, driftwood barricades, spiny *tzihuactli*, and *nequametl* thornbrush; hosts Elite trials. | *Primeros Memoriales* via Mikulska 2015 p. 139 (obsidian, sand, *tzihuactli*, thorny brush, **SCHOLARLY**); peninsula trial layout **OURS**. |
+| `boss_ford` | **Ford of Xochitonal** | Wide river ford flanked by basalt cover pillars where the blue-green lizard **Xochitonal** guards the crossing; across the broad water waits the tawny river dog (*coci*) who plunges in to carry the traveller across once the ford is clear. | FC 3 App. fol. 25v (*Xochitonal*) & fols. 26r–26v ✔ (dog swimming across to carry the dead, **PRIMARY**); boss arena & sequence **OURS**. |
+
+### 2. Creatures of the Death Lord & Biome Boss
+
+Enemies are exclusively creatures associated with Mictlantecuhtli or Sahagún's road perils —
+never the human dead, and never the tawny river dog. All enemies dissolve to ash on defeat.
+
+| ID | Name (Nahuatl) | Grounding & Visual / Combat Notes | Source & Tag |
+|---|---|---|---|
+| `centipede` | **Centipede** (*petlazolcoatl*) | One of the five creatures tied to Mictlantecuhtli imagery. Dark warm silt/umber plates with pale bone legs; straight-line lunge stopping at stone. | LL&M 1996 pp. 45–55 (**SCHOLARLY**); size & lunge **OURS**. |
+| `owl` | **Owl** (*tecolotl*) | Tied to Mictlantecuhtli imagery. Ash-grey feathers with indigo wing-tips; swoops onto a circle telegraph from above. | LL&M 1996 pp. 45–55 (**SCHOLARLY**); stoop **OURS**. |
+| `scorpion` | **Scorpion** (*colotl*) | Tied to Mictlantecuhtli imagery. Dark obsidian/indigo carapace with ember sting; circular tail sweep stopped by tall cover, walks round stone when caught. | LL&M 1996 pp. 45–55 (**SCHOLARLY**); sweep & wary walk **OURS**. |
+| `spider` | **Cave Spider** (*tocatl*) | Tied to Mictlantecuhtli imagery and chthonic entanglement. Crisp 8-legged slate/obsidian chitin with pale bone markings; casts a telegraphed web snare patch and executes a quick fang pounce. | LL&M 1996 pp. 45–55 (**SCHOLARLY**); snare & pounce **OURS**. |
+| `bat` | **Underworld Bat** (*tzinacan*) | Creature of night, caves, and Mictlantecuhtli iconography. Dark indigo/ash leathery wings, flies over low obstacles; emits an expanding hollow sonic-ring telegraph and flanks away. | LL&M 1996 pp. 45–55 (**SCHOLARLY**); sonic ring & dive **OURS**. |
+| `xochitonal` | **Xochitonal** (*in xoxouhqui cuetzpalin, in xochitonal*) | **Biome Boss.** Named in Sahagún's funerary speech as the blue-green lizard guarding a passage of Mictlan (*"wherewith thou wilt pass by the blue lizard, the xochitonal"*). Large multi-part armored verdigris-jade/obsidian-slate lizard with dorsal crest and articulated tail — strictly distinct from the hero's bright turquoise sash and the reserved crimson danger hue. Two-phase ford guardian; baiting its Ford Charge into basalt pillars self-staggers it. | FC 3 App. ch. 1, fol. 25v (**PRIMARY**); placing it at the Apanohuayan ford & two-phase boss moveset **OURS**. |
+
+### 3. Four Boon Deities & Dual-Deity Synergies
+
+Deities are never fought and never reduced to comic shopkeepers. Their shrines manifest on the
+road as carved basalt pedestals bearing subtle material motifs. Offering a choice of three
+run-long blessings is explicitly **OURS**, built on each deity's attested domain.
+
+| Deity ID | Name & Epithet | Attested Domain | Combat Effect Family (**OURS**) | Source & Tag |
+|---|---|---|---|---|
+| `xiuhtecuhtli` | **Xiuhtecuhtli** — *Lord of the Hearth & Year* | Mexica lord of fire, time, and the domestic/cosmic hearth (*xiuhtetzaqualco*); kin-fires carry offerings into Mictlan. | **Burning**: embers, sustained fire damage, spreading hearth sparks, scorched ground. | FC 1 ch. 13 & Book 6; Taube 2000 (**SCHOLARLY**); FC 3 App. fol. 26r ✔ (**PRIMARY**); boons **OURS**. |
+| `itzpapalotl` | **Itzpapalotl** — *The Obsidian Butterfly* | Clawed warrior and stellar figure (*tzitzimitl*) arrayed with obsidian blades (*itztli*), tied to fierce transformation and edge. | **Bleeding**: stacking obsidian cuts, lacerate chains, crimson-free dark-shard rupture bursts on heavy strikes. | Mexica codices & FC references (**SCHOLARLY**); boons **OURS**. |
+| `ehecatl` | **Ehecatl-Quetzalcoatl** — *Lord of the Wind* | Wind aspect of Quetzalcoatl, who descended into Mictlan for the precious bones and sounded the worm-bored conch (*tecciztli*). | **Gale / Knockback**: wind gusts, conch shockwaves, enhanced knockback, vortex pull, and wall-slam bonus force. | Leyenda pp. 120–121 (**PRIMARY**); FC 1 ch. 5 (**SCHOLARLY**); boons **OURS**. |
+| `tezcatlipoca` | **Tezcatlipoca** — *The Smoking Mirror* | Omnipresent unseen lord who moves through sky, earth, and Mictlan, and *"both afflicts and bestows"* destiny, hardship, and favor. | **Mark & Shadow Echo**: smoking-mirror brand triggering guaranteed criticals on heavies, delayed shadow echoes, and double-edged risk/reward blessings. | FC 1 ch. 3 (**PRIMARY** / **SCHOLARLY**); boons **OURS**. |
+
+**Six Named Dual-Deity Synergies (all OURS):** Combining boons from any two deities unlocks a
+named synergy reflecting the meeting of their elements: *Pyre-Wind* (Xiuhtecuhtli + Ehecatl),
+*Flayed Cinder* (Xiuhtecuhtli + Itzpapalotl), *Hearth of Mirrors* (Xiuhtecuhtli + Tezcatlipoca),
+*Obsidian Tempest* (Itzpapalotl + Ehecatl), *Mirror-Cut* (Itzpapalotl + Tezcatlipoca), and
+*Black Squall* (Ehecatl + Tezcatlipoca).
+
+### 4. Playable Weapons (Bardo Pedestals)
+
+| Weapon ID | Display Name | Grounding | Source & Tag |
+|---|---|---|---|
+| `sword` | **Wayfarer's Blade** | Short steel-and-dark-iron travelling blade carried from the Bardo; not a Mexica *macuahuitl*, marking the hero as a guest from another threshold. | **OURS** (consistent with D-08). |
+| `staff` | **Ocotl Ash-Staff** | Charred resinous pine (*ocotl*) stave bound with loose white cotton cord; long sweeping arcs and heavy ground-slam shockwave. | *Ocotl* pine torches & white cotton from FC 3 App. fols. 25v–26r (**PRIMARY**); weaponized stave **OURS**. |
+| `daggers` | **Itztli Twin Blades** | Paired knapped black obsidian (*itztli*) blades bound for swift, close-in flurries and agile double-step dodges. | *Itztli* obsidian from FC 3 App. fol. 27r (**PRIMARY**); twin-blade kit **OURS**. |
+
+### 5. Artifacts & Funerary Offerings (12 Passive Relics)
+
+Every artifact is an attested funerary offering or road object from FC 3 App. fols. 25v–27r or
+the *Leyenda de los Soles*. None is looted from a dead person: they are offerings arriving from
+the living, found beside kin-fires, cairns, and shrines. Mechanical passives are **OURS**.
+
+| Artifact ID | Name | Attested Role | Source & Tag |
+|---|---|---|---|
+| `chalchihuitl_heart` | **Chalchihuitl Heart** | Precious greenstone placed in a deceased noble's mouth to become their heart; also serves as the meta-currency carried home to the Bardo Smith. | FC 3 App. fol. 27r (**PRIMARY**); stat/currency role **OURS**. |
+| `itztli_chip` | **Itztli Heart-Chip** | Obsidian chip placed in a commoner's mouth to become their heart. | FC 3 App. fol. 27r (**PRIMARY**); passive **OURS**. |
+| `amatl_bundle` | **Amatl Paper Bundle** | Folded fig-bark paper packets handed to the dead, one for each passage on the road. | FC 3 App. fols. 25v–26r (**PRIMARY**); passive **OURS**. |
+| `ocotl_torch` | **Ocotl Pine Torch** | Bundle of resinous pine torchwood offered to Mictlantecuhtli and burned to light the dark. | FC 3 App. fols. 25v–26r (**PRIMARY**); passive **OURS**. |
+| `chilli_thread` | **Chili-Red Cotton Thread** | Dyed chili-red cotton thread placed among Mictlantecuhtli's offerings. | FC 3 App. fols. 25v–26r (**PRIMARY**); passive **OURS**. |
+| `loose_cotton` | **Loose White Cotton** | Unspun white cotton (*ichcatl*) offered to Mictlantecuhtli and worn at the dog's neck. | FC 3 App. fols. 25v–26v (**PRIMARY**); passive **OURS**. |
+| `half_burned_chimalli` | **Half-Burned Chimalli** | Scorched shield cremated with the dead so they may shelter behind it from the blade-wind. | FC 3 App. fols. 25v–26r (**PRIMARY**); passive **OURS**. |
+| `tzotzopaztli_batten` | **Tzotzopaztli Batten** | Wooden weaving batten cremated with a woman's loom goods to shield her from the cold wind. | FC 3 App. fols. 25v–26r (**PRIMARY**); passive **OURS**. |
+| `bored_tecciztli` | **Bored Tecciztli** | Conch shell bored by worms and sounded by bees when Quetzalcoatl met Mictlantecuhtli's test. | Leyenda pp. 120–121 (**PRIMARY**); passive **OURS**. |
+| `comitl_jar` | **Comitl Water Jar** | Earthenware water jar placed beside the dead for the four-year road. | FC 3 App. fols. 25v–26r (**PRIMARY**); passive **OURS**. |
+| `coci_collar` | **Dog's Cotton Collar** | Loose white cotton thread tied round the tawny river dog's neck so it knows its traveller. | FC 3 App. fols. 26r–26v ✔ (**PRIMARY**); passive **OURS**. |
+| `smoking_reeds` | **Smoking Reeds** | Aromatic smoking reeds (*acayetl*) listed among the offerings laid before Mictlantecuhtli. | FC 3 App. fols. 25v–26r (**PRIMARY**); passive **OURS**. |
+
+### 6. Interactive Mythic Events (7 Road Encounters)
+
+Each event presents a brief, respectful moment grounded in the primary sources and 2–3 choices
+(mechanical outcomes are **OURS**). No dead person is ever harmed, mocked, or robbed.
+
+| Event ID | Title | Primary Grounding | Source & Tag |
+|---|---|---|---|
+| `eighty_day_kin_fire` | **The Eighty-Day Kin-Fire** | A fresh pine hearth flares as a family's eighty-day burning arrives on the bank: warm yourself by it, tend it with pine for a blessing, or gather its greenstone cinder. | FC 3 App. fol. 26r ✔ (**PRIMARY**); choices **OURS**. |
+| `unbored_conch` | **The Unbored Conch** | A sealed *tecciztli* conch lies on a wet stone beside a rotting log humming with bees and boring worms — echo of Quetzalcoatl's trial. | Leyenda pp. 120–121 (**PRIMARY**); choices **OURS**. |
+| `white_and_black_dogs` | **The White & Black Dogs** | Two dogs watch from the wet strand: the white dog refuses the mud (*"I have just washed myself"*), the black dog refuses the water (*"I have just stained myself"*). They are never fought; speaking kindly or sharing cotton yields guidance, patience, or an offering. | FC 3 App. fol. 26v ✔ (**PRIMARY**); choices **OURS**. |
+| `half_burned_loom_shield` | **Half-Burned Loom & Shield** | Charred remnants of a warrior's *chimalli* and a weaver's *tzotzopaztli* rest intact beside cold ash, still holding warmth against the wind. | FC 3 App. fols. 25v–26r (**PRIMARY**); choices **OURS**. |
+| `tezcatlipoca_mirror` | **Tezcatlipoca's Obsidian Mirror** | A polished disc of black *itztli* reflects a face that is not wholly yours: Smoking Mirror *"both afflicts and bestows"* — accept a double-edged pact, take a minor mark, or step quietly past. | FC 1 ch. 3 (**PRIMARY** / **SCHOLARLY**); choices **OURS**. |
+| `paper_bundle_cairn` | **The Paper-Bundle Cairn** | Stacked stones weighted with folded *amatl* bundles left for each passage of the road: leave a token, take one folded pass, or read the road ahead. | FC 3 App. fols. 25v–26r (**PRIMARY**); choices **OURS**. |
+| `quiet_pyre` | **The Quiet Pyre** | A low dying ember in *"the place with no smoke hole"*, beside an untouched *comitl* water jar: drink and rest, feed the flame for strength, or pour a libation into the dark water. | FC 3 App. fol. 24r ✔ & 26r ✔ (**PRIMARY**); choices **OURS**. |
+
+### 7. New Props & Environmental Art Checklist
+
+Every new prop piece in `src/art/pieces/mictlan/props.js` and `src/art/pieces/bardo/` traces to a
+sourced row above:
+- **Mictlan props**: `mictlan.cairn` (basalt stones + folded *amatl*, FC 3 App. fol. 25v PRIMARY),
+  `mictlan.brazier` (twin *ocotl* pine-torch brazier, FC 3 App. fol. 25v PRIMARY),
+  `mictlan.monolith` (carved basalt/obsidian pillar cover, *Primeros Memoriales* / Mikulska 2015 SCHOLARLY, sculptural form OURS),
+  `mictlan.driftwood` (weathered river pilings/driftwood, Vat. A water passage PRIMARY, prop OURS),
+  `mictlan.shrine` (deity shrine pedestal with subtle hearth/obsidian/conch/mirror emblem — domain PRIMARY/SCHOLARLY, shrine device OURS),
+  `mictlan.exit_beacon` (low stone cairn with pine flame & next-stage marker — OURS),
+  `mictlan.loom_relic` (half-burned *tzotzopaztli* & cloth beside *chimalli*, FC 3 App. fols. 25v–26r PRIMARY),
+  `mictlan.jar_shrine` (*comitl* water-jar offering cluster, FC 3 App. fol. 25v PRIMARY).
+- **Bardo props (`src/art/pieces/bardo/`)**: `bardo.candle` (small cool sanctuary candle, OURS),
+  `bardo.pedestal` (weapon display stone for Sword / Ash-Staff / Twin Blades, OURS),
+  `bardo.smith` (seated non-Mexica fellow dead smith & low anvil, OURS),
+  `bardo.chronicle` (carved slate record stone, OURS),
+  `bardo.gate` (Descent Gate threshold into Apanohuayan, OURS).

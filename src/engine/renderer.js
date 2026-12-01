@@ -17,8 +17,50 @@ import { PALETTE, buildLut, LUT_SIZE, LIGHTING, RAMPS } from './palette.js';
 
 export const DEFAULT_VIEW = { w: 384, h: 216 };
 export const VIEWS = ['final', 'lit', 'albedo', 'normal', 'height', 'emissive', 'light', 'occluders', 'shadow'];
-export const MAX_LIGHTS = 16;
+export const MAX_LIGHTS = 24;
 export const FX = ['shadows', 'ao', 'fill', 'spec', 'water', 'mist', 'glow', 'vignette', 'rim'];
+
+/**
+ * Per-room lighting mood profiles (see docs/OVERHAUL_SPEC.md section 3.2).
+ * render(f) resolves f.mood as defaults; explicit f.ambient, f.fill, and f.mist always override.
+ */
+export const ROOM_MOODS = {
+  bardo_sanctuary: {
+    ambient: [0.38, 0.42, 0.56],
+    fill: { dir: [-0.25, -0.45, 0.85], color: [0.16, 0.19, 0.28] },
+    mist: { amount: 0.22, top: 10, color: [0.56, 0.62, 0.72] },
+  },
+  near_bank: {
+    ambient: [0.30, 0.35, 0.50],
+    fill: { dir: [-0.35, -0.55, 0.76], color: [0.11, 0.17, 0.25] },
+    mist: { amount: 0.30, top: 9, color: [0.42, 0.52, 0.60] },
+  },
+  reed_shoals: {
+    ambient: [0.27, 0.35, 0.54],
+    fill: { dir: [-0.40, -0.50, 0.76], color: [0.13, 0.20, 0.31] },
+    mist: { amount: 0.42, top: 11, color: [0.38, 0.52, 0.64] },
+  },
+  basalt_cairn: {
+    ambient: [0.24, 0.27, 0.42],
+    fill: { dir: [-0.20, -0.65, 0.73], color: [0.12, 0.14, 0.22] },
+    mist: { amount: 0.20, top: 8, color: [0.36, 0.40, 0.52] },
+  },
+  kin_fire: {
+    ambient: [0.34, 0.34, 0.44],
+    fill: { dir: [-0.30, -0.45, 0.84], color: [0.16, 0.14, 0.18] },
+    mist: { amount: 0.24, top: 9, color: [0.48, 0.46, 0.50] },
+  },
+  obsidian_spit: {
+    ambient: [0.23, 0.29, 0.46],
+    fill: { dir: [-0.45, -0.55, 0.70], color: [0.16, 0.21, 0.30] },
+    mist: { amount: 0.34, top: 10, color: [0.44, 0.52, 0.62] },
+  },
+  boss_ford: {
+    ambient: [0.25, 0.38, 0.47],
+    fill: { dir: [-0.30, -0.60, 0.74], color: [0.12, 0.23, 0.27] },
+    mist: { amount: 0.46, top: 12, color: [0.34, 0.54, 0.56] },
+  },
+};
 /** occluder map margin around the view, so casters just off screen still shadow what is on it */
 const OCC_MARGIN = 48;
 const VIEW_CODE = { final: 0, lit: 0, albedo: 1, normal: 2, height: 3, emissive: 4, light: 5, occluders: 6, shadow: 7 };
@@ -49,15 +91,16 @@ void main() {
   ivec2 local = world - u_origin;
   if (local.y < 0 || local.y >= u_size.y || ((u_sway <= 0.0) && (local.x < 0 || local.x >= u_size.x))) discard;
   if (u_reflect == 1) {
-    // a mirror image in the water: upside down, and each row slipped sideways by the ripples
+    // a mirror image in the water: upside down, shifted in coherent 2px scanline bands
     local.y = u_size.y - 1 - local.y;
-    local.x += int(round(sin(float(world.y) * 1.7 + u_time * 2.3) * 1.2));
+    float bandY = floor(float(world.y) * 0.5);
+    local.x += int(round(sin(bandY * 1.45 + u_time * 2.1) * 1.1));
     if (local.x < 0 || local.x >= u_size.x) discard;
   }
   if (u_sway > 0.0) {
-    // wind: each row leans a whole pixel or two more the higher it stands above the root
-    float hgt = float(u_baseY - local.y);
-    if (hgt > 1.0) {
+    // wind: stepped in 3px height bands so stems sway cohesively without shearing 1px crumbs
+    float hgt = floor(max(0.0, float(u_baseY - local.y)) / 3.0) * 3.0;
+    if (hgt >= 3.0) {
       float lean = (sin(u_time * 1.7 + float(u_origin.x) * 0.09) * 0.6 + 0.6) * u_sway * hgt / 11.0;
       local.x -= int(round(lean));
       if (local.x < 0 || local.x >= u_size.x) discard;
@@ -68,13 +111,13 @@ void main() {
   if (c.a < 0.5) discard;
   vec4 d = texelFetch(u_data, local, 0);
   if (u_reflect == 1) {
-    // only where there is water under it, with gaps: a broken reflection, darker and colder
+    // only where there is water under it, with calm horizontal gaps: broken reflection, darker and colder
     if (any(lessThan(world, ivec2(0))) || any(greaterThanEqual(world, u_layerSize))) discard;
     vec4 la = texelFetch(u_layerAux, world, 0);
     if (int(la.g * 255.0 + 0.5) != 1) discard;
-    if (((world.y + int(u_time * 2.0)) % 3) == 0) discard;
-    o_color = vec4(c.rgb * vec3(0.4, 0.5, 0.62), 1.0);
-    o_data = vec4(0.0, d.g * 0.45, 0.5, 0.5);
+    if (((world.y + int(u_time * 1.5)) % 4) == 0) discard;
+    o_color = vec4(c.rgb * vec3(0.42, 0.52, 0.66), 1.0);
+    o_data = vec4(0.0, d.g * 0.48, 0.5, 0.5);
     o_aux = vec4(la.r, la.g, 0.0, la.a);
     o_extra = vec4(0.502, 0.502, 0.0, 0.0);
     return;
@@ -170,10 +213,9 @@ float shadow(vec3 P, vec3 Lp, float id, float owner) {
     vec3 q = P + d * t;
     vec2 oc = occAt(q.xy);
     if (oc.y == id || oc.y == owner || oc.x <= 0.0) continue;
-    // a shadow belongs to the ground near its caster: it thins out and is gone by 22 px, short
-    // and tapering, never a spoke across the bank
-    float pen = clamp((q.z - oc.x) * 0.5 + 1.0, 0.0, 1.0);
-    s = min(s, mix(pen, 1.0, smoothstep(10.0, 22.0, dist * t)));
+    // grounded shadow raking: crisp near the caster, tapering smoothly away over 18..40 px
+    float pen = clamp((q.z - oc.x) * 0.55 + 1.0, 0.0, 1.0);
+    s = min(s, mix(pen, 1.0, smoothstep(16.0, 40.0, dist * t)));
     if (s <= 0.0) break;
   }
   return s;
@@ -192,24 +234,27 @@ void main() {
   vec3 albedo = empty ? u_void : c.rgb;
   float specAmt = a.r, gloss = a.a;
 
-  // water: the surface is flat, so its shape is all in the animated normal
+  // water: coherent horizontal pixel-art wave bands and animated normals (zero 1px orphan confetti)
   float ripple = 0.0;
   if (mat == 1 && u_fxWater) {
-    float n1 = vnoise(vec2(world.x * 0.045 + u_time * 0.16, world.y * 0.19 - u_time * 0.07));
-    float n2 = vnoise(vec2(world.x * 0.11 - u_time * 0.11, world.y * 0.47 + u_time * 0.21));
-    ripple = n1 * 0.65 + n2 * 0.35;
-    nxy = vec2((n2 - 0.5) * 0.22, (ripple - 0.5) * 0.5);
-    // ripples drawn the way a pixel artist draws them: short horizontal runs, one tone up,
-    // each one row tall, drifting slowly; not a gradient
-    float run = vnoise(vec2(world.x * 0.07 + u_time * 0.22, floor(world.y) * 1.37 + floor(world.y * 0.5) * 0.61));
-    float lane = hash(ivec2(int(floor(world.y)), 77));
-    if (run > 0.68 && lane > 0.42) albedo *= 1.55;
+    float wx2 = floor(world.x * 0.5) * 2.0;
+    float wy = floor(world.y);
+    float n1 = vnoise(vec2(wx2 * 0.036 + u_time * 0.14, wy * 0.16 - u_time * 0.06));
+    float n2 = vnoise(vec2(wx2 * 0.08 - u_time * 0.09, wy * 0.36 + u_time * 0.18));
+    ripple = n1 * 0.68 + n2 * 0.32;
+    nxy = vec2((n2 - 0.5) * 0.14, (ripple - 0.5) * 0.34);
+    // crisp 3-6px horizontal current strokes drifting gently downstream
+    float qx = floor((world.x + u_time * 2.2) / 3.0);
+    float run = vnoise(vec2(qx * 0.32, wy * 1.43));
+    float lane = hash(ivec2(int(wy), 77));
+    if (run > 0.67 && lane > 0.45) albedo *= 1.45;
   }
   vec3 N = vec3(nxy, sqrt(max(0.0, 1.0 - dot(nxy, nxy))));
   vec3 P = vec3(p.x, p.y + h, h);                              // the surface point: on the ground under the pixel, raised by its height
-  // Open ground is lit per pixel. What keeps firelight off concentric rings is the ground's
-  // own relief (terrain.js): small forms whose faces turn toward or away from the flame.
+  // Open ground is lit per pixel. Subtle low-frequency world-space earth undulation bends every
+  // light's falloff so fires pool naturally over bank relief instead of tracing geometric rings.
   bool ground = !empty && floor(a.b * 255.0 + 0.5) == 0.0 && int(a.g * 255.0 + 0.5) != 1;
+  float groundWarp = ground ? ((vnoise(world * vec2(0.055, 0.085)) - 0.5) * 0.26 + (vnoise(world * vec2(0.12, 0.17) + vec2(17.3, 9.1)) - 0.5) * 0.10) : 0.0;
   vec3 V = normalize(vec3(0.0, 0.62, 0.78));                   // toward the viewer: south and up
 
   // contact shade: ground next to something tall sits in its skirt of shadow
@@ -221,11 +266,11 @@ void main() {
       vec2 oc = occAt(P.xy + vec2(cos(ang), sin(ang) * 0.6) * (i % 2 == 0 ? 3.5 : 6.5));
       if (oc.y != id && oc.x > h + 5.0) k += (i % 2 == 0 ? 1.0 : 0.6);
     }
-    ao = 1.0 - min(0.42, k * 0.085);
+    ao = 1.0 - min(0.45, k * 0.09);
   }
 
   vec3 L = u_ambient * ao + vec3(e * u_emissive);
-  if (u_fxFill) L += u_fillCol * max((dot(N, u_fillDir) + 0.3) / 1.3, 0.0) * ao;
+  if (u_fxFill) L += u_fillCol * max((dot(N, u_fillDir) + 0.35) / 1.35, 0.0) * ao;
   vec3 spec = vec3(0.0), glow = vec3(0.0), mistLight = u_ambient * 1.6;
   float lit = 0.0, shadeView = 1.0;
   vec3 rimL = vec3(0.0);
@@ -234,7 +279,7 @@ void main() {
   // the pool keeps off the frame's sides: near the left and right edges light on the ground
   // gives out, so the dark always closes the frame whatever the camera does
   float vw = float(textureSize(u_color, 0).x);
-  float edgeK = ground ? smoothstep(4.0, 44.0, min(p.x, vw - p.x)) : 1.0;
+  float edgeK = ground ? smoothstep(4.0, 42.0, min(p.x, vw - p.x)) : 1.0;
   for (int i = 0; i < ${MAX_LIGHTS}; i++) {
     if (i >= u_n) break;
     vec4 lp = u_lpos[i];
@@ -247,9 +292,24 @@ void main() {
       float gr = lp.w * 0.17;
       glow += u_lcol[i].rgb * u_lcol[i].a * exp(-dot(gd, gd) / (gr * gr));
     }
-    if (d2 >= r2) continue;
+    float dRatio = d2 / max(r2, 1.0);
+    // warm grazing bounce on tall stones/actors reaches slightly further than flat ground wash
+    float rimRatio = d2 / max(r2 * 1.55, 1.0);
+    if (rims && rimRatio < 1.0 && dRatio >= 1.0) {
+      float raFar = (1.0 - rimRatio) * 0.85;
+      vec2 dirFar = dv.xy / max(length(dv.xy), 1e-4);
+      float facingFar = max(dot(N.xy, dirFar), 0.0);
+      if (facingFar > 0.2) {
+        float shFar = u_fxShadows && !empty ? shadow(P, Lp, id, u_lown[i]) : 1.0;
+        rimL += u_lcol[i].rgb * raFar * shFar * smoothstep(0.2, 0.8, facingFar) * 0.55;
+      }
+      continue;
+    }
+    // bend ground falloff gently with broad relief so no light ever stamps geometric circles
+    float warped = ground ? clamp(dRatio + groundWarp * smoothstep(0.04, 0.55, dRatio), 0.0, 1.0) : dRatio;
+    if (warped >= 1.0) continue;
     // 'even': (1 - d²/r²)², a nearly even disc with a soft rim; 'focused': (1 - d/r)², bright at the source
-    float att = u_falloff == 1 ? 1.0 - sqrt(d2 / r2) : 1.0 - d2 / r2;
+    float att = u_falloff == 1 ? 1.0 - sqrt(warped) : 1.0 - warped;
     att *= att * edgeK;
     float sh = u_fxShadows && !empty ? shadow(P, Lp, id, u_lown[i]) : 1.0;
     shadeView = min(shadeView, sh);
@@ -257,38 +317,37 @@ void main() {
     float ndl = max((dot(N, Ld) + u_wrap) / (1.0 + u_wrap), 0.0);
     L += u_lcol[i].rgb * att * ndl * sh;
     lit += att * sh;
-    // rim: where a thing's edge faces a light, that edge catches it, outline included. The
-    // pixel one step toward the light belongs to something else (or nothing), so this is the edge.
+    // warm bounce on fire-facing stone/prop facets: lights entire sculptural planes cleanly
+    // (avoiding brittle 1px rim noise while keeping warm highlights along lit edges)
     if (rims) {
       vec2 dir = dv.xy / max(length(dv.xy), 1e-4);
-      // toward the light on screen: its ground direction, lifted because the light is above
+      float ra = sqrt(att);
+      float facing = max(dot(N.xy, dir), 0.0);
+      // strong cohesive bounce across whole fire-facing facets
+      rimL += u_lcol[i].rgb * ra * sh * smoothstep(0.18, 0.78, facing) * 0.72;
+      // subtle grazing edge only where the normal also leans toward the light
       vec2 sd = normalize(vec2(dir.x, dir.y - 0.45));
       ivec2 step1 = ivec2(int(round(sd.x)), -int(round(sd.y)));
       ivec2 lim = textureSize(u_aux, 0) - 1;
       vec4 na = texelFetch(u_aux, clamp(q + step1, ivec2(0), lim), 0);
-      // the edge facing the light; a rim reaches further out than the light on open ground: it
-      // is a graze, not a wash
-      float ra = sqrt(att);
-      if (floor(na.b * 255.0 + 0.5) != id) rimL += u_lcol[i].rgb * ra * sh;
-      // and every plane that turns toward the light takes a warm graze, so a stone's fire-facing
-      // facets read warm even where its own colour is cold slate
-      float facing = max(dot(N.xy, dir), 0.0);
-      rimL += u_lcol[i].rgb * ra * sh * facing * 0.55;
+      if (floor(na.b * 255.0 + 0.5) != id && facing > 0.12) rimL += u_lcol[i].rgb * ra * sh * 0.45;
     }
-    mistLight += u_lcol[i].rgb * att * 0.55;
+    mistLight += u_lcol[i].rgb * att * 0.58;
     if (u_fxSpec && specAmt > 0.0) {
       float nh = max(dot(N, normalize(Ld + V)), 0.0);
       spec += u_lcol[i].rgb * att * sh * specAmt * pow(nh, mix(6.0, 90.0, gloss));
     }
-    // a light's reflection on water: a broken streak running from under the light toward the viewer
+    // a light's reflection on water: coherent 2px+ shimmering horizontal bars under every flame
     if (mat == 1 && u_fxWater) {
-      float dy = p.y - (lp.y - lp.z * 0.2), dx = abs(p.x - lp.x + (ripple - 0.5) * 7.0);
+      float dy = p.y - (lp.y - lp.z * 0.2);
+      float rqx = floor(world.x * 0.5);
+      float qScreenX = rqx * 2.0 + 1.0 - float(u_cam.x);
+      float dx = abs(qScreenX - lp.x + (ripple - 0.5) * 5.0);
       if (dy > 0.0) {
-        float len = lp.z * 1.4 + 15.0;
-        float core = smoothstep(2.2 + dy * 0.1, 0.0, dx) * smoothstep(len, len * 0.15, dy);
-        // broken into short horizontal dashes, one row each
-        float dash = step(0.5, vnoise(vec2(world.x * 0.09 + u_time * 0.5, floor(world.y) * 1.9 - floor(u_time * 6.0) * 0.37)));
-        spec += u_lcol[i].rgb * core * dash * 0.3;
+        float len = lp.z * 1.45 + 16.0;
+        float core = smoothstep(2.4 + dy * 0.11, 0.0, dx) * smoothstep(len, len * 0.15, dy);
+        float dash = step(0.46, vnoise(vec2(rqx * 0.16 + u_time * 0.35, floor(world.y) * 1.8 - floor(u_time * 5.0) * 0.35)));
+        spec += u_lcol[i].rgb * core * dash * 0.34;
       }
     }
   }
@@ -297,12 +356,15 @@ void main() {
   // the rim adds light of its own colour over whatever is there, so a dark outline turns warm
   col += rimL * (0.2 + 0.25 * dot(albedo, vec3(0.33)));
 
-  // ground mist: thickest low and over the water, lit by whatever fire is near; tall things stand out of it
+  // ground mist: thickest low and over the water (or softly framing the edges when there is no river,
+  // as in the Bardo threshold), lit by whatever light is near; tall things stand out of it
   if (u_fxMist && u_mist > 0.0) {
     float m = vnoise(vec2(world.x * 0.012 + u_time * 0.04, world.y * 0.11 + u_time * 0.006)) * 0.62
             + vnoise(vec2(world.x * 0.03 - u_time * 0.025, world.y * 0.27)) * 0.38;
     float low = clamp(1.0 - h / u_mistTop, 0.0, 1.0);
-    float bank = smoothstep(u_waterline + 26.0, u_waterline - 22.0, world.y);     // over the river; only wisps reach the bank
+    float bank = u_waterline > 0.5
+      ? smoothstep(u_waterline + 26.0, u_waterline - 22.0, world.y)
+      : smoothstep(0.28, 0.76, length((p / vec2(textureSize(u_color, 0)) - 0.5) * vec2(1.0, 1.15)));
     float dens = smoothstep(0.52, 0.86, m * 0.62 + bank * 0.5) * low * u_mist;
     col = mix(col, u_mistCol * shoulder(mistLight), dens);
   }
@@ -344,6 +406,42 @@ void main() {
   float wt = l.b * 0.5 * u_dither * litPx.a;
   int idx = int(round((wt > thr ? l.g : l.r) * 255.0));
   o = vec4(texelFetch(u_pal, ivec2(idx, 0), 0).rgb, 1.0);
+}`;
+
+// Palette-preserving Voronoi-seam coherence pass: eliminates accidental 1px cross-ramp
+// snap crumbs (e.g. obsidian[1] isolated inside stone[1]/indigo[1] shadows) WITHOUT ever
+// touching intentional high-contrast details (embers, eyes, outlines, glints) or inventing
+// any off-palette colour. Every output pixel is an exact PALETTE entry from the snapped frame.
+const FS_COHERE = `#version 300 es
+precision highp float; precision highp int;
+uniform sampler2D u_src;
+uniform int u_enable;
+out vec4 o;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec3 c = texelFetch(u_src, q, 0).rgb;
+  if (u_enable == 0) { o = vec4(c, 1.0); return; }
+  ivec2 sz = textureSize(u_src, 0);
+  if (q.x <= 0 || q.y <= 0 || q.x >= sz.x - 1 || q.y >= sz.y - 1) { o = vec4(c, 1.0); return; }
+  vec3 best = c;
+  float bestD = 9.0;
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      if (dx == 0 && dy == 0) continue;
+      vec3 nc = texelFetch(u_src, q + ivec2(dx, dy), 0).rgb;
+      vec3 diff = nc - c;
+      float d2 = dot(diff, diff);
+      if (d2 < 1e-6) { o = vec4(c, 1.0); return; }   // already connected to an 8-neighbour: keep untouched!
+      // prefer orthogonal neighbours slightly when distances tie
+      float score = d2 + ((dx != 0 && dy != 0) ? 0.0004 : 0.0);
+      if (score < bestD) { bestD = score; best = nc; }
+    }
+  }
+  // Only mend perceptually close cross-ramp snap boundaries (RGB distance < 0.16);
+  // deliberate high-contrast 1px details (eyes, sparks, embers, rims) stay 100% crisp!
+  vec3 bd = best - c;
+  if (dot(bd, bd) < 0.0256) { o = vec4(best, 1.0); return; }
+  o = vec4(c, 1.0);
 }`;
 
 // Overlay: drawn over the snapped frame, exact colours, no lighting. The only way the
@@ -426,7 +524,7 @@ export function createRenderer(canvas, opts = {}) {
   }
   const P = {
     gbuffer: program(FS_GBUFFER, 'gbuffer'), occLayer: program(FS_OCC_LAYER, 'occLayer'), occEllipse: program(FS_OCC_ELLIPSE, 'occEllipse'),
-    light: program(FS_LIGHT, 'light'), snap: program(FS_SNAP, 'snap'), overlay: program(FS_OVERLAY, 'overlay'), present: program(FS_PRESENT, 'present'),
+    light: program(FS_LIGHT, 'light'), snap: program(FS_SNAP, 'snap'), cohere: program(FS_COHERE, 'cohere'), overlay: program(FS_OVERLAY, 'overlay'), present: program(FS_PRESENT, 'present'),
   };
 
   function tex2d(w, h, internal, format, type, data = null) {
@@ -455,6 +553,8 @@ export function createRenderer(canvas, opts = {}) {
   const litTex = floatTargets ? tex2d(VIEW_W, VIEW_H, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT) : rgba8(VIEW_W, VIEW_H);
   const store = floatTargets ? 1 : 0.5;
   const fbLit = target([litTex]);
+  const snapTex = rgba8(VIEW_W, VIEW_H);
+  const fbSnap = target([snapTex]);
   const outTex = rgba8(VIEW_W, VIEW_H);
   const fbOut = target([outTex]);
 
@@ -632,14 +732,19 @@ export function createRenderer(canvas, opts = {}) {
       gl.useProgram(P.light.p);
       bind(P.light, 0, 'u_color', gAlbedo); bind(P.light, 1, 'u_data', gData); bind(P.light, 2, 'u_aux', gAux); bind(P.light, 3, 'u_occ', occTex);
       pos.fill(0); col.fill(0); own.fill(-1);
-      const lights = f.lights.slice(0, MAX_LIGHTS);
+      const rawLights = f.dynamicLights?.length ? [...(f.lights ?? []), ...f.dynamicLights] : (f.lights ?? []);
+      const lights = rawLights.slice(0, MAX_LIGHTS);
       lights.forEach((l, i) => {
-        pos.set([l.x - cam.x, l.y - cam.y, l.z, l.radius], i * 4);
+        pos.set([l.x - cam.x, l.y - cam.y, l.z ?? LIGHTING.LIGHT_Z, l.radius], i * 4);
         const c = hex3(l.color);
         col.set([c[0] * l.intensity, c[1] * l.intensity, c[2] * l.intensity, l.glow ?? 0], i * 4);
         own[i] = l.owner ?? -1;
       });
       stats.lights = lights.length;
+      const mood = (f.mood && ROOM_MOODS[f.mood]) || null;
+      const amb = f.ambient ?? mood?.ambient ?? ROOM_MOODS.near_bank.ambient;
+      const fill = f.fill ?? mood?.fill ?? null;
+      const mist = mood?.mist || f.mist ? { ...(mood?.mist ?? {}), ...(f.mist ?? {}) } : null;
       const U = P.light.u;
       gl.uniform4fv(U['u_lpos[0]'], pos); gl.uniform4fv(U['u_lcol[0]'], col); gl.uniform1fv(U['u_lown[0]'], own);
       gl.uniform1i(U.u_n, lights.length);
@@ -648,15 +753,15 @@ export function createRenderer(canvas, opts = {}) {
       gl.uniform1i(U.u_margin, OCC_MARGIN);
       gl.uniform2i(U.u_cam, cam.x, cam.y);
       gl.uniform2i(U.u_occSize, OCC_W, OCC_H);
-      gl.uniform3fv(U.u_ambient, f.ambient);
+      gl.uniform3fv(U.u_ambient, amb);
       gl.uniform3fv(U.u_void, voidColor);
-      const fd = f.fill?.dir ?? [0, 0, 1], fl = Math.hypot(fd[0], fd[1], fd[2]) || 1;
+      const fd = fill?.dir ?? [0, 0, 1], fl = Math.hypot(fd[0], fd[1], fd[2]) || 1;
       gl.uniform3f(U.u_fillDir, fd[0] / fl, fd[1] / fl, fd[2] / fl);
-      gl.uniform3fv(U.u_fillCol, f.fill?.color ?? [0, 0, 0]);
-      gl.uniform3fv(U.u_mistCol, f.mist?.color ?? [0, 0, 0]);
-      gl.uniform1f(U.u_mist, f.mist?.amount ?? 0);
-      gl.uniform1f(U.u_mistTop, f.mist?.top ?? 8);
-      gl.uniform1f(U.u_waterline, f.mist?.waterline ?? 0);
+      gl.uniform3fv(U.u_fillCol, fill?.color ?? [0, 0, 0]);
+      gl.uniform3fv(U.u_mistCol, mist?.color ?? [0, 0, 0]);
+      gl.uniform1f(U.u_mist, mist?.amount ?? 0);
+      gl.uniform1f(U.u_mistTop, mist?.top ?? 8);
+      gl.uniform1f(U.u_waterline, mist?.waterline ?? 0);
       gl.uniform1f(U.u_time, f.time ?? 0);
       gl.uniform1f(U.u_emissive, LIGHTING.EMISSIVE);
       gl.uniform1f(U.u_shoulder, LIGHTING.SHOULDER);
@@ -669,7 +774,7 @@ export function createRenderer(canvas, opts = {}) {
       gl.drawArrays(gl.TRIANGLES, 0, 6); stats.drawCalls++;
 
       // 4. snap to the palette
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fbOut);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbSnap);
       gl.useProgram(P.snap.p);
       bind(P.snap, 0, 'u_lit', litTex); bind(P.snap, 1, 'u_pal', palTex); bind(P.snap, 2, 'u_lut', lutTex, gl.TEXTURE_3D);
       gl.uniform2i(P.snap.u.u_cam, cam.x, cam.y);
@@ -678,6 +783,14 @@ export function createRenderer(canvas, opts = {}) {
       gl.uniform1f(P.snap.u.u_load, 1 / store);
       gl.uniform1f(P.snap.u.u_dither, f.dither ?? 0);
       setRect(P.snap, 0, 0, VIEW_W, VIEW_H, VIEW_W, VIEW_H);
+      gl.drawArrays(gl.TRIANGLES, 0, 6); stats.drawCalls++;
+
+      // 4b. Voronoi-seam coherence: mend accidental 1px cross-ramp snap crumbs (final view only)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbOut);
+      gl.useProgram(P.cohere.p);
+      bind(P.cohere, 0, 'u_src', snapTex);
+      gl.uniform1i(P.cohere.u.u_enable, view === 'final' ? 1 : 0);
+      setRect(P.cohere, 0, 0, VIEW_W, VIEW_H, VIEW_W, VIEW_H);
       gl.drawArrays(gl.TRIANGLES, 0, 6); stats.drawCalls++;
 
       // 5. overlay: exact colours over the snapped frame
@@ -714,7 +827,7 @@ export function createRenderer(canvas, opts = {}) {
       setRect(P.present, dx, dy, dw, dh, cw, ch);
       gl.drawArrays(gl.TRIANGLES, 0, 6); stats.drawCalls++;
       // the camera's numbers, not the object: the game moves its camera between frames
-      presented = { dx, dy, k, camX: f.cam.x, camY: f.cam.y, shiftX, shiftY };
+      presented = { dx, dy, k, camX: cam.x, camY: cam.y, shiftX, shiftY };
     },
 
     /** the last frame at internal resolution, rows top-down, RGBA */

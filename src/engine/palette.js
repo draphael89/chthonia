@@ -28,6 +28,9 @@ export const RAMPS = {
   // the colours firelit clay actually passes through, measured from the light equation and
   // spaced evenly, so a fire's falloff steps down this ramp in even bands (see D-11)
   umber:    [0x1b1412, 0x33201a, 0x4f2e1e, 0x613a22, 0x744426, 0x9c5c30, 0xc8854a, 0xe6ad68],
+  // verdigris-jade greenstone for Xochitonal (blue-green lizard, FC 3 App. fol. 25v) and
+  // chalchihuitl accents; distinct from hero turquoise, reed foliage, and reserved DANGER
+  jade:     [0x0c211a, 0x133629, 0x1d523d, 0x2c7353, 0x449a6e, 0x6ec291, 0xa8e2b8],
 };
 
 /**

@@ -68,9 +68,19 @@ const STAND = {
 const P = (o) => ({ ...STAND, ...o });
 
 function idlePose(f) {
-  // breath: the chest rises over two frames and settles over two; the cloth follows a beat late
+  // breath: the chest rises over two frames and settles over two; the cloth follows a beat late.
+  // Poised forward-leaning combat stance with wind-swept rear cloak and turquoise sash tail so
+  // every facing (including back 3/4 views NE, N, NW) reads unmistakably in silhouette alone.
   const b = [0, 0.45, 0.6, 0.2][f % 4], late = [0.2, 0, 0.45, 0.6][f % 4];
-  return P({ level: true, bob: b * 0.7, handL: [-4.6, 0.2, 10.4 + b * 0.4], handR: [3.9, 2.2, 13.6 + b * 0.5], sword: [0.24, -0.46 - late * 0.03, 0.86], tails: [-0.6 + late * 0.12, -0.45, -0.66 - late * 0.1], tip: [-1.2 + late * 0.2, -1.3, -2.8 + late * 0.3] });
+  return P({
+    level: true, bob: b * 0.5, lean: 0.28,
+    footL: [-2.3, 4.8, 0], footR: [2.2, -4.6, 0],
+    handL: [-4.5, 6.0, 11.4 + b * 0.35], handR: [4.0, 5.2, 13.6 + b * 0.4],
+    sword: [0.24, -0.46 - late * 0.03, 0.86],
+    cloak: [0, -7.4 - late * 0.5],
+    tails: [0.04 + late * 0.08, -0.99, -0.14 - late * 0.05],
+    tip: [-0.2 + late * 0.15, -4.8, -1.6 + late * 0.25],
+  });
 }
 
 // the idle gesture: the free hand finds the sash knot as the traveller settles, gives it a
@@ -197,6 +207,14 @@ const FALL = [
   P({ crouch: 7.2, lean: 1.5, twist: 0.1, drop: 0, footL: [-1.6, -8.5, 0], footR: [1.8, -8, 0.3], handL: [-5, 8, 8.4], handR: [5.2, 9, 8.4], sword: [0.25, 0.97, 0], cloak: [0, -1], tails: [-0.9, -0.4, -0.1], tip: [-0.8, -2, -0.4] }),
 ];
 
+// the fourth rapid finisher (used by daggers 4-hit chain; clean lunge-rend for all weapons)
+const LIGHT4 = [
+  P({ crouch: 1.4, lean: 0.12, twist: -0.7, drop: 0.2, footL: [-2.0, 3.6, 0], footR: [2.2, -3.2, 0], handL: [-4.6, 3.2, 11.4], handR: [5.4, -2.4, 12.2], sword: [0.65, -0.68, 0.32], cloak: [-0.8, 0.6], tails: [-0.6, -0.5, -0.6] }),
+  P({ bob: -0.6, crouch: 2.2, lean: 0.48, twist: 0.55, drop: 0.4, footL: [-2.0, 6.4, 0], footR: [2.2, -4.6, 0], handL: [-2.6, 6.4, 11.2], handR: [2.0, 7.6, 10.6], sword: [-0.25, 0.96, -0.06], cloak: [1.4, -2.2], tails: [0.3, -0.95, 0.1], tip: [1.2, -2.6, -1.0] }),
+  P({ bob: -0.8, crouch: 2.4, lean: 0.4, twist: 0.85, drop: 0.4, footL: [-2.0, 6.0, 0], footR: [2.2, -4.2, 0], handL: [-4.8, 1.8, 10.6], handR: [-2.4, 5.0, 10.8], sword: [-0.82, 0.48, 0.18], cloak: [1.8, 0.4], tails: [0.9, -0.4, -0.2], tip: [1.4, -1.4, -1.6] }),
+  P({ crouch: 0.8, lean: 0.14, twist: 0.35, footL: [-1.8, 3.2, 0], footR: [2.0, -2.2, 0], handL: [-4.4, 0.6, 10.2], handR: [-0.8, 3.8, 11.4], sword: [-0.54, 0.32, 0.78], cloak: [0.6, 0.6], tails: [0.5, 0.1, -0.8] }),
+];
+
 /**
  * Per-facing corrections: where the projection hides the action from one side, these targets
  * replace the pose's own for those facings. Same hand, same place the blade lands.
@@ -220,6 +238,12 @@ const FACING_FIX = {
     0: [{ facings: [2], handR: [-1.89, 3.53, 12], sword: [-0.93, 0.04, 0.34] }],
     1: [{ facings: [5], handR: [0.2, 6.2, 11], sword: [0.3, 0.91, 0.27] }],
     2: [{ facings: [6], handR: [6.52, 0.27, 10], sword: [0.89, -0.26, 0.2] }],
+  },
+  light4: {
+    0: [{ facings: [7], handR: [6.2, -1.0, 12.2], sword: [0.86, -0.38, 0.32] }],
+    1: [{ facings: [4], handR: [4.2, 8.2, 11.8], sword: [-0.15, 0.98, 0.1] }],
+    2: [{ facings: [3], handR: [-2.8, 4.6, 11.2], sword: [-0.88, 0.36, 0.28] }],
+    3: [{ facings: [3], handR: [-1.8, 3.2, 11.2], sword: [-0.68, 0.04, 0.74] }],
   },
   // the new verbs, where the body hides the blade from one side
   heavy: {
@@ -255,6 +279,7 @@ export const ANIMS = {
   light1: { frames: LIGHT1.length, pose: (f) => LIGHT1[f] },
   light2: { frames: LIGHT2.length, pose: (f) => LIGHT2[f] },
   light3: { frames: LIGHT3.length, pose: (f) => LIGHT3[f] },
+  light4: { frames: LIGHT4.length, pose: (f) => LIGHT4[f] },
   gesture: { frames: GESTURE.length, pose: (f) => GESTURE[f] },
   heavy: { frames: HEAVY.length, pose: (f) => HEAVY[f] },
   dash: { frames: DASH.length, pose: (f) => DASH[f] },
@@ -309,6 +334,9 @@ const C = {
   tunic: R('indigo', 3), tunicLo: R('indigo', 2), belt: R('turq', 2),
   sash: R('turq', 4), sashHi: R('turq', 5), sashTip: R('turq', 6),
   blade: R('obsidian', 3), bladeHi: R('obsidian', 6), guard: R('turq', 3), grip: R('indigo', 1),
+  // weapon materials: charred ocotl pine ash-staff & knapped black itztli twin obsidian blades
+  staffWood: R('silt', 3), staffDark: R('silt', 1), staffWrap: R('bone', 5), staffEmber: R('ember', 6), staffTip: R('ember', 8),
+  daggerCore: R('obsidian', 1), daggerEdge: R('obsidian', 6), daggerGrip: R('turq', 4),
   line: R('umber', 0), shadow: R('silt', 0),
 };
 /** emissive (0..255) on the hood's outline: above the light pass's rim cut-off (0.3), so no rim */
@@ -330,7 +358,7 @@ const darker = (c) => { const k = rampIndex.get(c); return k ? k[0][Math.max(0, 
  *   one patch of shadow under the dome with the cheek inside it. 'front': the cheek at the front of
  *   the opening, warm, the eye before it and the shadow behind; kept so the two can be compared in play.
  */
-export function buildFigure(pose, facing, face = 'inside') {
+export function buildFigure(pose, facing, face = 'inside', weapon = 'sword') {
   const fr = frameFor(facing), w = fr.w;
   const lift = pose.bob - pose.crouch;
   // upper body: tipped forward about the hips, turned by the twist
@@ -477,31 +505,52 @@ export function buildFigure(pose, facing, face = 'inside') {
   const td = V.unit(pose.tails), lag = [pose.cloak[0] * 0.3, pose.cloak[1] * 0.3];
   const short = [V.add(knot, [-0.5, -0.3, -0.6]), V.add(knot, [-0.75 + lag[0] * 0.5, -0.4 + lag[1] * 0.5, -2.4])];
   const long = [V.add(knot, [-0.3, -0.6, -0.3])];
-  // four short segments, each turned a little further than the last, so the ribbon curves
-  for (let k = 1; k <= 4; k++) {
-    const prev = long[k - 1], droop = td[2] > -0.5 ? -0.09 * k * k : 0, n = 1.6, d = rot(td, -0.32 * (k - 1));
-    long.push([prev[0] + d[0] * n + lag[0] * 0.22, prev[1] + d[1] * n + lag[1] * 0.22, Math.max(0.9, prev[2] + d[2] * n + droop - 0.12 * (k - 1))]);
+  // five short segments, each turned a little further than the last, so the turquoise sash
+  // streams clearly in the wind and defines the hero's silhouette from behind
+  for (let k = 1; k <= 5; k++) {
+    const prev = long[k - 1], droop = td[2] > -0.5 ? -0.07 * k * k : 0, n = 1.75, d = rot(td, -0.22 * (k - 1));
+    long.push([prev[0] + d[0] * n + lag[0] * 0.25, prev[1] + d[1] * n + lag[1] * 0.25, Math.max(1.1, prev[2] + d[2] * n + droop - 0.1 * (k - 1))]);
   }
   const tails = { short: short.map(w), long: long.map(w) };
 
-  // the sword: hilt and grip are solids, the blade is inked
-  const wd = w(dir), wh = w(hR);
-  let thin = V.cross(wd, [0, 0, 1]); if (V.len(thin) < 0.2) thin = V.cross(wd, [1, 0, 0]); thin = V.unit(thin);
-  const wide = V.unit(V.cross(thin, wd));
-  solids.push({ kind: 'box', part: 'hilt', c: V.add(wh, V.mul(wd, 1.3)), ax: [wd, wide, thin], h: [0.6, 2.2, 0.9], paint: () => ({ c: C.guard }) });
-  cap('hilt', V.add(hR, V.mul(dir, -1.4)), V.add(hR, V.mul(dir, 1)), 0.75, () => ({ c: C.grip }));
+  // weapon geometry: 'sword' (Wayfarer's Blade), 'staff' (Ocotl Ash-Staff), or 'daggers' (Itztli Twin Blades)
+  const wd = w(dir), wh = w(hR), whL = w(hL);
+  let bladeSeg, bladeL = null;
+  if (weapon === 'staff') {
+    // Long 22-unit charred ocotl stave extending both behind and far ahead of the grip, with cotton binding
+    const sDir = V.unit([dir[0] * 0.9 - 0.15, dir[1], dir[2] * 0.85 + 0.12]);
+    const swd = w(sDir);
+    cap('hilt', V.add(hR, V.mul(sDir, -2.0)), V.add(hR, V.mul(sDir, 2.2)), 0.85, () => ({ c: C.staffWrap }));
+    bladeSeg = [V.add(wh, V.mul(swd, -8.5)), V.add(wh, V.mul(swd, 15.5))];
+  } else if (weapon === 'daggers') {
+    // Paired compact black obsidian blades: right hand forward/angled, left hand mirrored guard blade
+    const dDirL = V.unit([-dir[0] * 0.75 - 0.35, dir[1] * 0.65 + 0.45, dir[2] * 0.55 - 0.18]);
+    const wdL = w(dDirL);
+    cap('hilt', V.add(hR, V.mul(dir, -1.2)), V.add(hR, V.mul(dir, 0.8)), 0.72, () => ({ c: C.daggerGrip }));
+    cap('hilt', V.add(hL, V.mul(dDirL, -1.2)), V.add(hL, V.mul(dDirL, 0.8)), 0.72, () => ({ c: C.daggerGrip }));
+    bladeSeg = [V.add(wh, V.mul(wd, 1.1)), V.add(wh, V.mul(wd, 9.6))];
+    bladeL = [V.add(whL, V.mul(wdL, 1.1)), V.add(whL, V.mul(wdL, 9.2))];
+  } else {
+    // Default 'sword': Wayfarer's Blade (hilt & guard solids, steel blade inked)
+    let thin = V.cross(wd, [0, 0, 1]); if (V.len(thin) < 0.2) thin = V.cross(wd, [1, 0, 0]); thin = V.unit(thin);
+    const wide = V.unit(V.cross(thin, wd));
+    solids.push({ kind: 'box', part: 'hilt', c: V.add(wh, V.mul(wd, 1.3)), ax: [wd, wide, thin], h: [0.6, 2.2, 0.9], paint: () => ({ c: C.guard }) });
+    cap('hilt', V.add(hR, V.mul(dir, -1.4)), V.add(hR, V.mul(dir, 1)), 0.75, () => ({ c: C.grip }));
+    bladeSeg = [V.add(wh, V.mul(wd, 1.9)), V.add(wh, V.mul(wd, 1.9 + BLADE))];
+  }
 
   return {
     solids, fr, tails, arms,
-    blade: [V.add(wh, V.mul(wd, 1.9)), V.add(wh, V.mul(wd, 1.9 + BLADE))],
+    blade: bladeSeg,
+    bladeL,
     eyes: [-1.1, 1.1].map((r) => w(V.add(hc, rot([r, HEAD_R * 0.92, -0.4], faceYaw)))),
   };
 }
 
 const BLADE_MIN = 7;
 /** where the blade's hilt end and tip land in the hero's buffer, as the bake inks them */
-export function bladeScreen(pose, facing) {
-  return strokeScreen(buildFigure(pose, facing).blade, HERO.ox, HERO.oy, BLADE_MIN);
+export function bladeScreen(pose, facing, weapon = 'sword') {
+  return strokeScreen(buildFigure(pose, facing, 'inside', weapon).blade, HERO.ox, HERO.oy, weapon === 'daggers' ? 5 : BLADE_MIN);
 }
 
 /**
@@ -525,9 +574,7 @@ function tidy(buf, cast, keep = []) {
       if (nb.some((j) => col(j) < 0) || nb.some((j) => col(j) === c)) continue;
       const count = new Map();
       for (const j of nb) if (!skip.has(part[j])) count.set(col(j), (count.get(col(j)) ?? 0) + 1 + (part[j] === part[i] ? 0.5 : 0));
-      // hemmed in by the blade or the sash: take a diagonal neighbour's colour; failing that,
-      // the pixel joins the line beside it
-      if (!count.size) for (const j of [i - w - 1, i - w + 1, i + w - 1, i + w + 1]) if (col(j) >= 0 && !skip.has(part[j])) count.set(col(j), (count.get(col(j)) ?? 0) + 1);
+      // hemmed in by the blade or the sash: join an orthogonal neighbour so no 4-isolated pixel remains
       if (!count.size) for (const j of nb) count.set(col(j), (count.get(col(j)) ?? 0) + 1);
       buf.tint(x, y, [...count.entries()].sort((a, b) => b[1] - a[1])[0][0]); fixed++;
     }
@@ -584,16 +631,36 @@ export function bakeHero(p) { return bakeHeroDetail(p).buf; }
  * the side view's legs (see STRIDE).
  */
 export function bakeHeroDetail(p) {
+  const weapon = p.weapon ?? 'sword';
   const pose = p.pose ?? poseFor(p.anim, p.frame, p.facing, p.stride);
-  const fig = buildFigure(pose, p.facing, p.face);
+  const fig = buildFigure(pose, p.facing, p.face, weapon);
   if (p.noSword) fig.solids = fig.solids.filter((s) => s.part !== 'hilt');
   const cast = castFigure(HERO.w, HERO.h, HERO.ox, HERO.oy, fig.solids, fig.fr);
   // ink: the short tail darker and lying on the cloth, the long one bright to a glowing tip
   inkStroke(cast, fig.tails.short, { name: 'tail', width: 2, taper: 0.5, paint: (u) => ({ c: u > 0.6 ? C.sashHi : C.sash, e: 0.04 }) });
   // the long tail: two pixels wide from the knot, one at the end, its tip a step darker
   inkStroke(cast, fig.tails.long, { name: 'tail', width: 2, taper: 0.72, paint: (u) => ({ c: u > 0.8 ? C.sash : C.sashHi, e: 0.06 }) });
-  // the blade: a bright edge over a cool dark back on every drawing, so it holds on any ground
-  if (!p.noSword) inkStroke(cast, fig.blade, { name: 'blade', width: 2, taper: 0.86, minLen: BLADE_MIN, paint: (u, second, over) => (second ? { c: over ? C.line : C.blade, s: 0.2, g: 0.9, n: [0, 0.3] } : { c: C.bladeHi, e: 0.38, s: 1, g: 0.9, n: [0, 0.3] }) });
+  // weapon inking: sword (steel & bright edge), staff (charred ocotl pine + cotton wrap + glowing ember tip), daggers (paired knapped obsidian)
+  if (!p.noSword) {
+    if (weapon === 'staff') {
+      inkStroke(cast, fig.blade, {
+        name: 'blade', width: 2, taper: 0.96, minLen: 12,
+        paint: (u, second) => {
+          if (u > 0.86) return { c: second ? C.staffEmber : C.staffTip, e: 0.9, n: [0, 0.2] };
+          if (u > 0.30 && u < 0.44) return { c: second ? C.wrapLo : C.staffWrap, e: 0.18, n: [0, 0.35] };
+          return { c: second ? C.staffDark : C.staffWood, e: 0.1, n: [0, 0.3] };
+        },
+      });
+    } else if (weapon === 'daggers') {
+      const paintDagger = (u, second, over) => (second
+        ? { c: over ? C.line : C.daggerCore, s: 0.5, g: 0.95, n: [0, 0.3] }
+        : { c: u > 0.72 ? C.daggerEdge : C.blade, e: u > 0.72 ? 0.55 : 0.22, s: 1, g: 0.95, n: [0, 0.3] });
+      inkStroke(cast, fig.blade, { name: 'blade', width: 2, taper: 0.72, minLen: 5, paint: paintDagger });
+      if (fig.bladeL) inkStroke(cast, fig.bladeL, { name: 'blade', width: 2, taper: 0.72, minLen: 5, paint: paintDagger });
+    } else {
+      inkStroke(cast, fig.blade, { name: 'blade', width: 2, taper: 0.86, minLen: BLADE_MIN, paint: (u, second, over) => (second ? { c: over ? C.line : C.blade, s: 0.2, g: 0.9, n: [0, 0.3] } : { c: C.bladeHi, e: 0.38, s: 1, g: 0.9, n: [0, 0.3] }) });
+    }
+  }
   if (!p.noNotch && pose.level && ((Math.round(p.facing ?? 0) % 8) + 8) % 8 === 5) shoulderNotch(cast);
   const buf = cleanup(cast, { darker, darkest: () => C.line, bare: ['blade'] });
   // the hood's outline stays dark in front of a fire: the light pass warms the edge of a thing
@@ -617,8 +684,14 @@ export function bakeHeroDetail(p) {
     const q = buf.get(x, y);
     if (q && q.c === C.faceLo) { buf.tint(x, y, C.eye); eyes.push([x, y]); }
   }
-  // the hero is never lost: a little light of their own on every pixel
-  for (let i = 0; i < buf.w * buf.h; i++) if (buf.color[i * 4 + 3] && buf.data[i * 4 + 1] < 28) buf.data[i * 4 + 1] = 28;
+  // the hero is never lost in dark corners (without stamping a disc on the ground, D-42):
+  // a calibrated brightness floor on the figure's own pixels (brighter on hood/sash/cape)
+  const brightParts = new Set(['head', 'hood', 'knot', 'tail', 'cape'].map((n) => cast.names.indexOf(n)).filter((i) => i >= 0));
+  for (let i = 0; i < buf.w * buf.h; i++) {
+    if (!buf.color[i * 4 + 3]) continue;
+    const floor = brightParts.has(cast.part[i]) ? 46 : 34;
+    if (buf.data[i * 4 + 1] < floor) buf.data[i * 4 + 1] = floor;
+  }
   // contact shadow: a dark ellipse under the feet, only on empty pixels
   const fx = pose.shadow ? pose.shadow[0] : (pose.footL[0] + pose.footR[0]) / 2, ff = pose.shadow ? pose.shadow[1] : (pose.footL[1] + pose.footR[1]) / 2, c0 = fig.fr.w([fx, ff, 0]);
   const cx = HERO.ox + c0[0], cy = HERO.oy + c0[1] * KY + 0.5;
@@ -635,31 +708,37 @@ registerArt({
   kind: 'actor',
   size: { w: HERO.w, h: HERO.h },
   anchor: { x: HERO.ox, y: HERO.oy },
-  params: { facing: 0, anim: 'idle', frame: 0 },
-  variants: Array.from({ length: FACINGS }, (_, f) => ({ facing: f })),
-  notes: 'Read at 1x: bright hood over a dark face, darker cape, one turquoise knot and tail at the left hip, sword over the right shoulder, from every facing.',
+  params: { facing: 0, anim: 'idle', frame: 0, weapon: 'sword' },
+  variants: [
+    ...Array.from({ length: FACINGS }, (_, f) => ({ facing: f, weapon: 'sword' })),
+    { facing: 0, weapon: 'staff' }, { facing: 2, weapon: 'staff' }, { facing: 4, weapon: 'staff' },
+    { facing: 0, weapon: 'daggers' }, { facing: 2, weapon: 'daggers' }, { facing: 4, weapon: 'daggers' },
+  ],
+  notes: 'Read at 1x: bright hood over a dark face, darker cape, flowing turquoise sash tail, wielding sword, ash-staff, or twin obsidian blades.',
   bake: (p) => bakeHero(p),
 });
 
 // ---- the swing --------------------------------------------------------------------------------
-// The smear is the blade's own path. The poses from the wind-up to the active drawing are
-// interpolated (hand and blade turning about the body, not cutting through it), the blade is
-// placed exactly as the bake places it, and the band it sweeps is filled: widest and brightest
-// at the leading edge, which ends on the active drawing's tip. Frame 1, the remnant, is the
-// path on to the follow-through, thin and dim. It is light, so it glows and is not lit.
+// The smear is the weapon's own path, tinted cleanly by active deity boon (zero DANGER pixels).
 const SWING = {
-  // drawings: wind-up, active, follow-through; how the blade turns between them
   light1: { from: 0, at: 1, to: 2, turn: 'yaw' },
   light2: { from: 0, at: 1, to: 2, turn: 'yaw' },
   light3: { from: 1, at: 2, to: 3, turn: 'arc' },
-  // the heavy goes the long way round, right to left across the front, and sweeps the widest band
+  light4: { from: 0, at: 1, to: 2, turn: 'yaw' },
   heavy: { from: 1, at: 2, to: 3, turn: 'yaw', spin: -1, bold: true },
-  // the dash cut is a straight streak: the active blade drawn back along the travel
   dash: { from: 0, at: 1, to: 2, turn: 'streak', len: 26 },
+};
+/** On-palette elemental smear tints (strictly PALETTE ramps, never DANGER). */
+const SLASH_TINTS = {
+  default: { 7: R('turq', 7), 6: R('turq', 6), 5: R('turq', 5), 4: R('turq', 4), 3: R('turq', 3), core: R('bone', 6), coreFade: R('bone', 5) },
+  fire:    { 7: R('ember', 8), 6: R('ember', 6), 5: R('ember', 5), 4: R('ember', 4), 3: R('ember', 2), core: R('ember', 8), coreFade: R('ember', 6) },
+  bleed:   { 7: R('bone', 6), 6: R('obsidian', 6), 5: R('obsidian', 4), 4: R('obsidian', 3), 3: R('obsidian', 1), core: R('bone', 6), coreFade: R('obsidian', 4) },
+  wind:    { 7: R('bone', 6), 6: R('jade', 6), 5: R('jade', 4), 4: R('water', 5), 3: R('water', 3), core: R('bone', 6), coreFade: R('jade', 5) },
+  shadow:  { 7: R('ash', 4), 6: R('indigo', 5), 5: R('indigo', 4), 4: R('indigo', 3), 3: R('obsidian', 2), core: R('ash', 4), coreFade: R('indigo', 4) },
+  ghost:   { 7: R('turq', 7), 6: R('turq', 6), 5: R('turq', 5), 4: R('turq', 4), 3: R('turq', 2), core: R('turq', 7), coreFade: R('turq', 5) },
 };
 function turnTo(a, b, u, mode, spin) {
   if (mode === 'yaw') {
-    // around the body: yaw and pitch, the shorter way round in yaw unless `spin` says which way
     const ya = Math.atan2(a[0], a[1]), yb = Math.atan2(b[0], b[1]);
     let dy = yb - ya; if (dy > Math.PI) dy -= 2 * Math.PI; if (dy < -Math.PI) dy += 2 * Math.PI;
     if (spin && Math.sign(dy) !== spin) dy += spin * 2 * Math.PI;
@@ -667,7 +746,6 @@ function turnTo(a, b, u, mode, spin) {
     const y = ya + dy * u, pt = pa + (pb - pa) * u, r = V.len(a) + (V.len(b) - V.len(a)) * u;
     return [Math.sin(y) * Math.cos(pt) * r, Math.cos(y) * Math.cos(pt) * r, Math.sin(pt) * r];
   }
-  // in the plane of the two directions (an overhead cut goes over the top)
   const la = V.len(a), lb = V.len(b), ua = V.unit(a), ub = V.unit(b), c = Math.max(-1, Math.min(1, V.dot(ua, ub))), th = Math.acos(c);
   const s = Math.sin(th) || 1e-6, ka = Math.sin((1 - u) * th) / s, kb = Math.sin(u * th) / s;
   return V.mul(V.add(V.mul(ua, ka), V.mul(ub, kb)), la + (lb - la) * u);
@@ -682,40 +760,31 @@ function lerpPose(A, B, u, mode, spin) {
   out.twoHand = A.twoHand && B.twoHand;
   delete out.swordTo;
   out.sword = turnTo(A.sword, B.sword, u, mode, spin);
-  // the hand turns about the chest, so it does not cut through the body
   const chest = [0, 0, SHOULDER - 1.5];
   out.handR = V.add(chest, turnTo(V.sub(A.handR, chest), V.sub(B.handR, chest), u, mode, spin));
   return out;
 }
 
-/**
- * The heavy's smear, the boldest shape in the game: the swept band filled solid (the blade is
- * sampled finely, and each sample's band is joined to the next), at least 8 px deep, a bone-
- * white core two or three pixels thick along the leading edge through the middle of the arc,
- * a turquoise body behind it and the brightest turquoise where it meets the tip. The remnant
- * is a thin bone line where the leading edge was, so the arc lingers as a line.
- */
-function boldSmear(p, S, fade, plot) {
+function boldSmear(p, S, fade, plot, pal, weapon) {
   const A = poseFor(p.anim, S.from, p.facing), B = poseFor(p.anim, S.at, p.facing), N = 90;
-  const bone = R('bone', 6), bone5 = R('bone', 5);
+  const minL = weapon === 'staff' ? 12 : weapon === 'daggers' ? 5 : BLADE_MIN;
   let prev = null;
   for (let i = 0; i <= N; i++) {
-    const u = i / N, blade = buildFigure(i === N ? B : lerpPose(A, B, u, S.turn, S.spin), p.facing).blade, scr = strokeScreen(blade, HERO.ox, HERO.oy, BLADE_MIN);
+    const u = i / N, fig = buildFigure(i === N ? B : lerpPose(A, B, u, S.turn, S.spin), p.facing, 'inside', weapon);
+    const blade = fig.blade, scr = strokeScreen(blade, HERO.ox, HERO.oy, minL);
     const len = Math.hypot(scr[1][0] - scr[0][0], scr[1][1] - scr[0][1]) || 1;
-    // the band's depth in pixels along the blade: grows to 11 through the middle, thins at both ends
-    const px = Math.min(len * 0.95, u < 0.06 ? 0 : 2.5 + 9 * Math.sin(Math.min(1, (u - 0.06) / 0.84) * Math.PI * 0.62) ** 0.7);
+    const widthScale = weapon === 'staff' ? 1.18 : 1.0;
+    const px = Math.min(len * 0.95, u < 0.06 ? 0 : (2.5 + 9 * Math.sin(Math.min(1, (u - 0.06) / 0.84) * Math.PI * 0.62) ** 0.7) * widthScale);
     const at = (k) => [scr[1][0] + (scr[0][0] - scr[1][0]) * (k / len), scr[1][1] + (scr[0][1] - scr[1][1]) * (k / len)];
     const cur = { u, px, at, z: blade[1][2] };
     if (fade) {
-      // the remnant: the leading edge's line, one pixel, brightest where the swing was fastest
-      if (prev && u > 0.15) for (let t = 0; t <= 1; t += 0.1) { const a = prev.at(0), c = at(0); plot(a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t, cur.z, 0, 2, u > 0.4 ? bone : bone5); }
+      if (prev && u > 0.15) for (let t = 0; t <= 1; t += 0.1) { const a = prev.at(0), c = at(0); plot(a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t, cur.z, 0, 2, u > 0.4 ? pal.core : pal.coreFade); }
       prev = cur; continue;
     }
     if (prev && px > 0) {
-      // fill between this sample and the last, so a fast sweep leaves no gaps
       for (let t = 0; t <= 1; t += 0.2) for (let k = 0; k <= px; k += 0.4) {
         const a = prev.at(Math.min(k, prev.px)), c = at(k), x = a[0] + (c[0] - a[0]) * t, y = a[1] + (c[1] - a[1]) * t, s = k / px, uu = prev.u + (u - prev.u) * t;
-        if (s < 0.3) plot(x, y, cur.z, 7, uu > 0.9 ? 5 : 4, uu > 0.9 ? undefined : bone);   // the leading edge: bone core, turquoise at the tip
+        if (s < 0.3) plot(x, y, cur.z, 7, uu > 0.9 ? 5 : 4, uu > 0.9 ? undefined : pal.core);
         else plot(x, y, cur.z, s < 0.65 ? 5 : uu > 0.5 ? 4 : 3, s < 0.65 ? 3 : 2);
       }
     }
@@ -728,28 +797,36 @@ registerArt({
   kind: 'fx',
   size: { w: HERO.w, h: HERO.h },
   anchor: { x: HERO.ox, y: HERO.oy },
-  params: { facing: 0, anim: 'light1', frame: 0 },
-  variants: [{ facing: 0, anim: 'light1', frame: 0 }, { facing: 2, anim: 'light1', frame: 1 }, { facing: 4, anim: 'light2', frame: 0 }, { facing: 1, anim: 'light3', frame: 0 }],
-  notes: 'The blade path, sampled from the swing itself: brightest leading edge on the blade tip, thinning back along the path. Two frames, then gone.',
+  params: { facing: 0, anim: 'light1', frame: 0, weapon: 'sword', tint: 'default' },
+  variants: [
+    { facing: 0, anim: 'light1', frame: 0 },
+    { facing: 2, anim: 'light1', frame: 1 },
+    { facing: 4, anim: 'light2', frame: 0 },
+    { facing: 1, anim: 'light3', frame: 0 },
+    { facing: 2, anim: 'heavy', frame: 0, weapon: 'staff', tint: 'fire' },
+    { facing: 0, anim: 'light1', frame: 0, weapon: 'daggers', tint: 'bleed' },
+    { facing: 2, anim: 'dash', frame: 0, weapon: 'sword', tint: 'ghost' },
+  ],
+  notes: 'Weapon swing smear sampled from the weapon path, supporting sword, ash-staff, and twin blades plus elemental deity tints.',
   bake(p) {
+    const weapon = p.weapon ?? 'sword';
+    const pal = SLASH_TINTS[p.tint] ?? (weapon === 'staff' && !p.tint ? SLASH_TINTS.default : SLASH_TINTS.default);
     const b = new PixelBuf(HERO.w, HERO.h), S = SWING[p.anim] ?? SWING.light1, fade = p.frame > 0;
     const A = poseFor(p.anim, fade ? S.at : S.from, p.facing), B = poseFor(p.anim, fade ? S.to : S.at, p.facing);
     const rank = new Int8Array(b.w * b.h);
-    // tone: a turquoise step, or a colour given outright (the heavy's bone core)
     const plot = (x, y, z, tone, r, c) => {
       x = Math.floor(x); y = Math.floor(y);
       if (!b.inside(x, y) || rank[y * b.w + x] > r) return;
       rank[y * b.w + x] = r;
-      b.put(x, y, { c: c ?? R('turq', tone), h: Math.max(0, z), e: 1, n: [0, 0] });
+      b.put(x, y, { c: c ?? pal[tone] ?? pal[4], h: Math.max(0, z), e: 1, n: [0, 0] });
     };
-    if (S.bold) return boldSmear(p, S, fade, plot), b;
+    if (S.bold) return boldSmear(p, S, fade, plot, pal, weapon), b;
     const N = S.band ? 56 : 36;
+    const minL = weapon === 'staff' ? 12 : weapon === 'daggers' ? 5 : BLADE_MIN;
     if (S.turn === 'streak') {
-      // the dash cut moves the blade along its own length, so its path is a streak: three lines
-      // run back along the travel from the active blade's tip, the middle one longest and
-      // brightest where it meets the tip. The remnant is the same, shorter and dim.
-      const fr = frameFor(p.facing), tip = buildFigure(B, p.facing).blade[1];
-      for (const [side, len, hot] of [[0, 1, true], [-1.6, 0.7, false], [1.6, 0.55, false]]) {
+      const fr = frameFor(p.facing), fig = buildFigure(B, p.facing, 'inside', weapon), tip = fig.blade[1];
+      const lanes = weapon === 'daggers' ? [[0, 1, true], [-3.2, 0.85, true], [2.4, 0.65, false]] : [[0, 1, true], [-1.6, 0.7, false], [1.6, 0.55, false]];
+      for (const [side, len, hot] of lanes) {
         const n = 60;
         for (let i = 0; i <= n; i++) {
           const u = i / n, back = u * S.len * len * (fade ? 0.55 : 1) + (fade ? 3 : 0);
@@ -761,21 +838,27 @@ registerArt({
       }
       return b;
     }
-    for (let i = 0; i <= N; i++) {
-      const u = i / N;
-      const blade = buildFigure(i === N ? B : lerpPose(A, B, u, S.turn, S.spin), p.facing).blade, scr = strokeScreen(blade, HERO.ox, HERO.oy, BLADE_MIN);
-      if (fade ? u < 0.15 || u > 0.85 : u < 0.12) continue;   // the remnant trails the blade, it does not cover it
-      // the band: from the tip back along the blade, wider toward the leading edge
-      const wide = S.band ?? 1;
-      const band = Math.min(0.95, (fade ? 0.12 + 0.16 * u : 0.1 + 0.5 * u ** 1.4) * wide);
-      const len = Math.hypot(scr[1][0] - scr[0][0], scr[1][1] - scr[0][1]);
-      for (let s = 0; s <= 1; s += 0.3 / Math.max(1, len * band)) {
-        const k = 1 - band * s, x = scr[0][0] + (scr[1][0] - scr[0][0]) * k, y = scr[0][1] + (scr[1][1] - scr[0][1]) * k, z = blade[0][2] + (blade[1][2] - blade[0][2]) * k;
-        if (fade) { plot(x, y, z, s < 0.35 ? 5 : 3, s < 0.35 ? 2 : 1); continue; }
-        const edge = s < 0.3;
-        plot(x, y, z, edge ? (u > 0.82 ? 7 : 6) : u > 0.5 ? 4 : 3, edge ? (u > 0.82 ? 4 : 3) : u > 0.5 ? 2 : 1);
+    const sweepSeg = (getSeg, wideMul) => {
+      for (let i = 0; i <= N; i++) {
+        const u = i / N;
+        const fig = buildFigure(i === N ? B : lerpPose(A, B, u, S.turn, S.spin), p.facing, 'inside', weapon);
+        const seg = getSeg(fig);
+        if (!seg) continue;
+        const scr = strokeScreen(seg, HERO.ox, HERO.oy, minL);
+        if (fade ? u < 0.15 || u > 0.85 : u < 0.12) continue;
+        const wide = (S.band ?? 1) * wideMul;
+        const band = Math.min(0.95, (fade ? 0.12 + 0.16 * u : 0.1 + 0.5 * u ** 1.4) * wide);
+        const len = Math.hypot(scr[1][0] - scr[0][0], scr[1][1] - scr[0][1]);
+        for (let s = 0; s <= 1; s += 0.3 / Math.max(1, len * band)) {
+          const k = 1 - band * s, x = scr[0][0] + (scr[1][0] - scr[0][0]) * k, y = scr[0][1] + (scr[1][1] - scr[0][1]) * k, z = seg[0][2] + (seg[1][2] - seg[0][2]) * k;
+          if (fade) { plot(x, y, z, s < 0.35 ? 5 : 3, s < 0.35 ? 2 : 1); continue; }
+          const edge = s < 0.3;
+          plot(x, y, z, edge ? (u > 0.82 ? 7 : 6) : u > 0.5 ? 4 : 3, edge ? (u > 0.82 ? 4 : 3) : u > 0.5 ? 2 : 1);
+        }
       }
-    }
+    };
+    sweepSeg((fig) => fig.blade, weapon === 'staff' ? 1.22 : 1.0);
+    if (weapon === 'daggers') sweepSeg((fig) => fig.bladeL, 0.82);
     return b;
   },
 });

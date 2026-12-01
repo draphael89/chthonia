@@ -1,27 +1,26 @@
-// The ground of Apanohuayan, painted as one room-sized layer. The room (src/world/room.js)
-// says what kind of land each pixel is; this file says what that land looks like.
+// Room ground painter for the Bardo Threshold and all six Apanohuayan road stages.
+// The room (src/world/room.js, biome.js, bardo.js) declares what kind of land each pixel is
+// via room.zone(x, y) and room.archetype; this file paints that land with sculpted strata,
+// embedded basalt flagstones, river shoals, and clean cluster discipline (DOM-free).
 //
-// The ground is lit per pixel, and what keeps the firelight from drawing rings is the ground
-// itself: packed earth with small raised forms on it (clods, low ridges, half-buried flat
-// stones, the compacted lip of the path). Each form is a clean cluster of a few planes, so the
-// low firelight rakes across it: the face toward the flame goes bright and warm, the back goes
-// dark. Three rules decide where they go:
-//  - Within about 30 px of the fire the ground is trampled flat: one calm golden pool.
-//  - Relief grows stronger from 40 px out to the edge of the light, in fields with calm gaps.
-//  - On the edge of the light a few larger stones (room.marks, placed by rule) catch the last of it.
+// Design rules:
+//  - Never paint abrupt concentric albedo bands around fires: let normal-mapped stone slabs,
+//    packed clay terraces, and organic earth swells break firelight naturally without rings.
+//  - Every texture mark is a coherent multi-pixel cluster (never 1px orphan confetti).
+//  - Each of the 7 archetypes has its own unmistakable ground material & value hierarchy.
 
 import { PixelBuf } from '../../../engine/pixelbuf.js';
-import { fbm, vnoise, rand01, hashInts, createRng } from '../../../engine/rng.js';
+import { fbm, vnoise, hashInts, createRng } from '../../../engine/rng.js';
 import { RAMPS } from '../../../engine/palette.js';
 import { R } from '../../paintkit.js';
 import { getArt } from '../../registry.js';
 
-const WATER = { m: 1, s: 0.8, g: 0.85 };
-/** height of the far bank's cut face (the room's FAR_FACE; repeated here so art never imports the world) */
+const WATER = { m: 1, s: 0.78, g: 0.86 };
+/** height of the far bank's cut face (mirrors room.js FAR_FACE so art stays world-independent) */
 const FAR_FACE = 5;
-/** move a colour k steps along whichever ramp it belongs to (unchanged if it is on none) */
+
 const step = (c, k) => {
-  for (const name of ['silt', 'stone', 'umber', 'bone']) {
+  for (const name of ['silt', 'stone', 'umber', 'bone', 'obsidian', 'jade', 'indigo']) {
     const r = RAMPS[name], i = r.indexOf(c);
     if (i >= 0) return r[Math.max(0, Math.min(r.length - 1, i + k))];
   }
@@ -29,145 +28,19 @@ const step = (c, k) => {
 };
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-/** distance from a point to a polyline (the path), and how far along it (0..1) */
-function alongPath(pts, x, y) {
-  let best = 1e9, at = 0, total = 0, run = 0;
-  for (let i = 0; i + 1 < pts.length; i++) total += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
-  for (let i = 0; i + 1 < pts.length; i++) {
-    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy, len = Math.sqrt(l2);
-    const t = Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / l2));
-    const d = Math.hypot(x - x0 - dx * t, y - y0 - dy * t);
-    if (d < best) { best = d; at = (run + len * t) / total; }
-    run += len;
-  }
-  return { d: best, t: at };
-}
-
-/** @param {ReturnType<import('../../../world/room.js').buildRoom>} room */
-export function paintBank(room) {
-  const { w, h, shore, far, sockets, zone } = room, ns = hashInts(room.noiseSeed, 0x7e44);
-  const b = new PixelBuf(w, h);
-  const F = sockets.fire, C = sockets.crossing;
-  // where the light comes from: the pyre's light sits a little behind its base
-  const LX = F.x, LY = F.y - 3;
-  const fireD = (x, y) => Math.hypot(x - LX, y - LY);
-  /** unit vector from a point toward the fire, on the ground */
-  const toFire = (x, y) => { const d = fireD(x, y) || 1; return [(LX - x) / d, (LY - y) / d]; };
-
-  // ---- the land's swell: broad low rises and dips, cut into a few planes ----------------------
-  // Off the hearth the bank is never level. Its slopes are blocked into planes (six bearings, two
-  // steepnesses), so a rise has a face toward the fire and a back away from it, with a clean edge
-  // between, and the light's tone steps follow the land instead of drawing circles round the fire.
-  const SWELL = 30;
-  const U = (x, y) => fbm(ns ^ 0x31, x, y * 1.6, SWELL) + vnoise(ns ^ 0x32, x, y * 1.6, SWELL * 0.45) * 0.35;
-  const swell = (x, y, amt) => {
-    if (amt <= 0) return [0, 0];
-    const gx = (U(x + 2, y) - U(x - 2, y)) / 4 * SWELL, gy = (U(x, y + 2) - U(x, y - 2)) / 4 * SWELL;
-    const g = Math.hypot(gx, gy);
-    if (g < 0.4) return [0, 0];
-    const a = Math.round(Math.atan2(-gy, -gx) / (Math.PI / 3)) * (Math.PI / 3), sl = (g < 0.9 ? 0.13 : 0.24) * amt;
-    return [Math.cos(a) * sl, Math.sin(a) * sl * 0.85];
-  };
-
-  // distance from the fire as the bands see it: lobed by a large slow wander (about +-15 px), so
-  // the edge between two bands is a shape of the ground, never a circle round the fire
-  const bandR = (x, y) => Math.hypot(x - LX, (y - LY) * 1.15) + (fbm(ns ^ 0xb4d, x, y * 1.4, 30) - 0.5) * 34 + (vnoise(ns ^ 0xb4e, x, y, 9) - 0.5) * 6;
-
-  // ---- the land ----------------------------------------------------------------------------------
-  const kind = new Array(w * h);
-  // the far fires: only near them does the far shore keep a lit rim
-  const farFires = room.props.filter((p) => p.role === 'farfire' || p.role === 'dogfire').map((p) => p.x);
-  const nearFarFire = (x) => farFires.some((fx) => Math.abs(fx - x) < 16);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const zz = zone(x, y), z = zz === 'hollow' ? 'bank' : zz;          // the hollow is plain bank now
-    kind[y * w + x] = z;
-    if (z === 'far') {
-      // the far bank: dark land, with a pale lip along the top of its cut face
-      const lip = far[x] - FAR_FACE - y;
-      // the lip is a line only by the far fires; elsewhere it breaks into dark clusters and gaps
-      if (lip < 1) b.put(x, y, { c: nearFarFire(x) ? R('bone', 2) : vnoise(ns ^ 0xf3, x, 0, 11) > 0.55 ? R('silt', 1) : R('silt', 3), h: FAR_FACE, n: [0, 0.2] });
-      else b.put(x, y, { c: R('silt', lip < 3 ? 3 : fbm(ns ^ 0xfb, x, y * 2, 40) < 0.4 ? 1 : 2), h: FAR_FACE, n: [0, 0] });
-    } else if (z === 'farface') {
-      // its face: dark clay dropping to the water, a course of paler strata, a wet line at the foot
-      const up = far[x] - y;                                           // FAR_FACE at the top .. 0 at the water
-      const strata = up > 2 && up < 3.2 && vnoise(ns ^ 0xf7, x, 0, 9) > 0.4;
-      const wetLine = up < 1 && (nearFarFire(x) || vnoise(ns ^ 0xf4, x, 0, 13) > 0.6);
-      b.put(x, y, { c: wetLine ? R('water', 3) : up < 1 ? R('water', 1) : strata ? R('umber', 2) : R('silt', up > 3.4 ? 1 : 0), h: up, n: [0, 0.85], s: up < 1 ? 0.6 : 0 });
-    } else if (z === 'water') {
-      // the river: darkest in the channel, paler in the shallows on either side
-      const dn = shore[x] - y, df = y - far[x], dd = Math.min(dn, df);
-      let i = dd < 2 ? 3 : dd < 6 ? 2 : dd < 15 ? 1 : 0;
-      if (dn < 1.2 && vnoise(ns ^ 0x33, x, 0, 11) > 0.45) i = 4;       // a broken pale line at the near clay, in lengths
-      b.put(x, y, { c: R('water', i), h: 0, n: [0, 0], ...WATER });
-    } else {
-      // the near bank
-      const d = y - shore[x], fd = fireD(x, y);
-      // the foreground falls away toward the viewer and darkens: the light pool ends before the frame does
-      // (the steps down follow a slow wander, so they are drifts of shade, not ruled lines or arcs)
-      const wob = (fbm(ns ^ 0xd17, x, y * 1.5, 26) - 0.5) * 16;
-      const fall = smooth(174, 206, y), dim = (y + wob > 186 ? 1 : 0) + (y + wob * 0.6 > 201 ? 1 : 0) + (fd + wob * 2 > 165 ? 1 : 0);
-      // The pool is three shapes, each its own ground. rr is distance from the fire with a slow wander,
-      // so no band is a circle.
-      //   core   (< ~24 px)   trampled flat, one golden tone and two or three trodden patches
-      //   middle (~24..62)    redder earth (umber): under the light it steps to orange, not only darker
-      //   outer  (~62..104)   duller red-brown with grey-brown patches, where the light gives out
-      //   beyond              plain dark silt, calm, cool under the night
-      const rr = bandR(x, y);
-      const band = rr < 24 ? 0 : rr < 62 ? 1 : rr < 104 ? 2 : 3;
-      const sw = band === 1 || band === 2 ? swell(x, y, (z === 'path' ? 0.6 : 1) * (1 - fall * 0.5)) : [0, 0];
-      const tilt = [sw[0], sw[1] + fall * 0.42];
-      if (band === 0 && z !== 'strand') {
-        const trod = fbm(ns ^ 0xa7, x, y * 1.4, 13);
-        b.put(x, y, { c: trod > 0.62 ? R('silt', 5) : R('silt', 4), h: 1.5, n: [0, 0] });
-        continue;
-      }
-      // the mound at the landing: a few broad planes, so the torches give it a lit face and a dark one
-      const mx = (x - C.x) / 22, my = (y - C.y - 14) / 18, mk = mx * mx + my * my;
-      const mound = 3.5 * Math.exp(-mk);
-      let mn = null;
-      if (mk < 2.2) {
-        const a = Math.atan2(my, mx), facet = Math.round(a / (Math.PI / 3)) * (Math.PI / 3), sl = mk < 0.25 ? 0 : mk < 1 ? 0.3 : 0.18;
-        mn = [Math.cos(facet) * sl, Math.sin(facet) * sl * 0.8];
-      }
-      const patch = fbm(ns, x, y * 1.7, 40);
-      if (z === 'strand') {
-        const wet = Math.max(0, 1 - d / 9);
-        b.put(x, y, { c: R('silt', wet > 0.6 ? 1 : 2), h: 1.5 + mound, n: mn ?? undefined, s: 0.25 + wet * 0.4, g: 0.6 });
-      } else if (band === 1) {
-        b.put(x, y, { c: R('umber', patch > 0.64 ? 3 : 2), h: 2 + mound, n: mn ?? tilt });
-      } else if (band === 2) {
-        b.put(x, y, { c: patch < 0.42 ? R('umber', 1) : R('silt', 2), h: 2 + mound, n: mn ?? tilt });
-      } else if (z === 'path') {
-        // worn pale and smooth by everyone who came this way: the quiet ground a figure reads on
-        b.put(x, y, { c: step(R('silt', 4), -dim), h: 2 + mound, n: mn ?? tilt });
-      } else {
-        b.put(x, y, { c: step(R('silt', patch < 0.3 ? 2 : 3), -dim), h: 2 + mound, n: mn ?? tilt });
-      }
-    }
-  }
-  const at = (x, y) => (x >= 0 && y >= 0 && x < w && y < h ? kind[y * w + x] : 'out');
-  const land = (z) => z === 'bank' || z === 'path' || z === 'strand';
-
-  // ---- relief ------------------------------------------------------------------------------------
-  // A form is painted the way a pixel artist paints a clod under a low light: a lit face on the
-  // side toward the fire (tilted to it, one step lighter), a body that rounds gently away, and a
-  // short shade on the ground behind it. The outline wanders a little so no two are the same.
-  const taken = new Uint8Array(w * h);
+/**
+ * Paint one sculpted ground cluster (clod, flat stepping flagstone, or raised bank lip)
+ * with a clean fire-facing lit plane, rounded dark back, and grounded shadow behind it.
+ */
+function makeFormPainter(b, w, h, ns, at, land, taken, toFire) {
   let formId = 0;
-  /**
-   * @param {number} cx @param {number} cy centre
-   * @param {number} rx @param {number} ry footprint radii (screen pixels), before rotation
-   * @param {number} ang rotation of the footprint
-   * @param {{ hgt: number, slope: number, lit: (base: number) => number, body: (base: number, r: number) => number, face?: number, shade?: number }} o
-   *   face: how much of the form, from the fire side, is the lit face (0..1); shade: length of the shade behind
-   */
-  const form = (cx, cy, rx, ry, ang, o) => {
+  return (cx, cy, rx, ry, ang, o) => {
     const ca = Math.cos(ang), sa = Math.sin(ang), R0 = Math.ceil(Math.max(rx, ry)) + 3, fid = hashInts(ns, ++formId);
-    const [fx, fy] = toFire(cx, cy), face = o.face ?? 0.45, shadeLen = o.shade ?? 1.6, wander = Math.min(0.4, 0.09 * Math.min(rx, ry));
+    const [fx, fy] = toFire(cx, cy), face = o.face ?? 0.45, shadeLen = o.shade ?? 1.6;
+    const wander = o.flat ? 0.12 : Math.min(0.32, 0.08 * Math.min(rx, ry));
     const inside = (x, y) => {
       const dx = x + 0.5 - cx, dy = y + 0.5 - cy, u = (dx * ca + dy * sa) / rx, v = (-dx * sa + dy * ca) / ry;
-      // the outline wanders, but a thin form wanders less, or it breaks into crumbs
-      return { dx, dy, r: Math.hypot(u, v) / (1 + (vnoise(fid, x, y, 3) - 0.5) * wander) };
+      return { dx, dy, r: Math.hypot(u, v) / (1 + (vnoise(fid, x, y, 4) - 0.5) * wander) };
     };
     const painted = [];
     for (let y = Math.floor(cy - R0); y <= cy + R0; y++) for (let x = Math.floor(cx - R0); x <= cx + R0; x++) {
@@ -176,169 +49,463 @@ export function paintBank(room) {
       if (r > 1) continue;
       const q = b.get(x, y);
       if (!q) continue;
-      const dl = Math.hypot(dx, dy) || 1, t = (dx * fx + dy * fy) / dl;        // 1 on the side toward the fire
-      const lit = t > 1 - face * 2 && r > 0.3;
-      // the lit face turns to the fire; the body rounds away from the centre, gently
-      const n = lit ? [fx * o.slope, fy * o.slope * 0.85] : [(dx / dl) * o.slope * 0.3 * r, (dy / dl) * o.slope * 0.3 * r * 0.85];
-      painted.push([x, y, { c: lit ? o.lit(q.c) : o.body(q.c, r), h: Math.min(4, (q.h ?? 2) + o.hgt * (1 - r * r * 0.5)), n, s: q.s, g: q.g }]);
+      const dl = Math.hypot(dx, dy) || 1, t = (dx * fx + dy * fy) / dl;
+      const lit = t > 1 - face * 2 && r > (o.flat ? 0.42 : 0.32);
+      const n = o.flat
+        ? (lit ? [fx * o.slope, fy * o.slope * 0.85] : [0, 0.08])
+        : (lit ? [fx * o.slope, fy * o.slope * 0.85] : [(dx / dl) * o.slope * 0.25 * r, (dy / dl) * o.slope * 0.25 * r * 0.85]);
+      painted.push([x, y, {
+        c: lit ? o.lit(q.c, r) : o.body(q.c, r),
+        h: Math.min(4, (q.h ?? 2) + o.hgt * (o.flat ? 0.85 : 1 - r * r * 0.45)),
+        n, s: o.s ?? q.s, g: o.g ?? q.g,
+      }]);
     }
     for (const [x, y, spec] of painted) { b.put(x, y, spec); taken[y * w + x] = 1; }
-    // the shade it throws on the ground behind it, away from the fire
     if (shadeLen > 0) for (let y = Math.floor(cy - R0); y <= cy + R0; y++) for (let x = Math.floor(cx - R0); x <= cx + R0; x++) {
       if (!land(at(x, y)) || taken[y * w + x]) continue;
-      const sx = x + fx * shadeLen, sy = y + fy * shadeLen;                   // step back toward the fire
+      const sx = x + fx * shadeLen, sy = y + fy * shadeLen;
       if (inside(Math.round(sx - 0.5), Math.round(sy - 0.5)).r > 1) continue;
       const q = b.get(x, y);
       if (q) { b.put(x, y, { ...q, c: step(q.c, -1), n: q.n ?? [0, 0] }); taken[y * w + x] = 2; }
     }
   };
-  const lighter = (k) => (base) => step(base, k);
-  const same = (base) => base;
+}
+
+/**
+ * Paint a clean carved basalt/slate flagstone slab at (cx, cy) — horizontal top plane,
+ * subtle beveled lit north-west/fire edge, crisp 1px recessed soil seam under the south edge.
+ */
+function paintSlab(b, w, h, cx, cy, rx, ry, at, land, taken, tone, edgeTone, seamTone) {
+  const x0 = Math.floor(cx - rx - 1), x1 = Math.ceil(cx + rx + 1);
+  const y0 = Math.floor(cy - ry - 1), y1 = Math.ceil(cy + ry + 2);
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    if (x < 0 || y < 0 || x >= w || y >= h || !land(at(x, y))) continue;
+    const dx = (x + 0.5 - cx) / rx, dy = (y + 0.5 - cy) / ry;
+    const r = Math.max(Math.abs(dx) * 0.88 + Math.abs(dy) * 0.32, Math.hypot(dx, dy));
+    if (r <= 1.0) {
+      const topBevel = dy < -0.52 || dx < -0.62;
+      const southLip = dy > 0.62;
+      const c = southLip ? step(tone, -1) : topBevel ? edgeTone : tone;
+      const n = southLip ? [0, 0.35] : topBevel ? [-0.22, -0.25] : [0, 0];
+      b.put(x, y, { c, h: southLip ? 2.2 : 2.8, n, s: 0.14, g: 0.4 });
+      taken[y * w + x] = 1;
+    } else if (dy > 0.5 && r <= 1.24 && !taken[y * w + x]) {
+      const q = b.get(x, y);
+      if (q) { b.put(x, y, { ...q, c: seamTone, h: Math.max(0.8, (q.h ?? 1.5) - 0.4), n: [0, 0] }); taken[y * w + x] = 2; }
+    }
+  }
+}
+
+/** Two-pass coherent cluster cleanup: removes any lone 1px crumb whose colour+normal matches no neighbour. */
+function cleanLandCrumbs(b, w, h, at, land) {
+  const key = (x, y) => {
+    const o = (y * w + x) * 4;
+    return ((b.color[o] << 16) | (b.color[o + 1] << 8) | b.color[o + 2]) * 4099 + b.data[o + 2] * 257 + b.data[o + 3];
+  };
+  for (let pass = 0; pass < 2; pass++) {
+    const fixes = [];
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      if (!land(at(x, y))) continue;
+      const k = key(x, y), count = new Map();
+      let alone = true;
+      for (let dy = -1; dy <= 1 && alone; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const kk = key(x + dx, y + dy);
+        if (kk === k) { alone = false; break; }
+        if (land(at(x + dx, y + dy)) && (dx === 0 || dy === 0)) {
+          const prev = count.get(kk);
+          count.set(kk, prev ? [prev[0] + 1, prev[1], prev[2]] : [1, x + dx, y + dy]);
+        }
+      }
+      if (!alone || !count.size) continue;
+      const [, sx, sy] = [...count.values()].sort((p, q) => q[0] - p[0])[0];
+      fixes.push([x, y, sx, sy]);
+    }
+    if (!fixes.length) break;
+    for (const [x, y, sx, sy] of fixes) {
+      const o = (y * w + x) * 4, so = (sy * w + sx) * 4;
+      for (let c = 0; c < 3; c++) b.color[o + c] = b.color[so + c];
+      b.data[o + 2] = b.data[so + 2]; b.data[o + 3] = b.data[so + 3];
+    }
+  }
+}
+
+/** Paint the Bardo Threshold: quiet fitted cool-slate stone terrace rimmed by pale luminous mist. */
+function paintBardo(room) {
+  const { w, h, zone } = room, ns = hashInts(room.noiseSeed ?? room.seed ?? 1, 0xba4d0);
+  const b = new PixelBuf(w, h);
+  const kind = new Array(w * h);
+  const cx = w * 0.5, cy = h * 0.54;
+
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const z = zone ? zone(x, y) : 'stone_floor';
+    kind[y * w + x] = z;
+    if (z === 'void_edge' || z === 'water' || z === 'far' || z === 'farface') {
+      // luminous mist chasm surrounding the stone terrace
+      const edgeD = Math.hypot((x - cx) / (w * 0.52), (y - cy) / (h * 0.48));
+      const mistTone = edgeD < 0.85 ? 2 : edgeD < 0.98 ? 1 : 0;
+      const n = vnoise(ns ^ 0x41, Math.floor(x / 4), Math.floor(y / 2), 6);
+      b.put(x, y, { c: R('indigo', Math.max(0, mistTone - (n > 0.65 ? 0 : 1))), h: 0, n: [0, 0] });
+      continue;
+    }
+    // fitted dressed stone slabs on a quiet staggered masonry course (24x14 px courses)
+    const row = Math.floor(y / 14);
+    const stagger = (row & 1) * 12;
+    const col = Math.floor((x + stagger) / 24);
+    const lx = (x + stagger) % 24, ly = y % 14;
+    const joint = lx === 0 || ly === 0;
+    const tileHash = hashInts(ns, col, row);
+    const toneVar = (tileHash & 7) === 0 ? 1 : (tileHash & 7) === 1 ? -1 : 0;
+    const dCenter = Math.hypot((x - cx) / 140, (y - cy) / 70);
+    const terraceDrop = dCenter > 0.92 ? -1 : 0;
+
+    // subtle threshold walkway inlaid with cool pale-ash flagstones leading toward the east gate
+    const onWalk = z === 'path' || (Math.abs(y - (room.sockets?.fire?.y ?? cy + 8)) < 14 && x > 56 && x < w - 36);
+    if (joint) {
+      b.put(x, y, { c: R('stone', Math.max(0, 1 + terraceDrop)), h: 1.4, n: [0, 0.15] });
+    } else {
+      const baseIdx = Math.max(1, Math.min(5, (onWalk ? 3 : 2) + toneVar + terraceDrop));
+      const bevel = ly === 1 || lx === 1;
+      const shade = ly === 13;
+      const c = bevel ? R('stone', Math.min(5, baseIdx + 1)) : shade ? R('stone', Math.max(0, baseIdx - 1)) : R('stone', baseIdx);
+      const n = bevel ? [-0.12, -0.18] : shade ? [0, 0.2] : [0, 0];
+      b.put(x, y, { c, h: 2.2, n, s: onWalk ? 0.16 : 0.1, g: 0.35 });
+    }
+  }
+
+  // subtle architectural stone curb where the terrace meets the mist drop-off
+  const isFloor = (z) => z !== 'void_edge' && z !== 'water' && z !== 'far' && z !== 'farface' && z !== 'out';
+  const at = (x, y) => (x >= 0 && y >= 0 && x < w && y < h ? kind[y * w + x] : 'out');
+  for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
+    if (!isFloor(at(x, y))) continue;
+    const edgeN = !isFloor(at(x, y - 2)), edgeS = !isFloor(at(x, y + 2));
+    const edgeW = !isFloor(at(x - 2, y)), edgeE = !isFloor(at(x + 2, y));
+    if (edgeN || edgeS || edgeW || edgeE) {
+      b.put(x, y, { c: edgeS ? R('stone', 1) : R('ash', 1), h: 3.0, n: [edgeW ? -0.3 : edgeE ? 0.3 : 0, edgeS ? 0.45 : -0.25], s: 0.12, g: 0.3 });
+    }
+  }
+
+  // quiet concentric inlaid slate ring around the sanctuary center (subtle architectural grounding)
+  const fx = room.sockets?.fire?.x ?? Math.round(w * 0.5), fy = room.sockets?.fire?.y ?? Math.round(h * 0.52);
+  for (let y = Math.max(2, fy - 34); y < Math.min(h - 2, fy + 34); y++) {
+    for (let x = Math.max(2, fx - 64); x < Math.min(w - 2, fx + 64); x++) {
+      if (!isFloor(at(x, y))) continue;
+      const rd = Math.hypot((x - fx) / 52, (y - fy) / 24);
+      if (Math.abs(rd - 1.0) < 0.055) {
+        b.put(x, y, { c: R('obsidian', 3), h: 2.3, n: [0, 0], s: 0.25, g: 0.5 });
+      }
+    }
+  }
+
+  cleanLandCrumbs(b, w, h, at, isFloor);
+  return b;
+}
+
+/** @param {ReturnType<import('../../../world/room.js').buildRoom>} room */
+export function paintBank(room) {
+  const arch = room.archetype ?? 'near_bank';
+  if (arch === 'bardo') return paintBardo(room);
+
+  const { w, h, shore, far, sockets, zone } = room;
+  const ns = hashInts(room.noiseSeed ?? room.seed ?? 1, 0x7e44);
+  const b = new PixelBuf(w, h);
+  const F = sockets?.fire ?? { x: Math.round(w * 0.38), y: Math.round(h * 0.62) };
+  const C = sockets?.crossing ?? null;
+  const LX = F.x, LY = F.y - 3;
+  const fireD = (x, y) => Math.hypot(x - LX, y - LY);
+  const toFire = (x, y) => { const d = fireD(x, y) || 1; return [(LX - x) / d, (LY - y) / d]; };
+
+  // Archetype material tuning: every Apanohuayan stage has its own unmistakable ground personality
+  const isStoneFloor = arch === 'basalt_cairn';
+  const isObsidian = arch === 'obsidian_spit';
+  const isShoals = arch === 'reed_shoals';
+  const isKinFire = arch === 'kin_fire';
+  const isFord = arch === 'boss_ford';
+
+  // Broad earth swells: low-frequency slopes broken into 6 bearings so firelight rakes across land
+  const SWELL = 34;
+  const U = (x, y) => fbm(ns ^ 0x31, x, y * 1.6, SWELL) + vnoise(ns ^ 0x32, x, y * 1.6, SWELL * 0.48) * 0.3;
+  const swell = (x, y, amt) => {
+    if (amt <= 0) return [0, 0];
+    const gx = (U(x + 3, y) - U(x - 3, y)) / 6 * SWELL, gy = (U(x, y + 3) - U(x, y - 3)) / 6 * SWELL;
+    const g = Math.hypot(gx, gy);
+    if (g < 0.45) return [0, 0];
+    const a = Math.round(Math.atan2(-gy, -gx) / (Math.PI / 3)) * (Math.PI / 3), sl = (g < 0.95 ? 0.12 : 0.22) * amt;
+    return [Math.cos(a) * sl, Math.sin(a) * sl * 0.85];
+  };
+
+  // Coherent 4px-quantized horizontal noise helper (prevents 1px shoreline/strata orphans)
+  const qNoise = (s, x, y, sc) => vnoise(s, Math.floor(x / 4) * 4, y, sc);
+
+  // Far fires: only near them does the far shore keep a warm lit lip
+  const farFires = (room.props ?? []).filter((p) => p.role === 'farfire' || p.role === 'dogfire').map((p) => p.x);
+  const nearFarFire = (x) => farFires.some((fx) => Math.abs(fx - x) < 20);
+
+  const kind = new Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const zz = zone(x, y), z = zz === 'hollow' ? 'bank' : zz;
+    kind[y * w + x] = z;
+
+    if (z === 'far') {
+      const fy = far ? far[x] : 22;
+      const lip = fy - FAR_FACE - y;
+      if (lip < 1.2) {
+        const c = nearFarFire(x) ? R('bone', 2) : qNoise(ns ^ 0xf3, x, 0, 14) > 0.52 ? R('stone', 2) : R('silt', 2);
+        b.put(x, y, { c, h: FAR_FACE, n: [0, 0.22] });
+      } else {
+        const ledge = fbm(ns ^ 0xfb, Math.floor(x / 3) * 3, y * 2, 36);
+        b.put(x, y, { c: R('silt', lip < 3 ? 2 : ledge < 0.45 ? 0 : 1), h: FAR_FACE, n: [0, 0] });
+      }
+    } else if (z === 'farface') {
+      const fy = far ? far[x] : 22;
+      const up = fy - y;
+      const strata = up >= 2 && up < 3.4 && qNoise(ns ^ 0xf7, x, 0, 12) > 0.42;
+      const wetLine = up < 1.1 && (nearFarFire(x) || qNoise(ns ^ 0xf4, x, 0, 16) > 0.55);
+      b.put(x, y, {
+        c: wetLine ? R('water', 3) : up < 1.1 ? R('water', 1) : strata ? R('umber', 2) : R('silt', up > 3.5 ? 1 : 0),
+        h: Math.max(0, up), n: [0, 0.85], s: up < 1.1 ? 0.55 : 0,
+      });
+    } else if (z === 'water') {
+      const sy = shore ? shore[x] : 76, fy = far ? far[x] : 22;
+      const dn = Math.abs(sy - y), df = Math.abs(y - fy), dd = Math.min(dn, df);
+      // Ford & Shoals carry slightly brighter shallow turquoise-slate bars so shallows read immediately
+      const shallowLift = (isShoals || isFord) && dd < 12 ? 1 : 0;
+      let i = dd < 2.2 ? 3 : dd < 6.5 ? 2 : dd < 15 ? 1 : 0;
+      if (isFord && dd < 4) i = Math.min(4, i + 1);
+      if (dn < 1.5 && qNoise(ns ^ 0x33, x, 0, 14) > 0.42) i = 4;
+      b.put(x, y, { c: R('water', Math.min(5, i + (shallowLift && dd < 5 ? 1 : 0))), h: 0, n: [0, 0], ...WATER });
+    } else if (z === 'stone_floor' || (isStoneFloor && z !== 'strand')) {
+      // Basalt Cairn volcanic stone pavement: broad fitted dark basalt plates with subtle joints
+      const row = Math.floor(y / 16), col = Math.floor((x + (row & 1) * 14) / 28);
+      const lx = (x + (row & 1) * 14) % 28, ly = y % 16;
+      const joint = lx === 0 || ly === 0;
+      const hsh = hashInts(ns ^ 0x570, col, row);
+      const pathLift = z === 'path' ? 1 : 0;
+      const wob = (fbm(ns ^ 0xd17, x, y * 1.5, 28) - 0.5) * 16;
+      const dim = (y + wob > 188 ? 1 : 0) + (y + wob * 0.6 > 202 ? 1 : 0);
+      if (joint) {
+        b.put(x, y, { c: R('stone', 0), h: 1.4, n: [0, 0.15] });
+      } else {
+        const idx = Math.max(0, Math.min(4, 2 + pathLift + ((hsh & 3) === 0 ? 1 : 0) - dim));
+        b.put(x, y, { c: R('stone', idx), h: 2.2, n: [0, 0], s: 0.14, g: 0.35 });
+      }
+    } else {
+      // Near bank / islet / obsidian spit / kin-fire / boss ford earth
+      const sy = shore ? shore[x] : 76;
+      const d = Math.abs(y - sy), fd = fireD(x, y);
+      const wob = (fbm(ns ^ 0xd17, x, y * 1.5, 28) - 0.5) * 18;
+      const fall = smooth(174, 206, y);
+      const dim = (y + wob > 188 ? 1 : 0) + (y + wob * 0.6 > 203 ? 1 : 0) + (fd + wob * 1.8 > 168 ? 1 : 0);
+      const sw = swell(x, y, (z === 'path' ? 0.5 : 0.9) * (1 - fall * 0.5));
+      const tilt = [sw[0], sw[1] + fall * 0.36];
+      const patch = fbm(ns, x, y * 1.65, 38);
+      const patch2 = fbm(ns ^ 0x4a, x, y * 1.4, 18);
+
+      // Gentle landing mound relief (if crossing exists)
+      let mound = 0, mn = null;
+      if (C) {
+        const mx = (x - C.x) / 24, my = (y - C.y - 14) / 18, mk = mx * mx + my * my;
+        mound = 3.0 * Math.exp(-mk);
+        if (mk < 2.0) {
+          const a = Math.atan2(my, mx), facet = Math.round(a / (Math.PI / 3)) * (Math.PI / 3);
+          const sl = mk < 0.28 ? 0 : mk < 1 ? 0.24 : 0.14;
+          mn = [Math.cos(facet) * sl, Math.sin(facet) * sl * 0.8];
+        }
+      }
+
+      if (z === 'strand') {
+        const wet = Math.max(0, 1 - d / 8);
+        const strandRamp = isObsidian ? 'obsidian' : 'silt';
+        b.put(x, y, { c: R(strandRamp, wet > 0.55 ? 1 : 2), h: 1.4 + mound, n: mn ?? [0, 0.2], s: 0.3 + wet * 0.42, g: 0.62 });
+      } else if (isObsidian) {
+        // Wind-scoured dark obsidian-slate & scorched volcanic silt
+        const idx = z === 'path' ? Math.max(1, 3 - dim) : Math.max(0, (patch > 0.58 ? 2 : 1) - dim);
+        b.put(x, y, { c: patch2 > 0.64 && z !== 'path' ? R('obsidian', Math.max(0, idx)) : R('stone', idx), h: 2.0 + mound, n: mn ?? tilt, s: 0.22, g: 0.55 });
+      } else if (isFord) {
+        // Broad river ford: wet river-slate & compacted clay causeway leading into the water
+        const idx = z === 'path' ? Math.max(1, 4 - dim) : Math.max(1, (patch > 0.55 ? 3 : 2) - dim);
+        const useStone = z === 'path' ? patch2 > 0.52 : patch2 > 0.68;
+        b.put(x, y, { c: R(useStone ? 'stone' : 'silt', idx), h: 2.0 + mound, n: mn ?? tilt, s: useStone ? 0.2 : 0.12, g: 0.45 });
+      } else if (isShoals) {
+        // Reed Shoals: rich dark wet river-silt islets with cool olive-silt dampness
+        const idx = z === 'path' ? Math.max(1, 4 - dim) : Math.max(1, (patch > 0.56 ? 3 : 2) - dim);
+        b.put(x, y, { c: R('silt', idx), h: 1.8 + mound, n: mn ?? tilt, s: 0.22, g: 0.5 });
+      } else {
+        // Near Bank & Kin-Fire: seamless packed river-clay earth — NO artificial stepped rust rings!
+        // Real warm glow comes naturally from normal-mapped clay + firelight + sculpted hearth stones.
+        const hearthClose = fd + (patch2 - 0.5) * 14 < (isKinFire ? 42 : 30);
+        if (hearthClose) {
+          // calm trampled hearth dust right beside the offering pyre
+          b.put(x, y, { c: R('silt', patch2 > 0.58 ? 4 : 3), h: 1.8 + mound, n: [0, 0] });
+        } else if (z === 'path') {
+          // worn pilgrim clay trail: smooth, calm mid-tone so the Wayfarer & foes read cleanly on it
+          const idx = Math.max(1, (patch > 0.62 ? 4 : 3) - dim);
+          b.put(x, y, { c: R('silt', idx), h: 2.0 + mound, n: mn ?? tilt });
+        } else {
+          // sculpted river-clay earth with subtle warm umber drifts near fire and cool silt beyond
+          const warmDrift = fd + (patch - 0.5) * 28 < 78 && patch2 > 0.44;
+          const idx = Math.max(1, (patch < 0.34 ? 2 : 3) - dim);
+          b.put(x, y, { c: warmDrift ? R('umber', Math.max(1, idx - 1)) : R('silt', idx), h: 2.0 + mound, n: mn ?? tilt });
+        }
+      }
+    }
+  }
+
+  const at = (x, y) => (x >= 0 && y >= 0 && x < w && y < h ? kind[y * w + x] : 'out');
+  const land = (z) => z === 'bank' || z === 'path' || z === 'strand' || z === 'islet' || z === 'stone_floor';
+  const taken = new Uint8Array(w * h);
+  const form = makeFormPainter(b, w, h, ns, at, land, taken, toFire);
   const clear = (x, y, r) => {
     for (let yy = Math.floor(y - r); yy <= y + r; yy++) for (let xx = Math.floor(x - r); xx <= x + r; xx++) {
       if (xx < 0 || yy < 0 || xx >= w || yy >= h || taken[yy * w + xx]) return false;
     }
     return true;
   };
-
   const rng = createRng(hashInts(ns, 0x2e11ef));
-  // The edges of the middle band are drawn by things in the ground, not by the light alone: low
-  // ridges along its inner edge, clods and flat stones along its outer edge, each spaced along the
-  // edge with gaps, lit faces toward the fire. Nothing else small stands in the pool.
-  // walk out from the fire along a bearing to where the band edge really lies
-  const edgeAt = (a, edge) => { for (let r = 10; r < 130; r += 1) { const x = LX + Math.cos(a) * r, y = LY + Math.sin(a) * r / 1.15; if (bandR(x, y) >= edge) return [x, y]; } return null; };
-  const ring = (edge, n, chance, place) => {
-    const off = rng.range(0, 6.3);
-    for (let i = 0; i < n; i++) {
-      const a = off + (i / n) * Math.PI * 2 + rng.range(-0.15, 0.15), roll = rng.float(), size = rng.float(), pt = edgeAt(a, edge);
-      if (!pt || roll > chance || !land(at(pt[0] | 0, pt[1] | 0)) || pt[1] > 198) continue;
-      place(pt[0], pt[1], a, size);
-    }
-  };
-  // inner edge: short ridges lying round the fire, their lit faces drawing the core's edge
-  ring(24, 9, 0.6, (x, y, a, size) => {
-    const L = 5 + size * 2.5;
-    if (!clear(x, y, L * 0.8 + 2)) return;
-    form(x, y, L, 3.2 + size, a + Math.PI / 2, { hgt: 1, slope: 0.42, lit: same, body: same, face: 0.5, shade: 1.4 });
-  });
-  // outer edge: wedge-shaped clods and the odd flat stone, larger, a little way apart
-  ring(62, 13, 0.65, (x, y, a, size) => {
-    const r = 4.5 + size * 2.5;
-    if (!clear(x, y, r + 2)) return;
-    if (size > 0.75) form(x, y, r, r * 0.6, a, { hgt: 1.2, slope: 0.5, lit: () => R('umber', 3), body: (c, rr) => R('umber', rr < 0.55 ? 2 : 1), face: 0.4, shade: 2 });
-    else form(x, y, r, r * 0.62, a + Math.PI / 2, { hgt: 1 + size, slope: 0.55, lit: same, body: same, face: 0.5, shade: 2 });
-  });
-  // outer band: a few large patches of ground that tilt to the fire and still catch it
-  for (let i = 0, n = 5, off = rng.range(0, 6.3); i < n; i++) {
-    const a = off + (i / n) * Math.PI * 2 + rng.range(-0.3, 0.3), rad = rng.range(76, 92);
-    const cx = LX + Math.cos(a) * rad, cy = LY + Math.sin(a) * rad / 1.15;
-    if (!land(at(cx | 0, cy | 0)) || cy > 196) continue;
-    form(cx, cy, 15, 8, a + Math.PI / 2, { hgt: 0.5, slope: 0.22, lit: same, body: same, face: 0.75, shade: 0 });
-  }
 
-  // ---- the stepping stones: on the edge of the light, larger things that catch the last of it ----
-  for (const m of room.marks ?? []) {
-    const [fx, fy] = toFire(m.x, m.y), facing = Math.atan2(fy, fx);
-    if (m.kind === 'stone') {
-      // a broad flat stone, sunk to its shoulders: a pale lit edge, a flat grey top
-      form(m.x, m.y, m.r, m.r * 0.55, m.ang, { hgt: m.h, slope: 0.6, lit: () => R('umber', 3), body: (c, r) => R('umber', r < 0.6 ? 2 : 1), face: 0.5, shade: 2.2 });
-    } else if (m.kind === 'lip') {
-      // a raised lip of earth curling round toward the fire: a long lit face, a dark back
-      form(m.x, m.y, m.r, m.r * 0.42, facing + Math.PI / 2 + m.ang * 0.4, { hgt: m.h, slope: 0.65, lit: lighter(1), body: same, face: 0.5, shade: 2.4 });
-    } else {
-      // the shoulder of a buried rock: a broad face square to the fire
-      form(m.x, m.y, m.r, m.r * 0.62, m.ang, { hgt: m.h, slope: 0.65, lit: () => R('umber', 3), body: (c, r) => R('stone', r < 0.5 ? 2 : 1), face: 0.55, shade: 2.4 });
-    }
-  }
-
-  // footprints down the path, away from the hearth: others came this way, to the fire and on
-  let side = 1;
-  for (let k = 0; k + 1 < room.path.length; k++) {
-    const [x0, y0] = room.path[k], [x1, y1] = room.path[k + 1], len = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / len, uy = (y1 - y0) / len;
-    for (let s = 2; s < len; s += 7) {
-      side = -side;
-      if (rng.chance(0.45)) continue;                                  // worn away in places
-      const px = Math.round(x0 + ux * s - uy * side * 2.4 + rng.range(-0.6, 0.6)), py = Math.round(y0 + uy * s + ux * side * 1.7 + rng.range(-0.6, 0.6));
-      if (fireD(px, py) < 70) continue;
-      for (const [dx, dy] of Math.abs(ux) > Math.abs(uy) ? [[0, 0], [1, 0], [2, 0]] : [[0, 0], [0, 1], [1, 0], [1, 1]]) {
-        if (at(px + dx, py + dy) !== 'path' || taken[(py + dy) * w + px + dx]) continue;
-        const q = b.get(px + dx, py + dy);
-        if (q) b.tint(px + dx, py + dy, step(q.c, -1));
+  // ---- Authored embedded flagstones along the path & crossing spit -----------------------------
+  // Hand-shaped flat volcanic stepping slabs along the path and clay landing break up torchlight
+  // naturally (ending the bullseye rings on the landing spit) and anchor the visual journey.
+  const pathPts = room.path ?? [];
+  if (pathPts.length >= 2) {
+    for (let k = 0; k + 1 < pathPts.length; k++) {
+      const [x0, y0] = pathPts[k], [x1, y1] = pathPts[k + 1];
+      const len = Math.hypot(x1 - x0, y1 - y0);
+      if (len < 1) continue;
+      const ux = (x1 - x0) / len, uy = (y1 - y0) / len;
+      for (let s = 8; s < len; s += rng.range(16, 24)) {
+        const px = x0 + ux * s + rng.range(-3.5, 3.5);
+        const py = y0 + uy * s + rng.range(-2.2, 2.2);
+        if (fireD(px, py) < 28 || !land(at(px | 0, py | 0)) || py > h - 14) continue;
+        const nearLanding = C && Math.hypot(px - C.x, py - C.y) < 42;
+        if (!nearLanding && rng.chance(0.32)) continue;
+        const rx = rng.range(4.2, 7.2), ry = rng.range(2.4, 3.8);
+        if (!clear(px, py, Math.max(rx, ry) + 1)) continue;
+        const useWarm = fireD(px, py) < 76 || nearLanding;
+        const baseTone = useWarm ? R('silt', 3) : R('stone', 2);
+        const edgeTone = useWarm ? R('silt', 4) : R('stone', 3);
+        const seamTone = R('silt', 1);
+        paintSlab(b, w, h, px, py, rx, ry, at, land, taken, baseTone, edgeTone, seamTone);
       }
     }
   }
 
-  // ---- shadows: what stands near the fire throws a short dark wedge straight away from it ------
+  // ---- Organic ground relief: river-clay ledges, weathered flats & buried stones ---------------
+  // Scattered cleanly in organic clusters rather than uniform circles round the fire.
+  const clodCount = isStoneFloor ? 6 : 16;
+  for (let i = 0; i < clodCount; i++) {
+    const cx = rng.range(24, w - 24), cy = rng.range(72, h - 20);
+    const z = at(cx | 0, cy | 0);
+    if (z !== 'bank' && z !== 'islet') continue;
+    const fd = fireD(cx, cy);
+    if (fd < 30 || fd > 145) continue;
+    const rx = rng.range(5.5, 11.0), ry = rx * rng.range(0.45, 0.65);
+    if (!clear(cx, cy, rx + 2)) continue;
+    const [fx, fy] = toFire(cx, cy), ang = Math.atan2(fy, fx) + Math.PI / 2 + rng.range(-0.5, 0.5);
+    if (rng.chance(0.4)) {
+      // flat buried basalt flagstone catching a crisp fire-facing highlight
+      form(cx, cy, rx * 0.85, ry * 0.85, ang, {
+        hgt: 1.1, slope: 0.48, flat: true,
+        lit: (c) => step(c, 1), body: (c) => (isObsidian ? R('stone', 2) : c),
+        face: 0.45, shade: 1.8, s: 0.18, g: 0.4,
+      });
+    } else {
+      // broad low river-clay swell tilting softly toward the hearth
+      form(cx, cy, rx, ry, ang, {
+        hgt: 0.9, slope: 0.34,
+        lit: (c) => step(c, 1), body: (c) => c,
+        face: 0.5, shade: 1.5,
+      });
+    }
+  }
+
+  // ---- Stepping stones & buried shoulders on the edge of the light (room.marks) ----------------
+  for (const m of room.marks ?? []) {
+    const [fx, fy] = toFire(m.x, m.y), facing = Math.atan2(fy, fx);
+    if (m.kind === 'stone') {
+      form(m.x, m.y, m.r, m.r * 0.56, m.ang, {
+        hgt: m.h, slope: 0.55, flat: true,
+        lit: () => R('umber', 3), body: (c, r) => R('stone', r < 0.65 ? 3 : 2),
+        face: 0.48, shade: 2.2, s: 0.16, g: 0.45,
+      });
+    } else if (m.kind === 'lip') {
+      form(m.x, m.y, m.r, m.r * 0.44, facing + Math.PI / 2 + m.ang * 0.4, {
+        hgt: m.h, slope: 0.58,
+        lit: (base) => step(base, 1), body: (base) => base,
+        face: 0.5, shade: 2.2,
+      });
+    } else {
+      form(m.x, m.y, m.r, m.r * 0.62, m.ang, {
+        hgt: m.h, slope: 0.58, flat: true,
+        lit: () => R('umber', 3), body: (c, r) => R('stone', r < 0.55 ? 3 : 1),
+        face: 0.52, shade: 2.4, s: 0.15, g: 0.4,
+      });
+    }
+  }
+
+  // ---- Kin-Fire & Boss Ford ceremonial hearth stone paving ------------------------------------
+  if (isKinFire || isFord) {
+    const ringR = isFord ? 48 : 34;
+    const count = isFord ? 12 : 9;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + 0.3;
+      const sx = F.x + Math.cos(a) * ringR, sy = F.y + Math.sin(a) * ringR * 0.52;
+      if (!land(at(sx | 0, sy | 0)) || !clear(sx, sy, 6)) continue;
+      paintSlab(b, w, h, sx, sy, 6.2, 3.2, at, land, taken, R('stone', 3), R('stone', 4), R('silt', 1));
+    }
+  }
+
+  // ---- Grounded shadows cast away from the main hearth by nearby props -------------------------
   const shadowAt = (x0, y0, ux, uy, len, w0, c) => {
     const px = -uy, py = ux;
     for (let y = Math.floor(y0 - len - w0); y <= y0 + len + w0; y++) for (let x = Math.floor(x0 - len - w0); x <= x0 + len + w0; x++) {
       if (!land(at(x, y))) continue;
-      const vx = x + 0.5 - x0, vy = (y + 0.5 - y0) * 2, a = vx * ux + vy * uy, cr = vx * px + vy * py;   // the ground is seen at half depth
-      if (a < 0 || a > len || Math.abs(cr) > w0 * (1 - 0.72 * (a / len))) continue;
+      const vx = x + 0.5 - x0, vy = (y + 0.5 - y0) * 2, a = vx * ux + vy * uy, cr = vx * px + vy * py;
+      if (a < 0 || a > len || Math.abs(cr) > w0 * (1 - 0.7 * (a / len))) continue;
       const q = b.get(x, y);
       if (q) { b.put(x, y, { ...q, c, n: q.n ?? [0, 0] }); taken[y * w + x] = 3; }
     }
   };
-  for (const p of room.props) {
+  for (const p of room.props ?? []) {
     if (p.role === 'flame' || p.role === 'dog' || p.role === 'fire' || p.mirror !== undefined) continue;
-    const def = getArt(p.art), cast = typeof def.cast === 'function' ? def.cast({ ...def.params, ...p.params }) : def.cast;
+    let def; try { def = getArt(p.art); } catch { continue; }
+    const cast = typeof def.cast === 'function' ? def.cast({ ...def.params, ...p.params }) : def.cast;
     const d = fireD(p.x, p.y);
-    if (!cast || d > 105 || d < 6) continue;
-    const dl = Math.hypot(p.x - LX, (p.y - LY) * 2), uxn = (p.x - LX) / dl, uy = ((p.y - LY) * 2) / dl;   // away from the fire, in ground depth
-    const len = Math.max(8, Math.min(20, cast.h * 0.75 * (0.75 + 0.4 * smooth(30, 100, d))));
-    shadowAt(p.x, p.y - 1, uxn, uy, len, Math.max(2.5, cast.rx * 0.85), R('indigo', 1));
+    if (!cast || d > 115 || d < 6) continue;
+    const dl = Math.hypot(p.x - LX, (p.y - LY) * 2) || 1;
+    const uxn = (p.x - LX) / dl, uyn = ((p.y - LY) * 2) / dl;
+    const len = Math.max(9, Math.min(22, cast.h * 0.8 * (0.75 + 0.4 * smooth(28, 105, d))));
+    shadowAt(p.x, p.y - 1, uxn, uyn, len, Math.max(2.6, cast.rx * 0.85), R('indigo', 1));
   }
-  // the hearth stones break the inner halo: each throws a short crisp wedge outward
-  for (let i = 0; i < 11; i++) {
-    const a = (i / 11) * Math.PI * 2 + 0.2, sx = Math.cos(a) * 12.5, sy = Math.sin(a) * 12.5;
-    if (sy >= 0 && Math.abs(sx) <= 9) continue;                     // the open front of the ring has no stones
-    const gx = F.x + sx, gy = F.y - 3 + sy * 0.5, l = Math.hypot(sx, sy);
-    shadowAt(gx + (sx / l) * 2.5, gy + (sy / l) * 1.25, sx / l, sy / l, 6, 2, R('silt', 2));
-  }
-
-  b.deriveNormals({ strength: 0.6 });
-
-  // last, a cleanup pass a pixel artist would make by hand: a land pixel that matches none of
-  // its eight neighbours (in colour and in the way it faces) is a crumb, and takes the look of
-  // the neighbour most of the others share. Marks are clusters; a lone pixel is noise.
-  const key = (x, y) => { const o = (y * w + x) * 4; return ((b.color[o] << 16) | (b.color[o + 1] << 8) | b.color[o + 2]) * 4099 + b.data[o + 2] * 257 + b.data[o + 3]; };
-  const fixes = [];
-  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
-    if (!land(at(x, y))) continue;
-    const k = key(x, y), count = new Map();
-    let alone = true;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      if (!dx && !dy) continue;
-      const kk = key(x + dx, y + dy);
-      if (kk === k) { alone = false; break; }
-      if (land(at(x + dx, y + dy)) && (dx === 0 || dy === 0)) count.set(kk, [(count.get(kk)?.[0] ?? 0) + 1, x + dx, y + dy]);
+  // Hearth stones cast crisp short shadow wedges outward from the pyre
+  if (arch === 'near_bank' || arch === 'kin_fire') {
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + 0.25, sx = Math.cos(a) * 12.5, sy = Math.sin(a) * 12.5;
+      if (sy >= 0 && Math.abs(sx) <= 9) continue;
+      const gx = F.x + sx, gy = F.y - 3 + sy * 0.5, l = Math.hypot(sx, sy);
+      shadowAt(gx + (sx / l) * 2.5, gy + (sy / l) * 1.25, sx / l, sy / l, 6.5, 2.2, R('silt', 1));
     }
-    if (!alone || !count.size) continue;
-    const [, sx, sy] = [...count.values()].sort((p, q) => q[0] - p[0])[0];
-    fixes.push([x, y, sx, sy]);
-  }
-  for (const [x, y, sx, sy] of fixes) {
-    const o = (y * w + x) * 4, so = (sy * w + sx) * 4;
-    for (let c = 0; c < 3; c++) b.color[o + c] = b.color[so + c];
-    b.data[o + 2] = b.data[so + 2]; b.data[o + 3] = b.data[so + 3];
   }
 
-  // pebbles, after the cleanup so it leaves them be: about thirty, in groups of two or three,
-  // most at the water's edge and along the path. Each is two pixels of one stone tone over a
-  // two-pixel dark foot, so it reads as a mark, not a speck.
+  // Gentle derived normals only where height was not explicitly locked (keeps planes crisp!)
+  b.deriveNormals({ strength: 0.42 });
+
+  // Clean any single-pixel ground crumbs
+  cleanLandCrumbs(b, w, h, at, land);
+
+  // Coherent 2x2 river cobbles at the waterline (zero single-pixel crumbs)
   const prng = createRng(hashInts(ns, 0x9eb));
   let laid = 0;
-  for (let k = 0; k < 400 && laid < 12; k++) {
-    const gx = prng.range(14, w - 14), gy = prng.range(40, 196), z = at(gx | 0, gy | 0);
-    const byWater = z === 'strand', byPath = z === 'bank' && [[0, -4], [0, 4]].some(([dx, dy]) => at((gx | 0) + dx, (gy | 0) + dy) === 'path');
-    if (!byWater || byPath || fireD(gx, gy) < 60) continue;
+  for (let k = 0; k < 320 && laid < 10; k++) {
+    const gx = prng.range(16, w - 16), gy = prng.range(42, h - 18), z = at(gx | 0, gy | 0);
+    if (z !== 'strand' || fireD(gx, gy) < 55) continue;
     const n = prng.chance(0.5) ? 2 : 3, t = prng.chance(0.5) ? 2 : 3;
     for (let i = 0; i < n; i++) {
-      const px = Math.round(gx + i * 3 + prng.range(-0.8, 0.8)), py = Math.round(gy + prng.range(-1.6, 1.6));
+      const px = Math.round(gx + i * 3 + prng.range(-0.6, 0.6)), py = Math.round(gy + prng.range(-1.2, 1.2));
       if (![[0, 0], [1, 0], [0, 1], [1, 1]].every(([dx, dy]) => land(at(px + dx, py + dy)) && taken[(py + dy) * w + px + dx] === 0)) continue;
       const [fx] = toFire(px, py);
       for (const dx of [0, 1]) {
-        b.put(px + dx, py, { c: R('umber', t), h: 3, n: [fx * 0.3, -0.25] });
+        b.put(px + dx, py, { c: R('stone', t), h: 2.6, n: [fx * 0.28, -0.2] });
         const q = b.get(px + dx, py + 1);
         if (q) b.put(px + dx, py + 1, { ...q, c: R('silt', 0), n: [0, 0] });
       }
