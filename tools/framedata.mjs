@@ -96,7 +96,10 @@ it cannot reach.
 
 A blow whose damage is at least an enemy's poise breaks the attack it is winding up and
 staggers it: the chop and the heavy break a centipede or an owl, the quick cuts do not, and
-nothing breaks a scorpion. A swing begun with no direction held, or held within ${HERO_STATS.aimAngle}° of an enemy nearer
+nothing breaks a scorpion. A mouse click aims the swing from the sword hand toward the clicked
+world pixel. Clicking a nearby creature aims at its body, including an owl above the ground.
+Left-click cuts and right-click cleaves. Each buffered press remembers its own target.
+A keyboard or gamepad swing begun with no direction held, or held within ${HERO_STATS.aimAngle}° of an enemy nearer
 than ${HERO_STATS.aimRange} px, turns to face that enemy, and steps up to ${HERO_STATS.lunge} px further toward it if it is
 just out of reach. A dodge never does.
 

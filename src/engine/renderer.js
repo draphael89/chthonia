@@ -585,6 +585,8 @@ export function createRenderer(canvas, opts = {}) {
   const pos = new Float32Array(MAX_LIGHTS * 4), col = new Float32Array(MAX_LIGHTS * 4), own = new Float32Array(MAX_LIGHTS);
   const stats = { drawCalls: 0, lights: 0, sprites: 0, floatTargets, scale: 1 };
   let scaleOverride = opts.scale | 0;
+  /** how the last frame was put on the canvas: where, how large, from which camera and with what shake (for reading clicks back) */
+  let presented = null;
 
   function setRect(prog, x, y, w, h, tw, th) {
     gl.uniform4f(prog.u.u_rect, x, y, w, h);
@@ -598,6 +600,30 @@ export function createRenderer(canvas, opts = {}) {
     VIEW_W, VIEW_H, VIEWS, fx,
     stats,
     set scale(v) { scaleOverride = v | 0; },
+
+    /**
+     * The frame pixel under a point of the page, as last presented: the letterbox and the whole-number
+     * upscale undone. Null outside the picture, or before anything has been drawn.
+     * @param {number} clientX @param {number} clientY
+     * @returns {{ x: number, y: number } | null}
+     */
+    viewPoint(clientX, clientY) {
+      if (!presented) return null;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      const x = Math.floor((((clientX - rect.left) * canvas.width) / rect.width - presented.dx) / presented.k);
+      const y = Math.floor((((clientY - rect.top) * canvas.height) / rect.height - presented.dy) / presented.k);
+      return x < 0 || y < 0 || x >= VIEW_W || y >= VIEW_H ? null : { x, y };
+    },
+    /**
+     * The world pixel the player sees under a point of the page: viewPoint, then the shake the
+     * frame was shown with and the camera it was drawn from. What a click means.
+     * @returns {{ x: number, y: number } | null}
+     */
+    worldPoint(clientX, clientY) {
+      const v = this.viewPoint(clientX, clientY);
+      return v && { x: presented.camX + v.x + presented.shiftX, y: presented.camY + v.y + presented.shiftY };
+    },
 
     /** the room's baked ground layer (world origin at 0, 0) */
     setLayer(buf) { layer = upload(buf, layer); },
@@ -796,9 +822,12 @@ export function createRenderer(canvas, opts = {}) {
       gl.uniform2i(P.present.u.u_srcSize, VIEW_W, VIEW_H);
       gl.uniform1i(P.present.u.u_ch, ch);
       gl.uniform1f(P.present.u.u_fade, Math.max(0, Math.min(1, f.fade ?? 0)));
-      gl.uniform2i(P.present.u.u_shift, Math.round(f.shift?.x ?? 0), Math.round(f.shift?.y ?? 0));
+      const shiftX = Math.round(f.shift?.x ?? 0), shiftY = Math.round(f.shift?.y ?? 0);
+      gl.uniform2i(P.present.u.u_shift, shiftX, shiftY);
       setRect(P.present, dx, dy, dw, dh, cw, ch);
       gl.drawArrays(gl.TRIANGLES, 0, 6); stats.drawCalls++;
+      // the camera's numbers, not the object: the game moves its camera between frames
+      presented = { dx, dy, k, camX: cam.x, camY: cam.y, shiftX, shiftY };
     },
 
     /** the last frame at internal resolution, rows top-down, RGBA */

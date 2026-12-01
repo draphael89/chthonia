@@ -102,6 +102,18 @@ function escapeDirFor(T, p) {
   return { x: -T.dir[1] * side, y: T.dir[0] * side };
 }
 
+/**
+ * Whom the skilled bot means to hit, and how far off: the open ones first, then whoever is nearest
+ * and not about to strike. (On its own so that a bot playing with a mouse can click the same body.)
+ * @returns {{ e: any, d: number } | null}
+ */
+export function skilledTarget(S) {
+  const foes = live(S);
+  const open = foes.filter((e) => e.state === 'recover' || e.state === 'stagger');
+  const safe = foes.filter((e) => e.state === 'idle' || (e.state === 'tele' && ticksUntilStrike(e, e.tele) > 24));
+  return nearest(S, open) ?? nearest(S, safe) ?? nearest(S, foes);
+}
+
 /** the skilled bot: reads telegraphs, times dodges, and plays sword, staff, or daggers cleanly */
 export function skilled(S, mem = {}) {
   const p = S.player, verbs = p.verbs ?? VERBS, hits = p.hits ?? HITS;
@@ -150,11 +162,8 @@ export function skilled(S, mem = {}) {
     else if (threat.left > 16 && !T.locked) { /* still tracking: keep working, step 2 decides */ }
     if (threat.left <= 16 || T.locked) return out;
   }
-
   // 2. Whom to hit: staggered / open foes first, then safe nearest foe
-  const open = foes.filter((e) => e.state === 'recover' || e.state === 'stagger');
-  const safe = foes.filter((e) => e.state === 'idle' || (e.state === 'tele' && ticksUntilStrike(e, e.tele) > 24));
-  const pick = nearest(S, open) ?? nearest(S, safe) ?? nearest(S, foes);
+  const pick = skilledTarget(S);
   if (!pick) return out;
 
   const { e, d } = pick;

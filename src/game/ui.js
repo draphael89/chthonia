@@ -613,10 +613,10 @@ export function createUI(opts = {}) {
     const ct = el('div', 'controls-table');
     const rows = [
       ['WASD / Arrows', 'Move (8-way)'],
-      ['J / X', 'Light combo (chain into K for finishers)'],
-      ['K / C', 'Heavy strike (breaks poise & launches)'],
+      ['LMB / J / X', 'Light combo toward click (chain into heavy)'],
+      ['RMB / K / C', 'Heavy strike toward click (Ctrl+click works too)'],
       ['Space / Shift', 'Dodge · Ghost-Step right before a strike!'],
-      ['Ghost-Step → J', 'Empowered Riposte (guaranteed CRIT)'],
+      ['Ghost-Step → Cut', 'Empowered Riposte (guaranteed CRIT)'],
       ['Knock → Basalt', 'Wall-Slam crunch & bonus stagger'],
       ['E / Enter', 'Interact · Equip · Enter Exit'],
       ['N / M / P', 'Reduced Motion · Mute · Pause'],

@@ -620,16 +620,45 @@ export function createSim(o) {
   }
 
   // ---- Main 60 Hz Fixed Step ----
+  // A button press keeps the place the player clicked, even if the camera moves during hitstop.
+  // A click on the body of a hovering owl, bat, or boss aims at its ground position, where a swing connects.
+  const swingPoints = { attack: null, heavy: null };
+  function swingAim(point, axis, targets) {
+    let pointerFacing = null;
+    if (point) {
+      const dx = point.x - player.x, dy = point.y - (player.y - HERO_STATS.pointerHeight);
+      pointerFacing = dx || dy ? facingOf(dx, dy) : player.facing;
+    }
+    let aim = pointerFacing, aimGap = null, nearest = HERO_STATS.aimRange;
+    let underCursor = null, cursorDistance = Infinity;
+    for (const e of targets) {
+      const dx = e.x - player.x, dy = e.y - player.y, dist = Math.hypot(dx, dy);
+      const r = radiusOf(e);
+      if (dist >= HERO_STATS.aimRange + (e.boss ? r : 0)) continue;
+      const facing = facingOf(dx, dy);
+      if (point) {
+        const cursorGap = Math.hypot(point.x - e.x, point.y - (e.y - (e.z ?? 0) - r / 2));
+        if (cursorGap <= r && cursorGap < cursorDistance && !sheltered(e)) {
+          cursorDistance = cursorGap;
+          underCursor = { aim: facing, aimGap: dist - r };
+        }
+        if (facing !== pointerFacing) continue;
+      } else if ((axis.x || axis.y) && (dx * axis.x + dy * axis.y) / (dist || 1) < Math.cos(HERO_STATS.aimAngle * Math.PI / 180)) continue;
+      if (dist >= nearest || sheltered(e)) continue;
+      nearest = dist; aim = facing; aimGap = dist - r;
+    }
+    return underCursor ?? { aim, aimGap };
+  }
 
   /**
    * One tick. `inp`: axis as a unit-or-zero vector, and whether attack, heavy and dodge were
-   * pressed on this tick (edges, not holds).
-   * @param {{ axis: { x: number, y: number }, attack?: boolean, heavy?: boolean, dodge?: boolean }} inp
+   * pressed on this tick (edges, not holds). A mouse press also brings its world point.
+   * @param {{ axis: { x: number, y: number }, attack?: boolean, heavy?: boolean, dodge?: boolean, attackPoint?: {x: number, y: number} | null, heavyPoint?: {x: number, y: number} | null }} inp
    */
   function step(inp) {
     S.events = []; S.calls++;
-    if (inp.attack) S.buf.attack = BUFFER.attack;
-    if (inp.heavy) S.buf.heavy = BUFFER.heavy;
+    if (inp.attack) { S.buf.attack = BUFFER.attack; swingPoints.attack = inp.attackPoint ?? null; }
+    if (inp.heavy) { S.buf.heavy = BUFFER.heavy; swingPoints.heavy = inp.heavyPoint ?? null; }
     if (inp.dodge) S.buf.dodge = BUFFER.dodge;
     // hitstop: the world holds its breath. Presses made now are kept; nothing else moves.
     if (S.hitstop > 0) { S.hitstop--; return S; }
@@ -674,20 +703,11 @@ export function createSim(o) {
       }
       if (S.stun === 0) player.interrupt?.('idle');
     } else {
-      // aim assist: a swing started with no direction held, or held roughly toward something, turns to face it
-      let aim = null, aimGap = null, best = HERO_STATS.aimRange;
-      for (const e of targets) {
-        const dx = e.x - player.x, dy = e.y - player.y, dist = Math.hypot(dx, dy);
-        if (dist >= best) continue;
-        const held = inp.axis.x || inp.axis.y;
-        if (held && (dx * inp.axis.x + dy * inp.axis.y) / (dist || 1) < Math.cos((HERO_STATS.aimAngle * Math.PI) / 180)) continue;
-        if (sheltered(e)) continue;
-        best = dist; aim = facingOf(dx, dy); aimGap = dist - radiusOf(e);
-      }
       const speedMul = S.mods.moveSpeedMul * (inWeb ? 0.55 : 1);
       player.update(STEP, {
         axis: inp.axis, attack: S.buf.attack > 0, heavy: S.buf.heavy > 0, dodge: S.buf.dodge > 0,
-        aim, aimGap, speedMul, dodgeTravelMul: S.mods.dodgeTravelMul, slashTint: S.mods.slashTint,
+        aimFor: (action) => swingAim(swingPoints[action], inp.axis, targets),
+        speedMul, dodgeTravelMul: S.mods.dodgeTravelMul, slashTint: S.mods.slashTint,
         consume: (a) => { S.buf[a] = 0; },
       }, solidAt);
     }

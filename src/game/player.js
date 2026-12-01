@@ -175,7 +175,7 @@ export function createPlayer(opts = {}) {
 
     /**
      * @param {number} dt
-     * @param {{ axis: { x: number, y: number }, attack: boolean, heavy?: boolean, dodge: boolean, aim?: number | null, aimGap?: number | null, speedMul?: number, dodgeTravelMul?: number, slashTint?: string, consume: (a: string) => void }} inp
+     * @param {{ axis: { x: number, y: number }, attack: boolean, heavy?: boolean, dodge: boolean, aim?: number | null, aimGap?: number | null, aimFor?: (action: string) => { aim: number | null, aimGap: number | null }, speedMul?: number, dodgeTravelMul?: number, slashTint?: string, consume: (a: string) => void }} inp
      *   attack / heavy / dodge: pressed within the buffer window and not yet used.
      *   aim: the facing a swing should take (the fight's aim assist), or null to use the held direction.
      *   aimGap: px from the hero to the near side of what it is aimed at, for the lunge
@@ -190,7 +190,7 @@ export function createPlayer(opts = {}) {
       if (moving || inp.attack || inp.heavy || inp.dodge) p.idleTicks = 0;   // any move or press ends the idle gesture at once
       const canDodge = p.maxDodgeCharges <= 1 ? p.cooldown === 0 : (p.dodgeCharges > 0 && p.cooldown === 0);
 
-      const start = (name) => {
+      const start = (name, press) => {
         p.state = name; p.t = 0; p.idleTicks = 0;
         if (name === 'dodge') {
           // a dodge goes where the stick points, never where the aim does; its clock starts at the press
@@ -209,16 +209,17 @@ export function createPlayer(opts = {}) {
           p.dodgeTravelMul = inp.dodgeTravelMul ?? 1;
         } else {
           if (verbs[name].holdsDodge) p.cooldown = Math.max(p.cooldown, verbs[name].holdsDodge);
-          if (inp.aim !== null && inp.aim !== undefined) p.facing = inp.aim; else if (moving) p.facing = facingOf(axis.x, axis.y);
+          const { aim, aimGap } = inp.aimFor ? inp.aimFor(press) : inp;
+          if (aim !== null && aim !== undefined) p.facing = aim; else if (moving) p.facing = facingOf(axis.x, axis.y);
           p.dir = facingVec(p.facing);
           // aimed at something just out of reach: step that much further in, up to the table's lunge
           const hit = hits[name];
-          p.lunge = hit && inp.aimGap !== null && inp.aimGap !== undefined ? Math.max(0, Math.min(HERO_STATS.lunge, inp.aimGap - hit.reach + 5)) : 0;
+          p.lunge = hit && aimGap !== null && aimGap !== undefined ? Math.max(0, Math.min(HERO_STATS.lunge, aimGap - hit.reach + 5)) : 0;
           if (hit && p.riposteTicks > 0) { p.riposteActive = true; p.riposteTicks = 0; }
           else p.riposteActive = false;
         }
       };
-      const use = (press, name) => { inp.consume(press); start(name); };
+      const use = (press, name) => { start(name, press); inp.consume(press); };
       /** from standing or running: dodge first, then the heavy, then the string */
       const fresh = () => {
         if (inp.dodge && canDodge) use('dodge', 'dodge');

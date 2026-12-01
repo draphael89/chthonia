@@ -1247,26 +1247,88 @@ left as written; where this differs, this is the build.
   and pass. The 55 pixels "on solid ground" in the south lunge from (439,87) are its tail over
   the bank behind where it starts, not its head or its sides.
 
+## Step 3, continued: the mouse (2026-12-01)
+
+Built on its own branch (`mouse-aim`) from `main` at `41729ee`, after two other builds of a hub
+were reviewed and neither was taken as the base. Nothing of either hub, their art or their
+economy is here: this is the mouse and nothing else, so that it can be played before anything
+is built on it.
+
+**D-50. Left click cuts, right click swings the heavy, and a click aims.** The buttons are the
+user's call (2026-12-01: "left-click as a light attack and right-click as a heavy attack"). That
+a click swings toward where it was made was my proposal ("left-click cuts toward the cursor"),
+approved by the user with step 1 of the plan the same day; it is theirs to overturn.
+- *The rule.* A swing begun by a click takes the nearest of the eight facings toward the clicked
+  world pixel, measured from the sword hand (`HERO_STATS.pointerHeight`, 12 px above the feet).
+  A click on a body nearer than the aim range (50 px) aims at that body where it stands on the
+  ground, so an owl is hit by clicking the owl and not the air under it. The step toward
+  something just out of reach still happens. Keys and the pad keep their aim assist as it was;
+  the dodge still goes where the keys point, never toward the mouse. Ctrl+click is a right click.
+- *A click is input, not state.* The place enters the fight with the press (`attackPoint`,
+  `heavyPoint` on `sim.step`), each buffered press keeps its own through a hold, and a script can
+  make one (`__game.input.click`). Where the mouse is, as against where it clicked, is only ever
+  drawn. A click means the pixel the player saw: the renderer undoes the letterbox, the
+  whole-number upscale and the shake of the frame that was on screen, from that frame's camera.
+- *Where it came from.* The click handling, the aim rule and the `mouse` check are pull request
+  1's (`codex/bardo-journey`), lifted alone. Changed on the way: the frame's camera is copied
+  when the frame is shown (it held the camera object, which the game moves between frames); the
+  swing keys are still heard while the loop is stepped by a tool (its pause gate covered the keys
+  too); the upscale stays whole-number below 1x; a script can click. The reticle is an idea from
+  the uncommitted build in `main`'s folder, drawn anew: nine pale pixels with a dark pixel under
+  each, in the overlay pass, standing in for the system's arrow over the picture.
+- *Measured.* `check.mjs` 17 of 17: `mouse` (events made in Node and sent to the input, not a
+  browser's: left and right taps,
+  a second tap on the next tick, the browser's menu, a click in the letterbox or while paused,
+  a key or a scripted press after a click, a scripted click), `click-replay` (below), and
+  `overlay` now covers the reticle. `click-replay`: the skilled bot's moves with every swing
+  clicked onto the body it means to hit; the same seed twice is the same fight (won at tick
+  10,212, 221 hits); with every click mirrored to the far side of the hero it lands 27 hits and
+  the check's control fails as it should. On the gate's 200 seeds that clicking bot clears 97.0%
+  (median 179 s, 63 health left, hurt 495 times) against 99.5% on the keys' aim assist (181 s,
+  65, 447), with no fairness violation either way; the keys' numbers are what they were.
+  `play-check` on the GPU, with the browser's own mouse events, at device scale 1 (upscale 3) and
+  at device scale 2 (a Retina screen, upscale 7): 782 world pixels across the picture, with the
+  camera at rest and panned 96 px, each read back from the page point it is drawn at as itself,
+  0 px off (control: a point one pixel to the right reads back one pixel to the right); a left
+  click east of the hero gives the cut facing east, a right click west the heavy facing west,
+  the browser's menu is asked for once and refused, the arrow is hidden over the picture and
+  back over the letterbox, 60 ticks a second with none dropped. Not covered: a click made
+  while the frame is shaking (the shake is added back by the same rule the shader shifts by,
+  and no check clicks during one). `fight-check` 11 of 11, `hero-check` 11 of 11, the 200-seed
+  gate 99.5% and 4%, `seen-check` 13 of 13, `tour-script` passes.
+- *Not judged, not felt.* The reticle's look: two frames were captured (over firelit clay, over
+  dark water) and nobody but me has seen them. Nobody has played with the mouse. The step stops
+  here for the user's fifteen minutes; what they say goes in below this line.
+- *Played (the user, 2026-12-01).* "Combat feels clean." Said after playing this branch with
+  the mouse, and with it the word to put it on `main`, and a standing one: "Generally we can
+  just push to main". Nothing was said on the four things asked (whether the snap to eight
+  directions ever swings somewhere unmeant, the dodge following the keys and not the mouse,
+  holding a button to repeat, finding the reticle against the fire), so those stay open, and
+  the reticle's look is still unjudged by a blind reader.
+- *Open.* The clicking bot loses 2.5 points to the one on aim assist and takes 48 more hits; not
+  looked into. Holding a button does not repeat a swing. Pull request 1 also numbers its
+  entries from D-50; if both ever land, one set is renumbered.
+
 ## Step 4: the loop, three weapons, Apanohuayan's road, and Xochitonal (2026-12-01)
 
-**D-50. Full Step 4 overhaul — Bardo hub, multi-room Apanohuayan descent, three weapons, boons & synergies, expanded bestiary, Xochitonal boss, and pixel-art/UI pass (`25726ae`, polished at `6295b77`).** All new elements were grounded in `docs/LORE.md` (with `PRIMARY`, `SCHOLARLY`, and `OURS` tags) and locked to shared module contracts in `docs/OVERHAUL_SPEC.md` before implementation.
+**D-51. Full Step 4 overhaul — Bardo hub, multi-room Apanohuayan descent, three weapons, boons & synergies, expanded bestiary, Xochitonal boss, pixel-art/UI pass, and D-50 mouse-aim integration (`25726ae`, polished at `6295b77`, merged with `origin/main` D-50 mouse-aim).** All new elements were grounded in `docs/LORE.md` (with `PRIMARY`, `SCHOLARLY`, and `OURS` tags) and locked to shared module contracts in `docs/OVERHAUL_SPEC.md` before implementation.
 
 *What changed.*
 - **The Bardo & the road (`src/world/{bardo,biome,events,room,bake}.js`, `src/game/{run,dog,nav}.js`).** A run now opens in the Bardo Threshold (quiet, non-combat, non-Mexica stone sanctuary with three weapon pedestals, the Bardo Smith, a Chronicle Stone, and the Descent Gate) and walks a seeded 7-depth branching DAG across six Apanohuayan archetypes: Near Bank, Reed Shoals, Basalt Cairn, Kin-Fire Crossing, Obsidian Driftwood Spit, and the Ford of Xochitonal. Seven sourced mythic events (`eighty_day_kin_fire`, `unbored_conch`, `white_and_black_dogs`, `half_burned_loom_shield`, `tezcatlipoca_mirror`, `paper_bundle_cairn`, `quiet_pyre`) offer 2–3 choices each; `run.js` tracks *chalchihuitl* carried home and 3-tier Smith weapon tempers via DOM-safe persistence. After Xochitonal falls in the Boss Ford, `dog.js` runs the Crossing Sequence (`plunge -> swim -> meet`) while preserving D-47's passer-by vs. arrival rule on the Near Bank.
-- **Three weapons, combat mastery & builds (`src/game/{weapons,tuning,player,boons,sim,bots}.js`).** Wayfarer's Blade (`sword`, adding branching L1/L2/L3 heavy finishers while keeping legacy `light1>heavyChain`), Ocotl Ash-Staff (`staff`, long-reach sweeps and radial Vault-Shockwave), and Itztli Twin Blades (`daggers`, 4-hit chain, 2-charge dodge under the `<50%` invulnerability uptime rule, Bleed lacerate), each with 3 verb-changing Smith tempers. Added **Ghost-Step** (reactive post-lock perfect dodge granting brief slow-mo dilation, dodge cooldown refresh, and a 24-tick 1.5× crit **Counter-Riposte**), **Wall-Slam** crunch damage & poise on tall cover impacts (`>= 2.4` px/tick via `w.onWallSlam`, keeping `fight-check` south-edge shoves exact), cumulative **Poise/Stagger & Execution** (1.35× while staggered), and a **Combo Rhythm / Flow** meter. Built 4 boon deities (Xiuhtecuhtli/Burn, Itzpapalotl/Bleed, Ehecatl-Quetzalcoatl/Gale, Tezcatlipoca/Mark & Shadow Echo), 16 boons, 12 FC/Leyenda artifacts, and 6 auto-unlocking named dual-deity synergies (`Pyre-Wind`, `Flayed Cinder`, `Hearth of Mirrors`, `Obsidian Tempest`, `Mirror-Cut`, `Black Squall`) on one shared trigger pipeline.
+- **Three weapons, combat mastery, mouse-aim & builds (`src/game/{weapons,tuning,player,boons,sim,bots}.js`).** Wayfarer's Blade (`sword`, adding branching L1/L2/L3 heavy finishers while keeping legacy `light1>heavyChain`), Ocotl Ash-Staff (`staff`, long-reach sweeps and radial Vault-Shockwave), and Itztli Twin Blades (`daggers`, 4-hit chain, 2-charge dodge under the `<50%` invulnerability uptime rule, Bleed lacerate), each with 3 verb-changing Smith tempers. Fully harmonized with D-50 mouse-aim: left-click cuts and right-click (or Ctrl+click) heavies aim toward the clicked world pixel across all three weapons, hovering owls/bats, and Xochitonal's ground hitbox (`livingTargets()` + `radiusOf()`), while open pixel-art UI modals disable canvas clicks (`!ui.isOpen`), restore the system cursor, and discard pending presses on open/close so modal clicks never leak into combat. Added **Ghost-Step** (reactive post-lock perfect dodge granting brief slow-mo dilation, dodge cooldown refresh, and a 24-tick 1.5× crit **Counter-Riposte**), **Wall-Slam** crunch damage & poise on tall cover impacts (`>= 2.4` px/tick via `w.onWallSlam`, keeping `fight-check` south-edge shoves exact), cumulative **Poise/Stagger & Execution** (1.35× while staggered), and a **Combo Rhythm / Flow** meter. Built 4 boon deities (Xiuhtecuhtli/Burn, Itzpapalotl/Bleed, Ehecatl-Quetzalcoatl/Gale, Tezcatlipoca/Mark & Shadow Echo), 16 boons, 12 FC/Leyenda artifacts, and 6 auto-unlocking named dual-deity synergies (`Pyre-Wind`, `Flayed Cinder`, `Hearth of Mirrors`, `Obsidian Tempest`, `Mirror-Cut`, `Black Squall`) on one shared trigger pipeline.
 - **Bestiary & Biome Boss (`src/game/{fight-tuning,enemies,boss,telegraph,foe-drawing}.js`, `src/art/pieces/mictlan/creatures.js`).** Polished centipede (adding a 3-frame `strike` with an intermediate wall-bunch compression transition addressing D-49's open note), owl, and scorpion; added Cave Spider (*tocatl*, web snare + fang pounce), Underworld Bat (*tzinacan*, hollow `'ring'` sonic telegraph + over-water approach guard), fair Elite variants with bone/amber crests, and two-phase Biome Boss **Xochitonal** (FC 3 App. fol. 25v, verdigris-jade armored lizard: Phase 1 Ford Charge with 90-tick tall-pillar self-stagger `bossWallCrash`, ground-swept shaded cone Tail Lash, River Crest Ripple ring; Phase 2 `<=55%` HP Twin Surge Lunge, Calling the Crossing adds capped at 2, Crushing Jaw Slam 3-circle shockwaves with safe pockets). Extended `telegraph.js` with `'ring'`, shaded `'cone'`, and spoked `'web'` shapes strictly on the `DANGER` ramp.
-- **Art, lighting, audio & UI (`src/engine/{palette,renderer,audio}.js`, `src/art/**`, `src/game/{vfx,hud,ui,game}.js`, `index.html`).** Added a 7-step `jade` ramp (94 stable palette colours, minimum OKLab distance `0.067` from `DANGER`), 7 per-room lighting `ROOM_MOODS` profiles, `MAX_LIGHTS = 24` with dynamic combat lights, broad ground relief undulation eliminating the Near Bank concentric rings, Voronoi-seam pixel coherence, 13 new Mictlan/Bardo props, 19 12×12 `fx.icon` sprites, 3-weapon Wayfarer visuals + deity-tinted slash smears, and asymmetric back-view cloak/shoulder tailoring. Expanded `audio.js` to 48 procedural cues and mood-aware ambient beds (preserving `softClip` headroom and offline `clip.mjs --sound` rendering). Added `vfx.js` (own visual clock and seeded RNG so particles animate through hitstop without touching determinism), upgraded `hud.js` (Greenstone Heart HP plate, Dodge/Riposte pips, Combo Flow, 7-node Road Progress, Boss HP/Poise bar), and added stepped pixel-art DOM overlays (`ui.js` / `index.html`) for Boon Draft, Mythic Events, Bardo Smith Forge, Chronicle Stone, and Run Summary. Preserved `?mode=arena` and auto-bridged `window.__game.autoplay()` / `stage()` from Bardo so existing browser checks run unmodified.
+- **Art, lighting, audio & UI (`src/engine/{palette,renderer,audio}.js`, `src/art/**`, `src/game/{vfx,hud,ui,game}.js`, `index.html`).** Added a 7-step `jade` ramp (94 stable palette colours, minimum OKLab distance `0.067` from `DANGER`), 7 per-room lighting `ROOM_MOODS` profiles, `MAX_LIGHTS = 24` with dynamic combat lights, broad ground relief undulation eliminating the Near Bank concentric rings, Voronoi-seam pixel coherence, 13 new Mictlan/Bardo props, 19 12×12 `fx.icon` sprites, 3-weapon Wayfarer visuals + deity-tinted slash smears, and asymmetric back-view cloak/shoulder tailoring. Expanded `audio.js` to 48 procedural cues and mood-aware ambient beds (preserving `softClip` headroom and offline `clip.mjs --sound` rendering). Added `vfx.js` (own visual clock and seeded RNG so particles animate through hitstop without touching determinism), upgraded `hud.js` (Greenstone Heart HP plate, Dodge/Riposte pips, Combo Flow, 7-node Road Progress, Boss HP/Poise bar, plus D-50's 11×11 bone/stone aim reticle), and added stepped pixel-art DOM overlays (`ui.js` / `index.html`) for Boon Draft, Mythic Events, Bardo Smith Forge, Chronicle Stone, and Run Summary. Preserved `?mode=arena` and auto-bridged `window.__game.autoplay()` / `stage()` from Bardo so existing browser checks run unmodified.
 
-*Verified gates on `6295b77`.*
-- `node tools/check.mjs`: **PASS 15/15** (45 deterministic on-palette art pieces, 94 stable colours, danger min dE `0.067`, `docs/FRAMEDATA.md` synced, 200 rooms playable @ `13.1 ms`, overlay 0 danger, 6000-tick walk 0 solid, 408 hero drawings, dog & 11 fight checks, 10-seed bots 100% / 0%).
+*Verified gates (post D-50 merge).*
+- `node tools/check.mjs`: **PASS 17/17** (45 deterministic on-palette art pieces, 94 stable colours, danger min dE `0.067`, `docs/FRAMEDATA.md` synced, 200 rooms playable, overlay HUD + reticle 0 danger, 6000-tick walk 0 solid, 408 hero drawings, mouse & click-replay determinism + mirrored-click control, dog & 11 fight checks, 10-seed bots 100% / 0%).
 - `node tools/fight-check.mjs`: **PASS 11/11** (fairness, lock, graze, dodge, mercy, tokens, release, open, replay, cover, D-49 lunge path; line 269 updated to assert Ghost-Step Counter-Riposte dealing `18` crit damage -> scorpion `92` on a textbook 4-tick-lead dodge).
-- `node tools/hero-check.mjs`: **PASS 12/12** — previously missed `backs` now **PASS** (`3v4 = 0.69`, `4v5 = 0.67 < 0.70`), `0` isolated speckles across all 408 drawings, `1.58 ms/bake`.
-- `node tools/creature-sheet.mjs`: **PASS** — all 5 creatures + 104-frame `xochitonal` (`1.27 ms/bake`), centipede wall worst `1.5 px`.
+- `node tools/hero-check.mjs`: **PASS 12/12** — previously missed `backs` now **PASS** (`3v4 = 0.69`, `4v5 = 0.67 < 0.70`), `0` isolated speckles across all 408 drawings, `<2 ms/bake`.
+- `node tools/creature-sheet.mjs`: **PASS** — all 5 creatures + 104-frame `xochitonal`, centipede wall worst `1.5 px`.
 - `node tools/seen-check.mjs`: **PASS 13/13** (0 unseen; control 0/13; waist-high foreground prop occlusion guarded via `feetHidden`).
-- `node tools/play-check.mjs --gl metal`: **PASS** (`300 ms` boot, `60 TPS`, `104` draw calls, `0` page errors).
+- `node tools/play-check.mjs --gl metal` & `--dpr 2`: **PASS** at both DPR 1 and DPR 2 (`0 px` mouse read-back error at rest and panned 96 px, left/right click aimed east/west, cursor hidden over picture & restored over letterbox, 60 TPS, 0 page errors).
 - `node tools/bots.mjs --seeds 200 --gate`: **PASS** — `skilled 100%` (200/200, median `160 s`, mean `92 HP`), `masher:attack 0%`, `masher:heavy 0.5%`, `masher:dash 7.5%`, `masher:random 0%`, **0 fairness violations**, deterministic. Multi-weapon 20-seed bot check: `sword` 20/20, `staff` 20/20, `daggers` 20/20, 0 violations.
 - `node tools/clip.mjs --seed 7 --ticks 180 --sound`: **PASS** (peak `0.143`, `0` clipping).
-- `node tools/audit.mjs --gate` across live Chromium WebGL captures (15 scenes, 0 console/WebGL errors): **PASS 6/6** non-telegraph scenes — `bardo` `0.2%` orphans, `near_bank` **`0.4%`** (down from **`1.1%`** baseline; combat `0.5%` vs `1.3%` baseline), `reed_shoals` `0.4%`, `basalt_cairn` `0.4%`, `kin_fire` `0.2%`, `boss_phase2` `0.7%`, all **100% PALETTE / 0 DANGER**. Active-telegraph scenes (`obsidian_spit`, `boss_ford`) had `0` pixels outside `PALETTE ∪ DANGER` and `0.40%–0.55%` non-danger orphans. End-to-end 7-depth descent -> 2-phase Xochitonal (`15.9 s`) -> Tawny Dog Crossing verified clean, and all 4 visual layout catches from verifier inspection (`#help`/HUD overlap, synergy pill casing, direct `?room=boss_ford` tally suppression, north-edge prompt vs. banner separation) fixed and re-verified on `6295b77`.
+- `node tools/audit.mjs --gate` across live Chromium WebGL captures (15 scenes, 0 console/WebGL errors): **PASS 6/6** non-telegraph scenes — `bardo` `0.2%` orphans, `near_bank` **`0.4%`** (down from **`1.1%`** baseline; combat `0.5%` vs `1.3%` baseline), `reed_shoals` `0.4%`, `basalt_cairn` `0.4%`, `kin_fire` `0.2%`, `boss_phase2` `0.7%`, all **100% PALETTE / 0 DANGER**. Active-telegraph scenes (`obsidian_spit`, `boss_ford`) had `0` pixels outside `PALETTE ∪ DANGER` and `0.40%–0.55%` non-danger orphans. End-to-end 7-depth descent -> 2-phase Xochitonal (`15.9 s`) -> Tawny Dog Crossing, plus live Chromium mouse-aim across all 3 weapons and modal click blocking, verified clean.
 
 *Honest caveats & what stays open.*
 - **Rung 2 blind A/B against Emberwick was not re-run in this pass.** This pass audited 15 live WebGL scenes against Chthonia's own Step 3 baseline and pixel-discipline gates (`audit.mjs --gate` now passes `<1%` orphans on every room, and `hero-check backs` clears `<0.70`), so Rung 1 and Rung 3 machine targets are met while the cross-game blind A/B remains open for a fresh outside judge.

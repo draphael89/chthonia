@@ -1,8 +1,9 @@
-// Diegetic pixel-art HUD painted into an overlay PixelBuf in 100% PALETTE colours.
+// Diegetic pixel-art HUD & aim reticle painted into an overlay PixelBuf in 100% PALETTE colours.
 // DOM-free so Node checks (tools/check.mjs overlay) run the exact same code.
 // The reserved cochineal crimson DANGER ramp is NEVER used here.
 
 import { RAMPS } from '../engine/palette.js';
+import { PixelBuf } from '../engine/pixelbuf.js';
 
 // ---- Crisp 3x5 / 4x5 pixel bitmap font (shared with vfx.js for floating callouts) --------
 const GLYPHS = {
@@ -482,4 +483,19 @@ function deityFromBoonId(id) {
   if (id.startsWith('ehec_')) return 'ehecatl';
   if (id.startsWith('tezc_')) return 'tezcatlipoca';
   return '';
+}
+
+/** the reticle's drawing is this many px square; its middle pixel is the one a click lands on */
+export const RETICLE = { size: 11, anchor: 5 };
+/**
+ * The reticle: a centre pixel and four short arms in the palest bone, each with one dark pixel
+ * below and to its right so it shows on firelit clay and on dark water alike. The system's own
+ * arrow says nothing about where a sword will go; this marks the pixel that was meant.
+ */
+export function reticleBuf() {
+  const b = new PixelBuf(RETICLE.size, RETICLE.size), m = RETICLE.anchor;
+  const lit = [[0, 0], [0, -4], [0, -3], [0, 3], [0, 4], [-4, 0], [-3, 0], [3, 0], [4, 0]];
+  for (const [dx, dy] of lit) b.put(m + dx + 1, m + dy + 1, { c: RAMPS.stone[0] });
+  for (const [dx, dy] of lit) b.put(m + dx, m + dy, { c: RAMPS.bone[6] });
+  return b;
 }

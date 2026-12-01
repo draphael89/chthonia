@@ -25,7 +25,7 @@ import { ENEMIES, WAVES } from './fight-tuning.js';
 import { createSim } from './sim.js';
 import { spawnEnemy } from './enemies.js';
 import { paintTelegraphs } from './telegraph.js';
-import { paintHud } from './hud.js';
+import { paintHud, reticleBuf, RETICLE } from './hud.js';
 import * as DogMod from './dog.js';
 import { skilled, MASHERS } from './bots.js';
 import { createVfx, resolveSlashTint, tintSlashBuf, slashLightColor } from './vfx.js';
@@ -124,7 +124,16 @@ const FALLBACK_EVENT = {
 export function createGame(o) {
   const renderer = createRenderer(o.canvas, { scale: o.scale, w: o.res?.w, h: o.res?.h, fx: o.fx });
   const VIEW_W = renderer.VIEW_W, VIEW_H = renderer.VIEW_H;
-  const input = createInput();
+  // A click means the world pixel the player saw under the mouse: the renderer undoes the letterbox,
+  // the upscale and the shake of the frame that was on screen. While paused, during a modal, or while
+  // the demonstration is playing itself, no click reaches the fight.
+  const input = createInput(typeof window !== 'undefined' ? window : null, {
+    canvas: o.canvas,
+    worldPoint: (x, y) => renderer.worldPoint(x, y),
+    viewPoint: (x, y) => renderer.viewPoint(x, y),
+    enabled: () => state === 'play' && !loop.paused && !demo && !ui.isOpen,
+  });
+  // sound is output only: nothing in the simulation ever reads it
   const audio = createAudio({ seed: o.seed, muted: !!o.mute });
   // Track one-shots requested for tools/clip.mjs --sound & game.heard()
   const heard = [], playShot = audio.play.bind(audio);
@@ -137,7 +146,7 @@ export function createGame(o) {
   let view = VIEWS.includes(o.view ?? '') ? o.view : 'final';
 
   const vfx = createVfx({ seed: runSeed, viewW: VIEW_W, viewH: VIEW_H, motion });
-  const ui = createUI({ audio });
+  const ui = createUI({ audio, onOpenChange: () => input.discardPending() });
   if (o.calm || o.hud === false) ui.setChromeHidden(true);
 
   /** Optional overhaul modules loaded dynamically at boot (all 200 OK post-merge). */
@@ -186,9 +195,11 @@ export function createGame(o) {
   let toBake = 1;
   let dog = DogMod.createDog();
   let lastStepFrame = -1; const stepFrames = [];
-
   const teleBuf = new PixelBuf(VIEW_W, VIEW_H), hudBuf = new PixelBuf(VIEW_W, VIEW_H);
   let fxSprite = null, popSprite = null, teleSprite = null, hudSprite = null, hudKey = '';
+  /** the reticle's sprite, and whether the system's arrow is hidden over the picture just now */
+  let reticleSprite = null, arrowHidden = false;
+  /** the hero is hidden behind something and drawn through it as a plain shape (set each frame) */
   let heroHidden = false;
   const slashBufs = new Map(); let cutSprite = null, cutKey = '';
   let lastShift = { x: 0, y: 0 };
@@ -212,7 +223,7 @@ export function createGame(o) {
     activeRoomArchetype = room.archetype ?? 'near_bank';
     renderer.disposeSprites();
     spriteCache.clear();
-    fxSprite = popSprite = teleSprite = hudSprite = cutSprite = null;
+    fxSprite = popSprite = teleSprite = hudSprite = cutSprite = reticleSprite = null;
     hudKey = cutKey = '';
     renderer.setLayer(world.layer);
     renderer.setOccluders(world.occ);
@@ -289,9 +300,9 @@ export function createGame(o) {
 
   function updateContextHelp() {
     if (mode === 'bardo') {
-      ui.setHelp('<kbd>WASD</kbd> Walk · <kbd>E</kbd> Equip / Speak / Descend · <kbd>J</kbd>/<kbd>K</kbd>/<kbd>Space</kbd> Test Weapon · <kbd>N</kbd> Motion · <kbd>M</kbd> Mute');
+      ui.setHelp('<kbd>WASD</kbd> Walk · <kbd>E</kbd> Equip / Speak / Descend · <kbd>LMB</kbd>/<kbd>RMB</kbd> or <kbd>J</kbd>/<kbd>K</kbd>/<kbd>Space</kbd> Test Weapon · <kbd>N</kbd> Motion · <kbd>M</kbd> Mute');
     } else {
-      ui.setHelp('<kbd>WASD</kbd> Move · <kbd>J</kbd> Cut · <kbd>K</kbd> Heavy · <kbd>Space</kbd> Dodge / Ghost-Step · <kbd>E</kbd> Interact · <kbd>N</kbd> Motion · <kbd>M</kbd> Mute · <kbd>P</kbd> Pause');
+      ui.setHelp('<kbd>WASD</kbd> Move · <kbd>LMB</kbd>/<kbd>J</kbd> Cut · <kbd>RMB</kbd>/<kbd>K</kbd> Heavy · <kbd>Space</kbd> Dodge / Ghost-Step · <kbd>E</kbd> Interact · <kbd>N</kbd> Motion · <kbd>M</kbd> Mute · <kbd>P</kbd> Pause');
     }
   }
 
@@ -998,9 +1009,11 @@ export function createGame(o) {
     }
 
     const was = sim.tick;
-    sim.step(auto && !sim.result
-      ? auto(sim, autoMem)
-      : { axis: input.axis(), attack: input.pressed('attack'), heavy: input.pressed('heavy'), dodge: input.pressed('dodge') });
+    sim.step(auto && !sim.result ? auto(sim, autoMem) : {
+      axis: input.axis(), attack: input.pressed('attack'), heavy: input.pressed('heavy'), dodge: input.pressed('dodge'),
+      // a mouse press brings the world pixel it was made on; a key or a pad button brings none, and is aimed as before
+      attackPoint: input.point('attack'), heavyPoint: input.point('heavy'),
+    });
     advanced = sim.tick !== was;
     if (run && !sim.result && advanced) run.stats.ticks = (run.stats.ticks ?? 0) + 1;
 
@@ -1386,6 +1399,16 @@ export function createGame(o) {
     const shift = vfx.getShift(ticks);
     lastShift = shift;
 
+    // The reticle, under the mouse while a person is playing. It is only drawn: the fight hears where
+    // a click landed and never where the mouse is. Drawn where the shaken frame will show it, so it
+    // stays on the pixel the hand is pointing at. The system's arrow is hidden while it is up.
+    const at = !auto && !ui.isOpen && o.hud !== false && !sim.result ? input.cursor(!loop.paused) : null;
+    if (at) {
+      reticleSprite ??= renderer.createSprite(reticleBuf());
+      overlays.push({ sprite: reticleSprite, x: cam.x + at.x + shift.x - RETICLE.anchor, y: cam.y + at.y + shift.y - RETICLE.anchor });
+    }
+    if (arrowHidden !== !!at && o.canvas.style) { arrowHidden = !!at; o.canvas.style.cursor = at ? 'none' : ''; }
+
     renderer.render({
       cam, time, sprites, reflections, casters, lights,
       mood: world.room.mood ?? 'near_bank',
@@ -1410,22 +1433,26 @@ export function createGame(o) {
     window.addEventListener('keydown', (e) => {
       audio.unlock();
       if (e.repeat) return;
-      if (demo && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        demo = false; auto = null; attempt++; startSimInWorld({ waves: !o.calm }); status(true);
-      }
+      // the demo ends, and a fresh fight begins, at the first key that is not a browser shortcut
+      if (demo && !e.metaKey && !e.ctrlKey && !e.altKey) endDemo();
       if (ui.isOpen) return;
-      if (e.code === 'KeyP') loop.pause(!loop.paused);
+      if (e.code === 'KeyP') game.pause(!loop.paused);
       if (e.code === 'KeyM') audio.setMuted(!audio.muted);
       if (e.code === 'KeyN') game.setMotion(motion === 'reduced' ? 'full' : 'reduced');
     });
     window.addEventListener('pointerdown', () => audio.unlock());
+    // ...or at the first click on the picture. It ends as the button comes up, so that click is not yet a swing
+    window.addEventListener('pointerup', (e) => { if (demo && !ui.isOpen && e.target === o.canvas) endDemo(); });
     window.addEventListener('gamepadconnected', () => audio.unlock());
   }
 
+  function endDemo() { demo = false; auto = null; attempt++; startSimInWorld({ waves: !o.calm }); status(true); input.discardPending(); }
+
+  /** one line for the page to show; sent only when it changes */
   function status(force = false) {
     let text = '';
     if (sim && !o.calm) {
-      if (demo) text = 'a demonstration  ·  press any key to play';
+      if (demo) text = 'a demonstration  ·  click or press any key to play';
       else if (mode === 'bardo') text = 'the bardo threshold';
       else if (mode === 'run') {
         const node = run && ext.run ? ext.run.currentNode(run) : null;
@@ -1433,8 +1460,8 @@ export function createGame(o) {
       } else if (sim.boss || (world?.room?.archetype && world.room.archetype !== 'near_bank')) {
         text = world?.room?.title ? world.room.title.toLowerCase() : 'ford of xochitonal';
       } else {
-        text = sim.result === 'dead' ? (over > 80 ? 'You fell on the bank.  J: rise' : 'You fell on the bank.')
-          : sim.result === 'won' ? (over > 80 ? 'The bank is quiet.  J: call them again' : 'The bank is quiet.')
+        text = sim.result === 'dead' ? (over > 80 ? 'You fell on the bank.  Click or J: rise' : 'You fell on the bank.')
+          : sim.result === 'won' ? (over > 80 ? 'The bank is quiet.  Click or J: call them again' : 'The bank is quiet.')
             : sim.wave === 0 ? 'Something stirs under the ash' : `wave ${sim.wave} of ${WAVES.length}`;
       }
     }
@@ -1552,7 +1579,8 @@ export function createGame(o) {
 
     heard() { return heard.splice(0); },
     step(n = 1) { if (!loop.paused) loop.pause(true); loop.step(n); return game.info(); },
-    pause(on = true) { loop.pause(on); return loop.paused; },
+    /** paused, a click is not heard at all; whatever key was pressed in the meantime is forgotten on the way out */
+    pause(on = true) { if (!on && loop.paused) input.discardPending(); loop.pause(on); return loop.paused; },
     setView(v) { if (VIEWS.includes(v)) view = v; return view; },
 
     capture(v, presented = false) {
@@ -1643,6 +1671,10 @@ export function createGame(o) {
     input: {
       hold: (a, t) => input.script.hold(a, t), release: (a) => input.script.release(a),
       tap: (a, t) => input.script.tap(a, t), releaseAll: () => input.script.releaseAll(),
+      /** a mouse press from code: 'attack' or 'heavy' at a world pixel */
+      click: (a, x, y, t) => input.script.click(a, { x, y }, t),
+      /** put the reticle at a frame pixel (x, y), or give it back to the mouse (no arguments) */
+      cursor: (x, y) => input.script.cursor(x === undefined ? null : { x, y }),
     },
   };
   return game;

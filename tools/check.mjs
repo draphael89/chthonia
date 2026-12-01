@@ -11,8 +11,8 @@
 //   tuning       the frame-data table is consistent and docs/FRAMEDATA.md matches it;
 //                control: a verb whose drawings don't add up must fail
 //   rooms        N seeds all build playable rooms; same seed, same bytes; other seed, other room
-//   overlay      the hud never uses the danger colour and telegraphs use nothing else;
-//                control: a hud with one danger pixel must fail
+//   overlay      the hud and the reticle never use the danger colour and telegraphs use nothing
+//                else; control: a hud with one danger pixel must fail
 //   walk         a random walk with every verb, played through the fight itself (buffers and
 //                all), never puts the hero's feet in a solid
 //   hero-frames  every drawing of every animation bakes in all 8 facings and facings differ;
@@ -23,7 +23,12 @@
 //   response     through the fight: a press changes the hero on the tick it is read; dodge has
 //                the invulnerable ticks the table says; dodge cancels a quick cut's recovery
 //                but not its startup; the heavy commits; the chains chain; a press made while
-//                the world is frozen by a hit is kept
+//                the world is frozen by a hit keeps its target; a clicked owl is hit
+//   mouse        independent left/right taps; movement, keyboard and scripted controls; a click
+//                made from a script carries its place; clicks in a letterbox or during a pause
+//                never attack
+//   click-replay a whole fight played by clicking on the nearest enemy is the same fight twice;
+//                control: with every click mirrored to the far side of the hero it must differ
 //   dodge-spam   mashing dodge and attack leaves the hero hittable most of the time;
 //                control: with no clock on the dodge the same test must fail
 //   dog          the dog tells a passer-by from an arrival (seeds 7 and 21, walked through the
@@ -52,8 +57,10 @@ import { ANIMS, HERO } from '../src/art/pieces/hero/wayfarer.js';
 import { VERBS, HITS, REACTIONS, FEEDBACK, validateTuning, verbTicks } from '../src/game/tuning.js';
 import { WAVES } from '../src/game/fight-tuning.js';
 import { createSim } from '../src/game/sim.js';
+import { createInput } from '../src/engine/input.js';
 import { spawnEnemy } from '../src/game/enemies.js';
-import { paintHud } from '../src/game/hud.js';
+import { paintHud, reticleBuf } from '../src/game/hud.js';
+import { skilled, skilledTarget } from '../src/game/bots.js';
 import { paintTelegraphs } from '../src/game/telegraph.js';
 import { PixelBuf } from '../src/engine/pixelbuf.js';
 import { frameDataMarkdown } from './framedata.mjs';
@@ -138,7 +145,9 @@ const dE = (a, b) => { const p = lab(a), q = lab(b); return Math.hypot(p[0] - q[
   const colours = (buf) => { const set = new Set(); for (let i = 0; i < buf.w * buf.h; i++) if (buf.color[i * 4 + 3]) set.add((buf.color[i * 4] << 16) | (buf.color[i * 4 + 1] << 8) | buf.color[i * 4 + 2]); return set; };
   const hud = new PixelBuf(384, 216), bad = [];
   for (const st of [{ hp: 100, hurtFlash: 0 }, { hp: 37, hurtFlash: 9 }, { hp: 0, hurtFlash: 3 }]) { paintHud(hud, { maxHp: 100, wave: 5, waves: WAVES.length, ...st }); }
-  const hudC = colours(hud);
+  // (the reticle is drawn in the same pass, over the same frame)
+  const hudC = new Set([...colours(hud), ...colours(reticleBuf())]);
+  if (!colours(reticleBuf()).size) bad.push('the reticle painted nothing');
   for (const c of hudC) { if (DANGER.includes(c)) bad.push(`the hud uses the danger colour ${c.toString(16)}`); else if (!PALETTE.includes(c)) bad.push(`the hud uses ${c.toString(16)}, which is not in the palette`); }
   const tele = new PixelBuf(384, 216);
   paintTelegraphs(tele, { x: 0, y: 0 }, [{ shape: 'circle', x: 100, y: 100, r: 30, progress: 0.5 }, { shape: 'line', x: 200, y: 100, dir: [1, 0], reach: 80, width: 20, progress: 0.9, flash: true }]);
@@ -148,7 +157,7 @@ const dE = (a, b) => { const p = lab(a), q = lab(b); return Math.hypot(p[0] - q[
   // control: one danger pixel in the hud must be caught by the same scan
   hud.put(3, 3, { c: DANGER[3] });
   const controlCaught = [...colours(hud)].some((c) => DANGER.includes(c));
-  result('overlay', !bad.length && controlCaught, !controlCaught ? 'a hud with a danger pixel passed, so this check is broken' : bad.length ? bad.slice(0, 3).join('; ') : `the hud uses ${hudC.size} palette colours and no danger tone; telegraphs use ${teleC.size} danger tones and nothing else; a danger pixel in the hud fails as it should`);
+  result('overlay', !bad.length && controlCaught, !controlCaught ? 'a hud with a danger pixel passed, so this check is broken' : bad.length ? bad.slice(0, 3).join('; ') : `the hud and the reticle use ${hudC.size} palette colours and no danger tone; telegraphs use ${teleC.size} danger tones and nothing else; a danger pixel in the hud fails as it should`);
 }
 
 /** a quiet room with the fight's own rules running: every press goes through its buffers, as in play */
@@ -246,6 +255,15 @@ const heroBuf = (anim, frame, facing) => bakeArt('hero.wayfarer', { anim, frame,
   if (S.player.state !== 'light1' || S.player.anim().frame !== VERBS.light1.frames[0][0]) problems.push(`attack press: state ${S.player.state} after one tick`);
   S = mk(); tick(S, { heavy: true });
   if (S.player.state !== 'heavy') problems.push(`heavy press: state ${S.player.state} after one tick`);
+  // A nearby bird is drawn above its feet. Clicking its body while backing away aims at the bird.
+  S = mk();
+  const owl = spawnEnemy(S.nextId++, 'owl', S.player.x + 9, S.player.y, createRng(8));
+  owl.state = 'recover'; S.enemies.push(owl);
+  const owlBody = { x: owl.x, y: owl.y - owl.z - 3 };
+  tick(S, { axis: { x: -1, y: 0 }, heavy: true, heavyPoint: owlBody });
+  if (S.player.facing !== 2) problems.push('right-clicking the owl while moving west missed its ground position');
+  for (let i = 0; i < VERBS.heavy.startup + VERBS.heavy.active; i++) tick(S);
+  if (owl.hp > 0) problems.push('the aimed heavy never hit the nearby owl');
   S = mk(); tick(S, { dodge: true });
   if (S.player.state !== 'dodge') problems.push(`dodge press: state ${S.player.state} after one tick`);
   // invulnerable ticks match the table
@@ -279,12 +297,91 @@ const heroBuf = (anim, frame, facing) => bakeArt('hero.wayfarer', { anim, frame,
   tick(S, { attack: true }); let guard = 0; while (S.hitstop === 0 && guard++ < 30) tick(S);
   if (S.hitstop === 0) problems.push('the staged cut never landed, so the frozen-press test proves nothing');
   else {
-    const frozenAt = S.tick; tick(S, { attack: true });                // pressed on a frozen step
+    const frozenAt = S.tick;
+    const west = { x: S.player.x - 60, y: S.player.y - 12 };
+    tick(S, { attack: true, attackPoint: west });                     // turn away from the scorpion on the next cut
     if (S.tick !== frozenAt) problems.push('the world moved during hitstop');
-    let chained = false; for (let k = 0; k < 40; k++) { tick(S); if (S.player.state === 'light2') chained = true; }
-    if (!chained) problems.push('an attack pressed during hitstop was lost: the string did not go on');
+    let chained = false; for (let k = 0; k < 40; k++) {
+      tick(S);
+      if (S.player.state === 'light2' && S.player.facing === 6) chained = true;
+    }
+    if (!chained) problems.push('the cut buffered during hitstop did not chain toward its click');
   }
   result('response', !problems.length && controlCaught, !controlCaught ? 'a dodge cancelled a swing during startup: swings must swing' : problems.length ? problems.join('; ') : 'through the fight: presses act on the tick read; dodge is invulnerable for the table\'s ticks and travels its distance; dodge cancels recovery, never startup; the heavy commits; light>light>light, light>heavy and dodge>dash>light chain; a press during hitstop is kept');
+}
+
+// Each mouse button shares the fight entry point with the keyboard and the scripted input.
+{
+  const problems = [], win = new EventTarget(), canvas = new EventTarget();
+  let active = true;
+  canvas.focus = () => {};
+  const input = createInput(win, {
+    canvas, enabled: () => active,
+    worldPoint: (x, y) => x < 0 ? null : { x: OPEN.x + x, y: OPEN.y + y },
+  });
+  const send = (target, name, props) => target.dispatchEvent(Object.assign(new Event(name, { cancelable: true }), props));
+  const press = (button, x) => send(canvas, 'mousedown', { button, clientX: x, clientY: -12 });
+  const key = (type, code) => send(win, type, { code });
+  const sample = () => {
+    input.update();
+    return { axis: input.axis(), attack: input.pressed('attack'), attackPoint: input.point('attack'),
+      heavy: input.pressed('heavy'), heavyPoint: input.point('heavy'), dodge: input.pressed('dodge') };
+  };
+  key('keydown', 'KeyA');
+  const stage = () => { const s = quiet(); s.player.place(OPEN.x, OPEN.y); s.player.facing = 4; return s; };
+  const read = (s) => { s.step(sample()); return [s.player.state, s.player.facing].join('/'); };
+  let s = stage();
+  press(0, 55);
+  if (read(s) !== 'light1/2') problems.push('left mouse did not cut east while walking west');
+  press(0, 50);
+  const second = sample();
+  if (!second.attack || second.attackPoint?.x !== OPEN.x + 50) problems.push('a second left press on the next tick was lost');
+  if (sample().attack) problems.push('one click fired again without another press');
+  s = stage(); press(2, 42);
+  if (read(s) !== 'heavy/2') problems.push('right mouse did not cleave east');
+  if (send(canvas, 'contextmenu', { clientX: 42, clientY: -12 })) problems.push('the browser menu opened on a combat click');
+  s = stage(); key('keydown', 'KeyJ');
+  const keyboard = sample(); s.step(keyboard);
+  if (keyboard.attackPoint || s.player.state !== 'light1' || s.player.facing !== 6) problems.push('keyboard cut inherited the last click');
+  key('keyup', 'KeyJ'); sample();
+  s = stage(); input.script.tap('heavy');
+  if (read(s) !== 'heavy/6') problems.push('scripted heavy inherited the last click');
+  input.script.releaseAll(); key('keyup', 'KeyA'); sample();
+  // a click made from a script is a click: it brings its place, once, and the press after it brings none
+  s = stage(); input.script.click('heavy', { x: OPEN.x + 40, y: OPEN.y - 12 });
+  if (read(s) !== 'heavy/2') problems.push('a scripted right click did not cleave toward its place');
+  s = stage(); input.script.tap('attack');
+  const after = sample(); s.step(after);
+  if (after.attackPoint || after.heavyPoint) problems.push('a scripted press inherited the place of the scripted click before it');
+  input.script.releaseAll(); sample();
+  active = false; press(2, 42);
+  if (sample().heavy) problems.push('click while paused reached combat');
+  active = true; press(0, -1);
+  if (sample().attack) problems.push('click in the letterbox reached combat');
+  result('mouse', problems.length === 0, problems.length ? problems.join('; ') :
+    'left cuts and right cleaves toward the click while moving away; consecutive taps, letterbox and pause checked; keyboard and scripted blows follow their own direction; a scripted click carries its place');
+}
+
+// click-replay: a fight aimed with the mouse can be played again. The skilled bot's moves, with
+// every swing given a place to aim at as a hand on a mouse would give it: the body of the enemy
+// the bot means to hit. The places are input like any other, so the same seed must give the same fight.
+{
+  const clicker = (mirror) => (S, mem) => {
+    const inp = skilled(S, mem);
+    if (!inp.attack && !inp.heavy) return inp;
+    const near = skilledTarget(S)?.e;
+    if (!near) return inp;
+    // mirrored: the same click, put on the far side of the hero from what it was meant for
+    const p = mirror ? { x: 2 * S.player.x - near.x, y: 2 * S.player.y - near.y } : { x: near.x, y: near.y - near.z };
+    return { ...inp, attackPoint: inp.attack ? p : null, heavyPoint: inp.heavy ? p : null };
+  };
+  const play = (seed, bot) => { const S = createSim({ seed, room: buildRoom(seed) }), mem = { seed }; let n = 0; while (!S.result && n++ < 60 * 60 * 12) S.step(bot(S, mem)); return S; };
+  const sum = (S) => [S.result, S.tick, S.hp, S.wave, S.stats.hits, S.stats.hurts, S.player.x.toFixed(3), S.player.y.toFixed(3)].join(' ');
+  const seed = hashInts(0xc11c, 1), a = play(seed, clicker(false)), b = play(seed, clicker(false)), other = play(hashInts(0xc11c, 2), clicker(false)), wrong = play(seed, clicker(true));
+  const same = sum(a) === sum(b), seedMatters = sum(a) !== sum(other), controlCaught = sum(a) !== sum(wrong) && wrong.stats.hits < a.stats.hits;
+  result('click-replay', same && seedMatters && controlCaught && !a.violations.length,
+    !controlCaught ? `mirroring every click changed nothing that was measured (${a.stats.hits} hits against ${wrong.stats.hits}): the clicks are not reaching the fight` : !same ? `the same clicked fight played twice differed: ${sum(a)} | ${sum(b)}` : !seedMatters ? 'two seeds gave the same clicked fight' : a.violations.length ? `fairness: ${a.violations[0]}` :
+    `a fight aimed by clicking is the same twice (${a.result} at tick ${a.tick}, ${a.stats.hits} hits, wave ${a.wave}); another seed differs; with every click mirrored away it lands ${wrong.stats.hits} hits and differs, as it should`);
 }
 
 // dodge-spam: the dodge and the dash strike, mashed, must not make the hero safe

@@ -26,7 +26,7 @@ dependencies, no build step.
 - **Expanded bestiary & fairness**: Centipede, Owl, Scorpion, Cave Spider (*tocatl*), Underworld
   Bat (*tzinacan*), Elite variants, and **Xochitonal** — every attack telegraphed on the ground
   in reserved cochineal crimson (`DANGER`) well before impact, respecting tall stone cover.
-- See **D-50** in `docs/DECISIONS.md` for verified numbers, pixel-discipline audits (`0.2%–0.7%`
+- See **D-51** in `docs/DECISIONS.md` for verified numbers, pixel-discipline audits (`0.2%–0.7%`
   orphans, 100% on-palette), and open caveats.
 
 ## Run it
@@ -44,9 +44,9 @@ Then open http://127.0.0.1:5173/ (starts in the Bardo Threshold).
 | Key | Does |
 |---|---|
 | WASD or Arrows | move (also navigates Boon / Event / Smith menus) |
-| J or X | light attack chain (sword 3-hit, staff 3-hit, daggers 4-hit); confirm in menus |
-| K or C | heavy attack (commits; chains into branching finishers out of light cuts) |
-| Space, L or Shift | dodge (invulnerable frames; timed to a locked strike triggers **Ghost-Step** + Counter-Riposte; J on landing: dash strike) |
+| Left click, J or X | light attack chain (sword 3-hit, staff 3-hit, daggers 4-hit); a click cuts toward where it was made; confirm in menus |
+| Right click, K or C | heavy attack (commits; chains into branching finishers out of light cuts; Ctrl+click is a right click) |
+| Space, L or Shift | dodge (invulnerable frames; timed to a locked strike triggers **Ghost-Step** + Counter-Riposte; cut on landing: dash strike) |
 | E or Enter | interact (weapon pedestals, Bardo Smith, Chronicle Stone, shrines, mythic events, room exits, Tawny Dog Crossing) |
 | 1, 2, 3 | quick-pick boon cards, mythic event choices, or weapon tabs in modals (`Esc` closes hub modals) |
 | N | reduced motion: no shake or kick, softer flashes, halved hitstop holds |
@@ -62,7 +62,8 @@ A/B/RB/RT dodge, Start interact).
   (jump straight to any archetype); `?weapon=sword|staff|daggers` (start equipped with that weapon).
 - **Determinism & playback:** `?seed=7` fixes room layout, run graph, encounters, and offers;
   `?calm=1` spawns a quiet room with no enemies; `?paused=1` starts paused; `?demo=1` lets the
-  skilled bot play until a key is pressed; `?mute=1`; `?hud=0`; `?motion=reduced|full`.
+  skilled bot play until a click or key is pressed; `?mute=1`; `?hud=0` (hides HUD, chrome, and
+  aim reticle); `?motion=reduced|full`.
 - **Art, lighting & check switches:** `?view=final|lit|albedo|normal|height|emissive|light|occluders|shadow`;
   `?scale=N`; `?res=480x270`; `?fx=-shadows,-mist` (or `none` / `+name` for `shadows`, `ao`,
   `fill`, `spec`, `water`, `mist`, `glow`, `vignette`, `rim`); `?dither=`, `?herolight=1`,
@@ -76,7 +77,7 @@ A/B/RB/RT dodge, Start interact).
   it leaves out, and what is marked `OURS`.
 - `docs/OVERHAUL_SPEC.md`: shared Step 4 module interfaces, IDs, mood profiles, and invariants.
 - `docs/DECISIONS.md`: every design and art decision, with measured numbers and blind verdicts
-  (D-50 covers Step 4).
+  (D-50 covers mouse aim; D-51 covers Step 4).
 - `docs/FRAMEDATA.md`: generated combat frame data for all three weapons, combat mechanics,
   enemies, Xochitonal, and legacy arena waves (`node tools/framedata.mjs`).
 
@@ -84,14 +85,14 @@ A/B/RB/RT dodge, Start interact).
 
 | Command | What it does |
 |---|---|
-| `node tools/check.mjs` | Fifteen browser-free checks (art, palette, danger hue, tuning/FRAMEDATA, 200 rooms, overlay, walk, hero frames, stride, sword hand, input response, dodge-spam, dog, fight-check, 10-seed bots), each with a failing control. Run before calling anything done. |
+| `node tools/check.mjs` | Seventeen browser-free checks (art, palette, danger hue, tuning/FRAMEDATA, 200 rooms, overlay HUD + reticle, walk, hero frames, stride, sword hand, input response, mouse, click-replay, dodge-spam, dog, fight-check, 10-seed bots), each with a failing control. Run before calling anything done. |
 | `node tools/bots.mjs --seeds 200 --gate` | The challenge bar: skilled bot (`>=90%`) vs. four mashers (`<=10%`) over 200 seeds with zero fairness violations and deterministic replay. |
 | `node tools/fight-check.mjs` | Eleven fight invariant checks (fairness, lock timing, graze, dodge, mercy, tokens, release, recovery, replay, tall-stone cover, D-49 lunge path, Ghost-Step Counter-Riposte). |
 | `node tools/seen-check.mjs` | Frame-level fairness: verifies every hit on a non-dodging hero showed `DANGER` colour at the hero's feet beforehand (including through cover), with negative controls. |
 | `node tools/hero-check.mjs` | Twelve hero sprite checks (blade visibility, arm reach, smear alignment, 0 speckles, hit-sector arc, hood outline, heavy wind-up/arc, back-view silhouette separation `<0.70`, steady gaze, planted stride, `<2 ms` bake). |
 | `node tools/creature-sheet.mjs` | Bakes and validates all five creatures, elites, wall-bunched centipede poses, and Xochitonal boss sheets. |
-| `node tools/play-check.mjs --gl metal` | Real-time unpaused GPU playability check: boot time, live keyboard verbs, 15 s skilled-bot fight at 60 TPS, zero console errors. |
-| `node tools/capture.mjs --seed 7 --views final,shadow` | Headless Chromium WebGL captures stepped to an exact tick (`--query`, `--eval`, `--script`, `--name`, `--page`). |
+| `node tools/play-check.mjs --gl metal` | Real-time unpaused GPU playability check with real browser mouse & keyboard events (`--dpr 2` for Retina): boot time, 0 px click read-back at rest and panned, left/right click aiming, reticle cursor handoff, keyboard verbs, 15 s skilled-bot fight at 60 TPS, zero console errors. |
+| `node tools/capture.mjs --seed 7 --views final,shadow` | Headless Chromium WebGL captures stepped to an exact tick (`--query`, `--eval`, `--script`, `--name`, `--page`, plus `__game.input.click` & `__game.input.cursor`). |
 | `node tools/audit.mjs frame.png --gate` | Pixel-discipline gate: 100% on-palette, `<1%` orphan pixels, 0 stray `DANGER` pixels, value bands (`--grey`, `--notan`). |
 | `node tools/clip.mjs --from 3900 --ticks 720 --sound` | Stepped fight film with optional offline tick-locked procedural Web Audio (`--slow`, `--strip`, `--sound`). |
 | `node tools/tour.mjs` / `tour-script.mjs` | Hero turnaround film covering every verb in all eight facings. |
