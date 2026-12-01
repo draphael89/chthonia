@@ -761,3 +761,45 @@ Targets, written before the change:
    rule, per facing: if both judges prefer the old legs, that facing goes back to the old
    stride and its slip is reported as a miss.
 East, west and the four diagonals are not touched in this pass; their numbers are above.
+
+*Round 1, at `4a5944f`: the plant holds and the legs lose.* What was built: a cadence per
+facing (south and north 1.25, the review's 20.48 px cycle) and, for those two facings, feet
+that carry the weight for four drawings and move back by exactly what the body moves forward,
+reaching 12.6 units ahead seen from in front and trailing 13.2 seen from behind. The review's
+own study reached 11.8.
+- Against targets 1 to 4: south 2.0 and 3.0 px, north 3.0 and 2.0 (on open floor 3.0, 3.0,
+  3.0, 2.0), the boot shown on every tick of the support and 4 px of it or more on the last
+  drawing. 16 of 376 drawings changed (the run in facings 0 and 4), head and hood the same
+  pixels in the same place in all 16, positions identical tick for tick, east, west and
+  south-east showing the same drawing on every tick. Met.
+- Target 5, the judges (a fresh Claude worker; Neon, which timed out once on fourteen images
+  and answered ten on a second call):
+  - *The marks,* Claude only: new "stays, 1 px" south and north; old "slides, 5 px" south and
+    "creeps, 4 px" north. The plant reads.
+  - *Old against new, four pairs and an identical pair as a control* (both judges called the
+    control the same). Neon: old in 8 of 8 answers, confidence 9 and 10. Claude: old on the
+    south strip, new on the south contact, the north strip and the north last support.
+    Their reasons agree where they overlap: the new leg is "an ~11 px vertical stilt" against
+    "a believable ~7 px", its boot "plunging several pixels past the cast shadow", "a rigid
+    column with no knee". The worker hashed the two control files and saw they match each
+    other; it says it did not use that.
+- The reasons, as numbers (old, then round 1): leg showing below the coat, 9 rows and 11
+  seen from in front, 5 and 11 from behind; the boot's lowest row past the shadow's lower
+  edge, 1 row and 3 in front, 0 and 4 behind; the leg stretched to 0.90 of its length and to
+  1.51 and 1.66. The stride that plants the boot is the stride that turns the leg into a
+  stilt, and that was the review's study's proportion too.
+
+*One fix round. Its targets and its rule, written before it is drawn.* The plant needs 2.56
+px of foot travel per drawing. If the weight is carried for three drawings (contact, weight
+over, toe-off) and both feet are off the floor for one in between, the foot's travel on the
+floor is 5.12 px, less than the old stride's whole 5.8, so the reach need not grow.
+- Numbers the candidate must meet together, per facing: the unchanged `plant` check (3 px,
+  the boot shown, a toe on the last drawing); the leg stretched to no more than 1.10 of its
+  length; the boot's lowest row no more than 1 row past the shadow's lower edge; leg showing
+  below the coat no more than 2 rows over the old stride's. If no stride meets them
+  together in a facing, that is the finding for that facing and it is not filmed.
+- The rule, which also judges round 1: a new stride stays in a facing only if neither judge
+  prefers the old legs in most of that facing's answers. By it round 1's stride is out in
+  both facings (Neon, 4 of 4 in each). The candidate is judged against the old stride the
+  same way, by a fresh worker and Neon. A facing where it fails goes back to the old feet
+  and cadence, and `plant` reports that facing as a miss. The round stops there.
