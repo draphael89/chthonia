@@ -31,6 +31,13 @@
 //              colour on any pixel the stone hides from the scorpion and agrees pixel for
 //              pixel with the blade's own path test; controls: with the cover taken away the
 //              sheltered hero is hurt, and with the shade taken off the shape the wedge is painted
+//              after a sweep the stone caught, the scorpion stands open for its whole recovery
+//              without moving or turning, then comes round the rock and does not wind up
+//              again until its whole body sees the hero; holding still, that second sweep
+//              takes 24; a dodge toward it four ticks before the strike and a cut on landing
+//              leaves the hero whole and takes 12; on open clay the sweep still lands on
+//              tick 58 and the owl's stoop on 57; control: with that response switched off a
+//              second wind-up begins from behind the stone
 //              and the blocked swing's arc is not drawn across the stone: every pixel of the
 //              heavy's arc that the outcrop covers is left out; control: with the outcrop not
 //              marked tall, the arc is drawn across it
@@ -210,12 +217,13 @@ function run(S, e, n = 220, each = () => still) { let k = 0; while (k++ < n && !
       const room = buildRoom(seed); if (o.strip) room.cover.fill(0);
       const S = createSim({ seed, room, waves: false }); S.player.place(hero[0], hero[1]); S.phase = 'fight';
       const e = spawnEnemy(S.nextId++, kind, foe[0], foe[1], createRng(3)); e.state = 'idle'; e.age = 999; e.cooldown = 0; S.enemies.push(e);
-      let strikes = 0, T = null;
+      let strikes = 0, T = null, hurtAt = -1;
       for (let t = 0; t < 160 && !(strikes && e.state === 'recover'); t++) {
         S.step(still); strikes += S.events.filter((x) => x.type === 'strike').length;
+        if (hurtAt < 0 && S.events.some((x) => x.type === 'hurt')) hurtAt = t + 1;
         if (e.tele?.locked && !T) { T = { ...e.tele }; if (o.at) S.player.place(o.at[0], o.at[1]); }
       }
-      return { hp: S.hp, strikes, T, S, room, broke: S.violations.length };
+      return { hp: S.hp, strikes, T, S, room, broke: S.violations.length, hurtAt };
     };
     const sweep = ENEMIES.scorpion.attack.damage, stoop = ENEMIES.owl.attack.damage, hp0 = HERO_STATS.hp;
     const sb = attack('scorpion', ...behind), so = attack('scorpion', ...open), ob = attack('owl', behind[0], [behind[0][0], behind[0][1] - 45]), sc = attack('scorpion', ...behind, { strip: true });
@@ -227,6 +235,35 @@ function run(S, e, n = 220, each = () => still) { let k = 0; while (k++ < n && !
     if (sc.hp !== hp0 - sweep) problems.push(`seed ${seed}: with the cover taken away the sweep still left the sheltered hero on ${sc.hp}, so this check proves nothing`);
     if (sb.broke + so.broke + ob.broke) problems.push(`seed ${seed}: a fairness rule was broken in the sweep cases`);
     if (low) { const r = attack('scorpion', ...low); if (r.hp !== hp0 - sweep) problems.push(`seed ${seed}: behind a low stone the sweep left ${r.hp}`); }
+    if (so.hurtAt !== 58) problems.push(`seed ${seed}: on open clay the sweep hurt on tick ${so.hurtAt} (58 before the scorpion learned anything)`);
+    if (ob.hurtAt !== 57) problems.push(`seed ${seed}: the owl's stoop hurt the sheltered hero on tick ${ob.hurtAt} (57)`);
+    // ---- the scorpion's one response to a sweep the stone caught (D-48): the review's staging, the hero behind the outcrop
+    /** `input(t)`: what the player does each tick (stands still unless given); `dull`: the response switched off, as it was before */
+    const stand = (o = {}) => {
+      const S = createSim({ seed, room: buildRoom(seed), waves: false }); S.player.place(behind[0][0], behind[0][1]); S.phase = 'fight';
+      const e = spawnEnemy(S.nextId++, 'scorpion', behind[1][0], behind[1][1], createRng(3)); e.state = 'idle'; e.age = 999; e.cooldown = 0; S.enemies.push(e);
+      const g = { teles: [], strikes: [], hurts: [], open: [], blind: 0 };
+      for (let t = 1; t <= 330; t++) {
+        if (o.dull) e.wary = false;
+        S.step(o.input ? o.input(t) : still);
+        for (const ev of S.events) { if (ev.type === 'tele') { g.teles.push(t); if (g.teles.length > 1 && !S.sight(e)) g.blind++; } if (ev.type === 'strike') g.strikes.push(t); if (ev.type === 'hurt') g.hurts.push(t); }
+        if (e.state === 'recover' && g.strikes.length === 1) g.open.push(`${e.x},${e.y},${e.facing}`);
+      }
+      return { ...g, hp: S.hp, foe: e.hp, at: [e.x, e.y] };
+    };
+    const wait = stand(), dull = stand({ dull: true });
+    if (wait.strikes[0] !== 57 || wait.hurts.some((t) => t < (wait.strikes[1] ?? 999))) problems.push(`seed ${seed}: the first sweep at the sheltered hero struck on tick ${wait.strikes[0]} and hurt on ${wait.hurts[0]}`);
+    if (wait.open.length !== ENEMIES.scorpion.attack.recovery || new Set(wait.open).size !== 1) problems.push(`seed ${seed}: after the caught sweep the scorpion stood open for ${wait.open.length} ticks in ${new Set(wait.open).size} places or facings (its whole recovery, ${ENEMIES.scorpion.attack.recovery}, in one)`);
+    if (wait.teles.length < 2) problems.push(`seed ${seed}: the scorpion never came round to sweep again, so its response is untested`);
+    else {
+      if (wait.blind) problems.push(`seed ${seed}: ${wait.blind} wind-up(s) after the first began with the stone still in the scorpion's line`);
+      if (wait.hp !== hp0 - sweep || wait.hurts[0] !== wait.strikes[1] + 1) problems.push(`seed ${seed}: holding still, the hero is on ${wait.hp} and was hurt on tick ${wait.hurts[0]} (the second sweep struck on ${wait.strikes[1]})`);
+      const press = wait.strikes[1] - 4, toward = { x: Math.sign(wait.at[0] - behind[0][0]), y: 0 };
+      const dodge = stand({ input: (t) => ({ axis: t >= press && t < press + 14 ? toward : { x: 0, y: 0 }, dodge: t === press, attack: t === press + 12 }) });
+      if (dodge.hp !== hp0 || dodge.foe !== ENEMIES.scorpion.hp - 12) problems.push(`seed ${seed}: a dodge toward the scorpion on tick ${press} and a cut on landing left the hero on ${dodge.hp} and the scorpion on ${dodge.foe}`);
+      enemySaid.push(`seed ${seed}: after the caught sweep the scorpion stands open ${wait.open.length} ticks, comes round and winds up again on tick ${wait.teles[1]} with a clear line; holding still costs ${hp0 - wait.hp} on tick ${wait.hurts[0]}; a dodge toward it on tick ${press} and a cut on landing leaves the hero on ${dodge.hp} and the scorpion on ${dodge.foe}`);
+    }
+    if (dull.teles.length < 2 || !dull.blind) problems.push(`seed ${seed}: with the response switched off no second wind-up began from behind the stone, so this check proves nothing`);
     // the shoulder: a row of spots across the edge of the shade, each stood on from the lock; hurt exactly where the spot is in the shape
     let rowHurt = 0, rowSafe = 0, rowWrong = 0, rowY = -1;
     for (let y = behind[0][1] + 3; y <= behind[0][1] + 12 && !(rowHurt >= 3 && rowSafe >= 3); y++) {

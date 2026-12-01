@@ -77,6 +77,27 @@ export function createSim(o) {
     }
     return { cx, cy, x0, y0, w, hid };
   };
+  /**
+   * Can this enemy see the hero with its whole body: a straight path on the ground from its
+   * middle and from both edges of its body to where the hero stands, none of them crossing cover?
+   * (What a sweep needs before it is worth winding up again; D-48.)
+   */
+  const blocker = (e) => {
+    const r = ENEMIES[e.kind].r, dx = player.x - e.x, dy = player.y - e.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
+    return coverBetween(e.x, e.y, player.x, player.y) ?? coverBetween(e.x + nx * r, e.y + ny * r, player.x, player.y) ?? coverBetween(e.x - nx * r, e.y - ny * r, player.x, player.y);
+  };
+  const sight = (e) => !blocker(e);
+  /**
+   * Which way should this enemy step sideways to get the stone out of its line to the hero? +1 or -1
+   * along the left-hand perpendicular of that line: the side on which a spot it could stand on has
+   * a clear line soonest. 0 when neither side clears within reach.
+   */
+  const sideToClear = (e) => {
+    const dx = player.x - e.x, dy = player.y - e.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
+    const clear = (s, k) => { const x = e.x + nx * s * k, y = e.y + ny * s * k; return !solidAt(Math.round(x), Math.round(y)) && !coverBetween(x, y, player.x, player.y); };
+    for (const k of [6, 12, 18, 24, 32, 40]) { const a = clear(1, k), b = clear(-1, k); if (a || b) return a ? 1 : -1; }
+    return 0;
+  };
   /** walking distance from the room's entrance: the open bank, as against the pockets behind stones and reeds */
   const mainGround = nav.flood(room.sockets.entrance.x, room.sockets.entrance.y);
   /** walking distances to the hero, redone when the hero changes cell */
@@ -104,6 +125,8 @@ export function createSim(o) {
     coverBetween,
     /** what tall stone shelters from a sweep round a point (the tools time it and check it) */
     shadeAt,
+    /** whether an enemy sees the hero with its whole body clear of cover (tools) */
+    sight,
   };
   const emit = (ev) => S.events.push(ev);
 
@@ -240,7 +263,7 @@ export function createSim(o) {
     const world = {
       tick: S.tick, hero: player, heroOpen: S.phase === 'fight', tokens: S.tokens, rng, solidAt,
       path: (e) => nav.downhill(heroFlood, e.x, e.y),
-      bounds: { w: room.w, h: room.h }, emit, hitHero: hurtHero, shadeAt,
+      bounds: { w: room.w, h: room.h }, emit, hitHero: hurtHero, shadeAt, sight, sideToClear,
     };
     for (const e of S.enemies) updateEnemy(e, world);
     // turns: one grant a tick at most, to whoever has waited longest (ties to the older enemy), and

@@ -4,7 +4,7 @@
 // DOM-free and deterministic: the page and the bots run the same code.
 
 import { ENEMIES, TOKENS } from './fight-tuning.js';
-import { telegraphAt } from './telegraph.js';
+import { telegraphAt, shadedAt } from './telegraph.js';
 
 const TAU = Math.PI * 2;
 const unit = (x, y) => { const l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
@@ -22,6 +22,8 @@ export function spawnEnemy(id, kind, x, y, rng) {
     wants: false, waited: 0, along: 0,
     /** the attack in progress: its drawn shape, when it locked, and whether it has landed */
     tele: null, landed: false, dead: 0,
+    /** its last sweep was caught by tall stone (the hero in reach, and in the stone's shade): it comes round before it sweeps again */
+    wary: false, caught: false, side: 0,
   };
 }
 
@@ -45,7 +47,7 @@ function shapeFor(e, d, dir, at, w) {
  * @param {ReturnType<typeof spawnEnemy>} e
  * @param {{ tick: number, hero: { x: number, y: number }, heroOpen: boolean, tokens: { max: number, held: Set<number>, lastStart: number },
  *   rng: any, solidAt: (x: number, y: number) => boolean, bounds: { w: number, h: number }, emit: (ev: any) => void,
- *   shadeAt?: (x: number, y: number, r: number) => any,
+ *   shadeAt?: (x: number, y: number, r: number) => any, sight?: (e: any) => boolean, sideToClear?: (e: any) => number,
  *   hitHero: (e: any, from: number[]) => void }} w
  */
 export function updateEnemy(e, w) {
@@ -78,6 +80,32 @@ export function updateEnemy(e, w) {
     if (--e.strafeT <= 0) { e.strafe = -e.strafe; e.strafeT = w.rng.int(60, 150); }
     let mx = 0, my = 0;
     const ready = e.cooldown === 0 && e.age >= TOKENS.fresh;
+    // One sweep into stone teaches it. It does not swing at the rock again: it comes round a
+    // shoulder by the way a walker would (the cooldown runs while it walks), and it asks for its
+    // next turn only when its whole body has a clear line to the hero, so the player sees it
+    // clear the edge before the tail goes up. Having come round it stands its ground: no
+    // circling back behind the stone, no backing off.
+    if (e.wary) {
+      const sees = w.sight ? w.sight(e) : true;
+      if (!sees) {
+        // far off it takes the walker's path round. Close in, that path has nothing more to say (it is
+        // beside the hero with a corner of stone still in the line): it steps sideways, the way that
+        // clears the stone soonest, and keeps to that way until it can see or is far off again
+        if (e.side && dist > 40) e.side = 0;
+        let way = e.side || dist <= 24 ? null : w.path(e);
+        if (!way) { e.side ||= (w.sideToClear ? w.sideToClear(e) : 0) || 1; way = [-toHero[1] * e.side, toHero[0] * e.side]; }
+        mx = way[0]; my = way[1];
+      } else {
+        e.side = 0;
+        if (dist > a.range - 4) { mx = toHero[0]; my = toHero[1]; }
+      }
+      const fromX = e.x, fromY = e.y;
+      move(mx * sp, my * sp);
+      if (e.side && e.x === fromX && e.y === fromY) e.side = -e.side;         // that way is walled: the other
+      e.waited++;
+      e.wants = sees && ready && w.heroOpen && dist <= a.range;
+      return;
+    }
     // when its turn could come, it closes to striking distance instead of idling out of reach forever
     // when it has to come to the hero it walks the way round (w.path), not into the shelf
     if (dist > far || (ready && dist > a.range - 4)) { const way = (!d.flies && dist > 28 && w.path(e)) || toHero; mx = way[0]; my = way[1]; }
@@ -126,7 +154,13 @@ export function updateEnemy(e, w) {
     if (!e.landed && reached && telegraphAt(T, w.hero.x, w.hero.y) >= 0) {
       e.landed = true; w.hitHero(e, a.shape === 'circle' ? [T.x, T.y] : [e.px, e.py]);
     }
-    if (e.t >= a.active) { release(); e.tele = null; go('recover'); if (a.shape === 'circle' && !a.self) e.z = 0; }
+    // a sweep the stone caught: the hero was in reach and in the stone's shade as it struck
+    if (a.self && e.t === 1 && Math.hypot(w.hero.x - T.x, w.hero.y - T.y) <= T.r && shadedAt(T, w.hero.x, w.hero.y)) e.caught = true;
+    if (e.t >= a.active) {
+      // caught: it has learned, and comes round. A sweep with nothing in its way, hit or miss, and it fights as before
+      if (a.self) { e.wary = e.caught && !e.landed; e.caught = false; e.side = 0; }
+      release(); e.tele = null; go('recover'); if (a.shape === 'circle' && !a.self) e.z = 0;
+    }
     return;
   }
 
@@ -162,7 +196,7 @@ export function strikeEnemy(e, hit, dir, w) {
     return true;
   }
   // only a blow at least as heavy as its poise breaks an attack it has begun
-  if (heavy && e.state === 'tele') { if (e.token) { e.token = false; w.tokens.held.delete(e.id); } e.tele = null; e.state = 'stagger'; e.t = 0; }
+  if (heavy && e.state === 'tele') { if (e.token) { e.token = false; w.tokens.held.delete(e.id); } e.tele = null; e.state = 'stagger'; e.t = 0; e.wary = false; e.caught = false; e.side = 0; }
   return false;
 }
 

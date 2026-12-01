@@ -572,6 +572,16 @@ export function createGame(o) {
         render: { ...renderer.stats }, fx: { ...renderer.fx },
       };
     },
+    /** for each living enemy: the share (0..1) of its drawing that props standing in front of it cover (tools) */
+    foesHidden() {
+      return sim.enemies.filter((e) => e.state !== 'dead').map((e) => {
+        const size = CREATURE_SIZE[e.kind], [anim, frame] = enemyDrawing(e), buf = creatureBuf(e.kind, anim, frame, e.facing), x = Math.round(e.x) - size.ox, y = Math.round(e.y - e.z) - size.oy;
+        const front = propSprites.filter((p) => p.sortY > e.y && p.x < x + buf.w && p.x + p.buf.w > x && p.y < y + buf.h && p.y + p.buf.h > y);
+        let n = 0, hid = 0;
+        for (let v = 0; v < buf.h; v++) for (let u = 0; u < buf.w; u++) { if (!buf.covered(u, v)) continue; n++; if (front.some((p) => p.buf.covered(x + u - Math.round(p.x), y + v - Math.round(p.y)))) hid++; }
+        return { kind: e.kind, state: e.state, x: Math.round(e.x), y: Math.round(e.y), hidden: n ? Math.round((hid / n) * 100) / 100 : 0 };
+      });
+    },
     /** the one-shots played since the last call, as [tick, name] (tools) */
     heard() { return heard.splice(0); },
     /** pause and advance exactly n ticks */

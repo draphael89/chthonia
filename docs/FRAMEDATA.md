@@ -103,7 +103,10 @@ the hero until it **locks**, then never moves; it hurts only inside what is draw
 - In recovery an enemy cannot move, turn or attack.
 - Cover and the three attacks. The scorpion's sweep goes along the ground: the part of its circle
   that stone at least 18 px tall hides from the scorpion's centre (one straight path on the ground,
-  no flank rays) is neither drawn nor able to hurt. The owl's stoop comes from above and reaches
+  no flank rays) is neither drawn nor able to hurt. A sweep the stone catches (the hero in reach and
+  in its shade at the strike) buys the scorpion's whole recovery; after it the scorpion does not
+  sweep at the stone again: it walks round, and winds up only when its whole body has a clear line
+  to the hero. The owl's stoop comes from above and reaches
   behind any stone. The centipede's lunge is its body, which stops at stone; its lane is still
   drawn through.
 
