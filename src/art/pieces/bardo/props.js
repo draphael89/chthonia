@@ -178,12 +178,12 @@ registerArt({
       // threads from the underside
       for (let k = 0; k < Math.round(rx * 0.42); k++) tips.push({ x: Math.round(px + rng.range(-0.8, 0.8) * rx), y: Math.round(py + ry * rng.range(0.55, 0.9)), len: rng.int(4, big ? 11 : 8), bud: rng.chance(0.4) });
     };
-    const lean = side * (big ? 7 : 5), forkX = cx + lean, forkY = base - (big ? 40 : 30);
+    const lean = side * (big ? 7 : 5), forkX = cx + lean, forkY = base - (big ? 37 : 27);
     limb(cx, base, forkX, forkY, -side * 2, big ? 6 : 4.4, 3.2);
     for (const dx of [-4, 3]) b.rect(cx + dx, base - 1, 2, 2, (x, y) => ({ c: R('umber', dx < 0 ? 3 : 0), h: up(y), n: [dx < 0 ? -0.4 : 0.4, 0.3] }));   // roots
     const masses = big
-      ? [[-side * 19, -54, 14, 7], [side * 15, -65, 15, 7.5], [side * 23, -44, 10, 5.4], [-side * 3, -80, 12, 6], [-side * 9, -67, 9, 5]]
-      : [[-side * 13, -42, 11, 5.6], [side * 12, -52, 12, 6], [-side * 1, -65, 9, 4.8]];
+      ? [[-side * 19, -50, 14, 7], [side * 15, -60, 15, 7.5], [side * 23, -40, 10, 5.4], [-side * 3, -74, 12, 6], [-side * 9, -62, 9, 5]]
+      : [[-side * 13, -37, 11, 5.6], [side * 12, -47, 12, 6], [-side * 1, -58, 9, 4.8]];
     for (const [dx, dy] of masses) limb(forkX, forkY, cx + dx * 0.84, base + dy + 3, -side * 1.4, 2.8, 2);
     for (const [dx, dy, rx, ry] of [...masses].sort((m1, m2) => m1[1] - m2[1])) mass(cx + dx, base + dy, rx, ry);
     for (const t of tips) {
@@ -313,7 +313,8 @@ registerArt({
     const sp = (c, n = [0, 0.3], e = 0) => (x, y) => ({ c, h: up(y), n, e });
     const key = {
       o: sp(R('petal', 0)),
-      h: sp(R('ash', 4), [-0.2, 0.2]), H: sp(R('ash', 2), [0.3, 0.3]),
+      // the hood is the robe's own cloth, a step darker: the traveller's is the only pale head by the fire
+      h: sp(R('petal', 3), [-0.2, 0.2]), H: sp(R('petal', 1), [0.3, 0.3]),
       f: sp(R('umber', 7)), d: sp(R('umber', 5)), e: sp(R('indigo', 1)),
       L: sp(R('petal', 4), [-0.4, 0.3]), r: sp(R('petal', 3)), R: sp(R('petal', 2), [0.4, 0.3]),
       g: sp(R('gold', 4)), m: sp(R('indigo', 1)),

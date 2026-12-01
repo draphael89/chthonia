@@ -1599,3 +1599,12 @@ awe-inspiring".
 
 Evidence (keys, answers and judged frames for rounds 1 to 9):
 `~/Outbox/2026-12-01-chthonia-bardo-hub/evidence/`.
+
+*The user's choice.* Shown both candidates side by side with each judge's verdict, and the other
+two builds beside them, the user answered: "Pass ten". `bardo` holds pass ten again from the
+commit after this one (the four source files as tagged `hub-t10`, their frames checked against
+the judged ones: 0 pixels differ in each of the three views; `check.mjs` 19 of 19; the river
+bank's frame unchanged), and the lore rows describe it. Pass six stays as tag `hub-t6`. What
+the Claude judge held against pass ten is still true of it and is the first thing to test, one
+change at a time, against `hub-t10`: "the flames throw no light at all at their feet", and
+"everything sits at one purple value".
