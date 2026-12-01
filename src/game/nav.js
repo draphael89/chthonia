@@ -1,7 +1,8 @@
 // Finding the way around things. The room is cut into 8 px cells; a flood from a goal gives
 // every open cell its walking distance to that goal, and walking downhill on those numbers is
-// a path. Enemies use a flood from the hero to come around the shelf and the stones instead of
-// pushing against them; the bots use a flood from their target for the same reason.
+// a path. Enemies use a flood from the hero to come around monoliths, islets and stones
+// instead of pushing against them; bots and spawn validators use the same grid.
+// DOM-free and deterministic.
 
 /** @param {{ w: number, h: number, solid: Uint8Array }} room */
 export function buildNav(room, cell = 8) {
@@ -29,7 +30,7 @@ export function buildNav(room, cell = 8) {
     flood(x, y) {
       const dist = new Int32Array(gw * gh).fill(-1), start = cellOf(x, y);
       if (start < 0) return dist;
-      // a small Dijkstra over two step costs (10 straight, 14 diagonal), as two queues by cost
+      // a small Dijkstra over two step costs (10 straight, 14 diagonal), as buckets by cost
       const buckets = [[start]]; dist[start] = 0;
       for (let c = 0; c < buckets.length; c++) {
         const q = buckets[c]; if (!q) continue;
@@ -52,6 +53,57 @@ export function buildNav(room, cell = 8) {
       const gx = Math.floor(x / cell), gy = Math.floor(y / cell);
       const ok = (X, Y) => X >= 0 && Y >= 0 && X < gw && Y < gh && open[Y * gw + X] === 1 && dist[Y * gw + X] >= 0;
       return ok(gx, gy) && (r <= 8 || (ok(gx + 1, gy) && ok(gx - 1, gy) && ok(gx, gy + 1) && ok(gx, gy - 1)));
+    },
+    /** world coordinates of the nearest open cell centre to (x, y), or null if none within maxR cells */
+    nearestOpen(x, y, maxR = 6) {
+      const gx = Math.max(0, Math.min(gw - 1, Math.floor(x / cell))), gy = Math.max(0, Math.min(gh - 1, Math.floor(y / cell)));
+      if (open[gy * gw + gx]) return { x: gx * cell + (cell >> 1), y: gy * cell + (cell >> 1) };
+      let best = null, bestD = 1e9;
+      for (let r = 1; r <= maxR; r++) {
+        for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
+          if (Math.abs(i) !== r && Math.abs(j) !== r) continue;
+          const X = gx + i, Y = gy + j;
+          if (X < 0 || Y < 0 || X >= gw || Y >= gh || !open[Y * gw + X]) continue;
+          const cx = X * cell + (cell >> 1), cy = Y * cell + (cell >> 1);
+          const d = (cx - x) ** 2 + (cy - y) ** 2;
+          if (d < bestD) { bestD = d; best = { x: cx, y: cy }; }
+        }
+        if (best) return best;
+      }
+      return null;
+    },
+    /** is any open cell within `rad` pixels of (x, y) reachable in `dist`? (used for exits & interactables) */
+    isReachable(dist, x, y, rad = 12) {
+      const rCells = Math.max(1, Math.ceil(rad / cell));
+      const gx = Math.max(0, Math.min(gw - 1, Math.floor(x / cell))), gy = Math.max(0, Math.min(gh - 1, Math.floor(y / cell)));
+      for (let j = -rCells; j <= rCells; j++) for (let i = -rCells; i <= rCells; i++) {
+        const X = gx + i, Y = gy + j;
+        if (X < 0 || Y < 0 || X >= gw || Y >= gh || !open[Y * gw + X] || dist[Y * gw + X] < 0) continue;
+        const cx = X * cell + (cell >> 1), cy = Y * cell + (cell >> 1);
+        if (Math.hypot(cx - x, cy - y) <= rad + cell * 0.5) return true;
+      }
+      return false;
+    },
+    /** sample up to `count` well-spaced reachable open coordinates using a deterministic rng */
+    findOpenSpots(dist, count, rng, opts = {}) {
+      const minHero = opts.minHero ?? 48, minApart = opts.minApart ?? 28, r = opts.radius ?? 0;
+      const hx = opts.hero?.x ?? -999, hy = opts.hero?.y ?? -999;
+      const candidates = [];
+      for (let gy = 1; gy < gh - 1; gy++) for (let gx = 1; gx < gw - 1; gx++) {
+        const cx = gx * cell + (cell >> 1), cy = gy * cell + (cell >> 1);
+        if (cx < 20 || cx > room.w - 20 || cy < 20 || cy > room.h - 16) continue;
+        if (!this.reaches(dist, cx, cy, r)) continue;
+        if (Math.hypot(cx - hx, cy - hy) < minHero) continue;
+        candidates.push({ x: cx, y: cy });
+      }
+      const chosen = [];
+      for (let k = 0; k < count && candidates.length; k++) {
+        const idx = rng ? rng.int(0, candidates.length - 1) : 0;
+        const pick = candidates.splice(idx, 1)[0];
+        if (chosen.every((p) => Math.hypot(p.x - pick.x, p.y - pick.y) >= minApart)) chosen.push(pick);
+        else k--;
+      }
+      return chosen;
     },
     /** from (x, y), the unit direction that walks downhill on a flood; null at the goal or if cut off */
     downhill(dist, x, y) {
