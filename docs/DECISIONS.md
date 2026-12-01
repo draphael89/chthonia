@@ -1351,3 +1351,69 @@ are `check.mjs rooms`'s 200 (`hashInts(0xc0ffee, s)`).
    waking the bank.
 A target missed is reported with its number. It is not leave to retune the waves or the enemies
 in this step.
+
+*D-51, what was built (`60d9aa7`, `c3b835f`, `d2e8ac6`).* All five targets were met; nothing was
+retuned.
+- *The numbers chosen.* The bank wakes within 64 px of the fire, or anywhere east of it; the first
+  wave rises 90 ticks after; the crossing fades the picture for 45 ticks, and it stays dark until
+  the next descent begins. All three are in `DESCENT` in `src/game/fight-tuning.js` and in
+  `docs/FRAMEDATA.md`. The spawn rule's distance is now one function (`fireReach`) that both rules
+  call; where things rise has not changed.
+- *The dog.* The fight owns it and reports its sounds as events; the page draws that dog and plays
+  them. In a descent a traveller on the approach before the bank is quiet is noticed (the ear) and
+  not welcomed. Crossing needs the dog standing at the edge: a press while it is still getting up
+  is not kept. The dog now starts again with each descent, so the arrival sound is heard once a
+  run, where before it was heard once a page. In a calm room `interact` does nothing.
+- *The bots' route.* The bots chase enemies as before, but walking to the fire and to the landing
+  uses a new walker: straight where the feet can go straight, else at the farthest cell of the
+  flood's chain that the feet can reach in a line, else the nearest way round the stone's face, in
+  any direction a stick gives. The chase, used for the route, rocked between two cells against the
+  pyre on 3 of the 200 gate seeds and stood against a small stone on a 4th; with the walker, 900
+  starts at random places on 60 seeds all reached the landing, the slowest in 321 ticks.
+- *Calm rooms are unchanged.* Byte for byte: the first frame of `?calm=1` and the frame after the
+  capture tool's default walk, seeds 7 and 21, and `tour-script`'s output, before and after.
+
+Targets, measured on the final tree:
+1. Hit. On the gate's 200 seeds the skilled bot crosses on 99.0% (median 181 s, 66 of 100 health
+   left; both losses in wave 12; the bank woke at a median 0.9 s). The mashers cross on 0, 0, 3.0
+   (dash) and 0%. No fairness violation, no run that never ended, the same seed twice identical.
+   Before this step, on the same seeds, the bar read 99.5% and 4% (D-50).
+2. Hit. Standing at the arrival for 1,200 ticks, nothing rose on 200 of 200 room seeds, the
+   hero's feet clear and facing east on all of them. Control: with the arrival moved beside the
+   fire the bank woke on every seed, on tick 1.
+3. Hit. No run was won without twelve waves cleared and the crossing: 0 of the 204 runs won on the
+   gate (198 skilled, 6 dash), and the skilled bot's runs in `check.mjs crossing`. Control: with the
+   bank made quiet on the first tick, the sprinter crossed on all 200 seeds and every one of those
+   wins was caught.
+4. Hit. The sprinter (to the landing, interact on every tick) finished 0 of the gate's 200 seeds;
+   it died on all 200, in wave 1, and the dog never left its seat for it while the bank fought. The
+   bank woke by tick 78 at the latest. Control: as in 3, made quiet it crosses on 200 of 200.
+5. Hit. No route the hero's feet can walk, pixel by pixel, from the arrival to the landing keeps
+   clear of what wakes the bank, on 200 of 200 room seeds. Control: with the rule cut to the
+   fire's reach alone, without "or east of it", a route round the fire exists on 193 of 200.
+   (So the east clause is what closes the bank; the reach alone would not.)
+Broken on purpose, once each, and put back: the wake rule without its east clause fails
+`crossing` (193 routes); a dog that welcomes mid-fight fails `crossing` (200 seeds).
+
+Gates on the final tree: `check.mjs` 19 of 19 (`arrival` and `crossing` are new; `dog` reads the
+fight's own dog and gives the same ticks as before, 142 and 141; `click-replay` won at tick
+11,249 with 225 hits and now fails if nothing was fought); `fight-check` 11 of 11 (`replay` now
+fails if nothing was fought: wave 6, 64 hits in its 4,000 ticks); `hero-check` passes; the
+200-seed gate passes; `seen-check` 13 hits on the masher, 13 seen, 0 of 13 with telegraphs off,
+both runs woke the bank and reached wave 7; `play-check --gl metal` and `--dpr 2` pass, with the
+first second at the arrival and nothing risen, and the stepped journey of attempt 1 crossing at
+tick 10,731 after 12 waves, then one press of J beginning attempt 2 at the arrival with no
+enemies; `tour-script` passes.
+
+The first frame. D-42's cold reader found a hero at the west edge "fourth or fifth". Two
+arrivals were filmed on the real first frame of a descent, seeds 7 and 21, and not judged by me:
+(a) the west entrance (30,142), and (b) (78,148), the first point along the room's worn path
+within 100 px of the fire's light (the path's first four points do not depend on the seed, so it
+is the same point on every seed; it is 99 px from the fire on the wake's measure, against 64).
+`out/arrival/{a,b}-seed{7,21}-final.png`, and the page around each as `-page.png`. `?arrival=x,y`
+moves the socket for a capture; the room's socket is still the entrance.
+
+Open. Which arrival reads, for a fresh observer. Nothing in the picture says where to go but the
+status line ("A fire burns to the east") and the fire itself. The crossing is a fade to black and
+a line of text: there is nothing to see of the dog and the traveller going over. `check.mjs` now
+takes about 27 s, from 13. The clicking bot was not run on 200 seeds of the descent.
