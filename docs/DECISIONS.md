@@ -1299,6 +1299,12 @@ approved by the user with step 1 of the plan the same day; it is theirs to overt
 - *Not judged, not felt.* The reticle's look: two frames were captured (over firelit clay, over
   dark water) and nobody but me has seen them. Nobody has played with the mouse. The step stops
   here for the user's fifteen minutes; what they say goes in below this line.
+- *Played (the user, 2026-12-01).* "Combat feels clean." Said after playing this branch with
+  the mouse, and with it the word to put it on `main`, and a standing one: "Generally we can
+  just push to main". Nothing was said on the four things asked (whether the snap to eight
+  directions ever swings somewhere unmeant, the dodge following the keys and not the mouse,
+  holding a button to repeat, finding the reticle against the fire), so those stay open, and
+  the reticle's look is still unjudged by a blind reader.
 - *Open.* The clicking bot loses 2.5 points to the one on aim assist and takes 48 more hits; not
   looked into. Holding a button does not repeat a swing. Pull request 1 also numbers its
   entries from D-50; if both ever land, one set is renumbered.
