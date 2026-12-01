@@ -162,7 +162,7 @@ function centipedePose(anim, k) {
   }
   // collapse: rolled flat and wide in a slack C, legs splayed, head on the ground, eyes dark
   const down = { ...base, zc: 0.8, flat: 0.6, wide: 1.25, legOut: 6.4, legKnee: 0.3, sweep: 0, hd: 'spine', tilt: -0.7, fang: 0, ant: 0.2, eyes: false,
-    spine: spineOf((t) => { const a = -1.35 + 2.5 * t, rad = 13 - t * 2; return [rad * Math.cos(a) - 9.5, rad * Math.sin(a) * 1.05, 0]; }) };
+    spine: spineOf((t) => { const a = -0.95 + 1.9 * t, rad = 17.5 - t * 1.5; return [rad * Math.cos(a) - 14.6, rad * Math.sin(a), 0]; }) };
   return k === 1 ? down : { ...mix(centipedePose('move', 0), down, 0.5), eyes: false };
 }
 
