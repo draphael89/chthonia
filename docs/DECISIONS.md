@@ -1639,3 +1639,37 @@ bowls) and not on the floor; and, from Neon alone, taking away the pale circle u
 soul lamp. The Claude judge also notes that a line might read as firelight if it moved with
 the flame, which a still cannot show. Evidence: `~/Outbox/2026-12-01-chthonia-bardo-hub/evidence/r10`
 and `r11`.
+
+**D-54. The game begins in the camp and comes back to it: targets, before anything is built.** From the user, 2026-12-01, after choosing pass ten: "Wire the hub in". Decided here, before the
+code, so that what is built can be held to it.
+
+What the loop is. The page opens in the camp: the traveller wakes beside the fire with the
+sword put away, and nothing is fought there. The way down is the way the lore row and the
+layout already say: down the hearth's stair, across the south terrace, and onto the stair at
+its south edge, the one stair that is open. Walking onto that stair is the descent; no key is
+asked for. The road is the river bank as it is on this branch (D-51), begun at its arrival with
+the fight not yet started. Falling there, or crossing with the dog, and then one press, wakes
+the traveller beside the fire again. The south terrace's floor stays plain stone; its stair
+reuses the hearth stair's painter and has not been judged by anyone. `?start=road` keeps the
+old page, the road alone, for the tools.
+
+Targets.
+1. The road alone is untouched: with `start=road` the calm seed-7 frame hashes as it did before
+   this work, the strings are the same, and every gate that passed on `9489941` passes.
+2. From waking, holding south and nothing else reaches the road, at the arrival, with the
+   fight's tick 0, wave 0 and attempt 0. Control: with no input for 3,000 ticks the traveller
+   is still in the camp, and a descent begun after that still starts at the fight's tick 0.
+3. After a fall and one press the traveller is beside the fire; the next descent is attempt 1.
+   The same after a crossing.
+4. Five round trips leave the count of sprites where it was after the first, and a road frame
+   taken after a round trip is 100% on Mictlan's table. Control: the same audit fails when the
+   Bardo's table is left set.
+5. The three judged views of pass ten, taken from the game, match the judged frames pixel for
+   pixel. Any difference is a look change and gets its own blind pair.
+6. In the camp a swing does nothing, and there is no reticle and no row of flames.
+7. The camp runs with sound unlocked and nothing is written to the console.
+8. The "does" gate, which D-52 never ran: a fresh agent given only the controls goes from
+   waking to the road and, having fallen, is back beside the fire.
+
+Not a target, and still open: every run now begins with the road's first frame, where cold
+readers find the hero at 50 to 60% (D-51, D-52). A fade in from black does not change that.
