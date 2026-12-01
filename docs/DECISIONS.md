@@ -443,3 +443,11 @@ hero stood when struck must have shown the danger colour in at least 20 of the 2
 before it. 14 of 14 hits pass; with telegraphs not drawn, 0 of 14, so the check fails as it
 should. Telegraphs are masked by whether a sprite stands on a pixel, not by the ground's
 height, so the reworked ground's relief cannot make holes in them.
+
+**D-41. Sound, measured on a real fight, still unheard.** The game was recorded asking for
+240 sounds in 30 seconds of a late wave (nine in the busiest half second). Rendered offline
+through the module's own graph, that fight peaked at +1.1 dBFS: the limiter's make-up gain
+let it clip. A fixed soft clip replaces it, every one-shot was re-levelled to its target, and
+the same fight now peaks at -3.1 dBFS with nothing above -1. Being struck no longer stands
+out from the heaviest hit on level alone (both reach the ceiling); it is told apart by the
+ambience ducking under it. Nobody has listened to any of it: these are measurements.
