@@ -123,7 +123,7 @@ async function main() {
   } finally {
     browser.kill('SIGKILL');
     await server.close();
-    rmSync(profile, { recursive: true, force: true });
+    try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 }); } catch { /* the browser may still be letting go of its profile */ }
   }
 }
 

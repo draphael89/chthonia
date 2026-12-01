@@ -1,14 +1,22 @@
-// One authored room: the river bank. The sockets (where you enter, where the fire burns,
-// where the ford leaves) are fixed, so the composition is designed; the seed varies the
-// rest (the shoreline's wander, which stones and reeds stand where, every painter's detail).
-// DOM-free: the page, the checks and the capture tools all build the same room.
+// One authored room: Apanohuayan, the near bank of the water passage. The sockets (where you
+// come down, where the offering burns, where the dog will come ashore) are fixed, so the
+// composition is designed; the seed varies the rest (how the shoreline wanders, which stones
+// and thorn stand where, every painter's detail). DOM-free: the page, the checks and the
+// capture tools all build the same room.
+//
+// Layout, north to south, for a 384x216 view that pans 96 px east-west and not at all
+// north-south, so the far bank and the foreground are in every frame:
+//   y   0-21   the far bank: other fires, and the dog
+//   y  21-72   the river
+//   y  72-190  the bank you fight on
+//   y 190-216  thorn and boulders in the foreground, never walkable
 
 import { createRng, hashInts, vnoise } from '../engine/rng.js';
 
-export const ROOM_W = 576, ROOM_H = 320;
+export const ROOM_W = 480, ROOM_H = 216;
 
 /**
- * @typedef {{ art: string, x: number, y: number, params?: Record<string, any>, seed: number, solid?: { rx: number, ry: number } }} Prop
+ * @typedef {{ art: string, x: number, y: number, params?: Record<string, any>, seed: number, solid?: { rx: number, ry: number }, role?: string }} Prop
  *   x, y: the prop's base point (its art anchor) in room pixels; solid: blocking ellipse around the base
  */
 
@@ -19,83 +27,106 @@ export function buildRoom(seed) {
   const ns = rng.next();
 
   const sockets = {
-    entrance: { x: 56, y: 214 },
-    fire: { x: 252, y: 186 },
-    ford: { x: 452, y: 0 },     // y filled in below: where the ford meets the bank
-    exit: { x: 486, y: 30 },    // the far end of the ford
+    entrance: { x: 44, y: 140 },
+    fire: { x: 176, y: 130 },
+    crossing: { x: 346, y: 0 },    // the tip of the spit; y filled in below
+    dog: { x: 348, y: 15 },
   };
 
-  // water lies north of the shore; the bank bulges toward the fire and dips into a cove west of it
+  // the near shore: water lies north of it. A spit of clay reaches out toward the dog.
   const shore = new Float32Array(w);
   for (let x = 0; x < w; x++) {
-    const wander = (vnoise(ns, x, 0, 110) - 0.5) * 34 + (vnoise(ns ^ 0x51, x, 0, 27) - 0.5) * 9 + (vnoise(ns ^ 0x77, x, 0, 9) - 0.5) * 3;
-    const bulge = 16 * Math.exp(-(((x - 300) / 120) ** 2)) - 14 * Math.exp(-(((x - 120) / 60) ** 2));
-    shore[x] = 100 - bulge + wander;
+    const wander = (vnoise(ns, x, 0, 96) - 0.5) * 14 + (vnoise(ns ^ 0x51, x, 0, 24) - 0.5) * 6 + (vnoise(ns ^ 0x77, x, 0, 7) - 0.5) * 2.4;
+    const dx = (x - sockets.crossing.x) / 21;
+    const spit = 23 * Math.exp(-(dx * dx)) * (1 + 0.12 * Math.sin(x * 0.7));
+    const cove = 7 * Math.exp(-(((x - 96) / 44) ** 2));
+    shore[x] = 73 + wander - spit + cove;
   }
-  sockets.ford.y = Math.round(shore[sockets.ford.x]) + 6;
-
-  // the south edge: a thicket of reeds and boulders the player cannot push through
+  sockets.crossing.y = Math.round(shore[sockets.crossing.x]) + 5;
+  // the far shore: water lies south of it
+  const far = new Float32Array(w);
+  for (let x = 0; x < w; x++) far[x] = 20 + (vnoise(ns ^ 0xfa2, x, 0, 60) - 0.5) * 7 + (vnoise(ns ^ 0xfa3, x, 0, 13) - 0.5) * 2.5 + 3 * Math.exp(-(((x - sockets.dog.x) / 26) ** 2));
+  // the south edge of the walkable bank
   const south = new Float32Array(w);
-  for (let x = 0; x < w; x++) south[x] = h - 44 + (vnoise(ns ^ 0x99, x, 0, 70) - 0.5) * 22 + (vnoise(ns ^ 0xa3, x, 0, 19) - 0.5) * 6;
+  for (let x = 0; x < w; x++) south[x] = 191 + (vnoise(ns ^ 0x99, x, 0, 64) - 0.5) * 12 + (vnoise(ns ^ 0xa3, x, 0, 17) - 0.5) * 4;
 
   /** @type {Prop[]} */
   const props = [];
-  const add = (art, x, y, params = {}, solid) => props.push({ art, x: Math.round(x), y: Math.round(y), params, seed: hashInts(seed, Math.round(x), Math.round(y)), solid });
+  const add = (art, x, y, params = {}, solid, role) => { const p = { art, x: Math.round(x), y: Math.round(y), params, seed: hashInts(seed, Math.round(x), Math.round(y)), solid, role }; props.push(p); return p; };
+  const clear = (x, y, r) => props.every((p) => !p.solid || Math.hypot(p.x - x, (p.y - y) * 1.5) > r + p.solid.rx);
+  const B = [{ rx: 7, ry: 3.5 }, { rx: 12, ry: 4.5 }, { rx: 18, ry: 6.5 }];
+  const boulder = (x, y, size, wet = false) => add('mictlan.boulder', x, y, { size, wet }, B[size]);
 
-  // sockets
-  add('mictlan.hearth', sockets.fire.x, sockets.fire.y, {}, { rx: 11, ry: 6 });
-  add('mictlan.torch', sockets.ford.x - 22, sockets.ford.y + 4, {}, { rx: 3, ry: 2 });
-  add('mictlan.torch', sockets.ford.x + 24, sockets.ford.y + 1, {}, { rx: 3, ry: 2 });
+  // ---- the sockets and what stands at them -----------------------------------------------
+  const F = sockets.fire;
+  add('mictlan.pyre', F.x, F.y, {}, { rx: 14, ry: 6 }, 'fire');
+  add('mictlan.flame', F.x, F.y - 4, { size: 1 }, undefined, 'flame');
+  // what was burned for you, set around the fire
+  add('mictlan.shield', F.x - 27, F.y - 6, {}, { rx: 6, ry: 2.5 });
+  add('mictlan.jar', F.x + 26, F.y - 9, {}, { rx: 5, ry: 2.5 });
+  add('mictlan.bundle', F.x + 22, F.y + 13, {}, { rx: 7, ry: 2.5 });
 
-  // the ford: flat stones stepping out across the water
-  const stones = 7;
-  for (let i = 0; i < stones; i++) {
-    const t = (i + 0.5) / stones;
-    const x = sockets.ford.x + (sockets.exit.x - sockets.ford.x) * t + rng.range(-3, 3);
-    const y = sockets.ford.y - 10 + (sockets.exit.y - sockets.ford.y + 10) * t + rng.range(-2, 2);
-    add('mictlan.fordstone', x, y, { size: rng.int(0, 2) });
+  // the crossing: two pine torches and the paper banner on the spit
+  const C = sockets.crossing;
+  add('mictlan.torch', C.x - 15, C.y + 13, {}, { rx: 2.5, ry: 1.5 }, 'torch');
+  add('mictlan.flame', C.x - 15, C.y + 13 - 19, { size: 0 }, undefined, 'flame');
+  add('mictlan.torch', C.x + 16, C.y + 15, {}, { rx: 2.5, ry: 1.5 }, 'torch');
+  add('mictlan.flame', C.x + 16, C.y + 15 - 19, { size: 0 }, undefined, 'flame');
+  add('mictlan.banner', C.x + 3, C.y + 4, {}, { rx: 2, ry: 1.5 }, 'banner');
+
+  // the far bank: the dog beside its small fire, and other people's fires down the shore
+  add('mictlan.dog', sockets.dog.x, sockets.dog.y, {}, undefined, 'dog');
+  const farFires = [sockets.dog.x + 15, 58, 150, 236, 438];
+  farFires.forEach((x, i) => {
+    const fx = x + (i ? rng.range(-8, 8) : 0), fy = far[Math.round(Math.max(0, Math.min(w - 1, fx)))] - rng.range(3, 6);
+    add('mictlan.flame', fx, fy, { size: 0 }, undefined, i ? 'farfire' : 'dogfire');
+  });
+
+  // ---- boulders: authored anchors that frame the play, then seeded scatter ---------------
+  boulder(20, 120, 2); boulder(16, 168, 1); boulder(52, 104, 0);                 // the way down, west
+  boulder(104, 88, 1, true); boulder(232, 80, 0, true); boulder(292, 86, 1, true);  // on the wet shore
+  boulder(w - 26, 128, 2); boulder(w - 44, 176, 1); boulder(w - 70, 100, 1, true); // the east end
+  boulder(264, 158, 1); boulder(120, 172, 0);                                    // cover on the bank
+  for (let i = 0; i < 26 && props.length < 60; i++) {
+    const x = rng.range(60, w - 60), y = rng.range(104, 182), size = rng.chance(0.3) ? 1 : 0;
+    if (Math.hypot(x - F.x, (y - F.y) * 1.5) < 62 || Math.hypot(x - sockets.entrance.x, y - sockets.entrance.y) < 36) continue;
+    if (Math.abs(x - C.x) < 34 && y < 120) continue;
+    if (!clear(x, y, 22)) continue;
+    boulder(x, y, size);
   }
 
-  // boulders: a few authored anchors that frame the fire, the rest scattered by the seed
-  const boulderAt = (x, y, size) => add('mictlan.boulder', x, y, { size }, { rx: [7, 11, 17][size], ry: [4, 6, 8][size] });
-  boulderAt(150, 150, 2); boulderAt(176, 160, 0);
-  boulderAt(356, 232, 1);
-  boulderAt(26, 150, 2); boulderAt(40, 262, 1);
-  boulderAt(w - 30, 170, 2); boulderAt(w - 52, 250, 1);
-  for (let i = 0; i < 9; i++) {
-    const x = rng.range(70, w - 70), y = rng.range(150, h - 70);
-    if (Math.hypot(x - sockets.fire.x, (y - sockets.fire.y) * 1.6) < 62) continue;
-    if (Math.hypot(x - sockets.entrance.x, y - sockets.entrance.y) < 40) continue;
-    boulderAt(x, y, rng.int(0, 1));
+  // ---- plants --------------------------------------------------------------------------------
+  // rushes at the waterline, in a few stands with gaps between
+  for (let x = 8; x < w - 6; x += rng.int(6, 11)) {
+    if (Math.abs(x - C.x) < 30) continue;
+    if (vnoise(ns ^ 0x7e, x, 0, 46) < 0.6) continue;
+    add('mictlan.reeds', x, shore[x | 0] + rng.range(-3, 5), { tall: rng.chance(0.45) });
   }
-
-  // reeds: along the waterline, and a deep stand across the south edge
-  for (let x = 10; x < w - 6; x += rng.int(9, 22)) {
-    if (Math.abs(x - sockets.ford.x) < 34) continue;
-    if (rng.chance(0.42)) continue;
-    add('mictlan.reeds', x, shore[x | 0] + rng.range(-5, 7), { tall: rng.chance(0.4) });
+  // spined rosettes and thornbrush on the dry ground, away from the middle of the fight
+  for (let i = 0; i < 40; i++) {
+    const x = rng.range(24, w - 24), y = rng.range(106, 186);
+    const edge = Math.min(y - 98, 190 - y) < 20 || x < 70 || x > w - 80;
+    if (!edge && rng.chance(0.75)) continue;
+    if (Math.hypot(x - F.x, (y - F.y) * 1.5) < 56 || !clear(x, y, 12)) continue;
+    if (rng.chance(0.6)) add('mictlan.tzihuactli', x, y, { size: rng.int(0, 2) }, { rx: 4, ry: 2 });
+    else add('mictlan.thornbrush', x, y, { size: rng.int(0, 1) }, { rx: 5, ry: 2 });
   }
-  for (let x = 4; x < w; x += rng.int(7, 13)) {
-    const y = south[Math.min(w - 1, x | 0)] + rng.range(4, 34);
-    add('mictlan.reeds', x, y, { tall: true });
+  // the foreground: a dark fringe of boulders, thorn and spines across the bottom of the frame
+  for (let x = 6; x < w; x += rng.int(13, 24)) {
+    const y = south[Math.min(w - 1, x | 0)] + rng.range(6, 20), k = rng.float();
+    if (k < 0.34) boulder(x, y, rng.int(1, 2));
+    else if (k < 0.7) add('mictlan.thornbrush', x, y, { size: 1 });
+    else add('mictlan.tzihuactli', x, y, { size: 2 });
   }
 
   // ---- collision: 1 = blocked, at pixel resolution ---------------------------------
   const solid = new Uint8Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     let s = 0;
-    if (y < shore[x] + 5) s = 1;              // water (and the soft wet lip)
-    if (y > south[x]) s = 1;                  // the reed thicket
-    if (x < 14 || x > w - 14) s = 1;
+    if (y < shore[x] + 4) s = 1;              // water (and the soft wet lip)
+    if (y > south[x]) s = 1;                  // the thorn
+    if (x < 10 || x > w - 10) s = 1;
     solid[y * w + x] = s;
-  }
-  for (const p of props) {
-    if (p.art === 'mictlan.fordstone') {
-      // stones are walkable islands in the water
-      for (let y = Math.max(0, p.y - 9); y <= Math.min(h - 1, p.y + 5); y++) for (let x = Math.max(0, p.x - 12); x <= Math.min(w - 1, p.x + 12); x++) {
-        if (((x - p.x) / 12) ** 2 + ((y - p.y + 2) / 7) ** 2 <= 1) solid[y * w + x] = 0;
-      }
-    }
   }
   for (const p of props) {
     if (!p.solid) continue;
@@ -104,13 +135,9 @@ export function buildRoom(seed) {
       if (((x - p.x) / rx) ** 2 + ((y - p.y + 1) / ry) ** 2 <= 1) solid[y * w + x] = 1;
     }
   }
-  // the ford mouth: keep a walkable neck from the bank onto the first stone
-  for (let y = sockets.ford.y - 16; y <= sockets.ford.y + 6; y++) for (let x = sockets.ford.x - 9; x <= sockets.ford.x + 11; x++) {
-    if (y >= 0 && y < h && x >= 0 && x < w) solid[y * w + x] = 0;
-  }
 
   let waterline = 0; for (let x = 0; x < w; x++) waterline += shore[x] / w;
-  return { id: 'mictlan.bank', seed: seed >>> 0, w, h, shore, south, waterline, sockets, props, solid, noiseSeed: ns };
+  return { id: 'mictlan.apanohuayan.bank', seed: seed >>> 0, w, h, shore, far, south, waterline, sockets, props, solid, noiseSeed: ns, camMaxY: 0 };
 }
 
 /** problems with a room, as strings; an empty list means it is playable */
@@ -118,8 +145,8 @@ export function validateRoom(room) {
   const { w, h, solid, sockets } = room, problems = [];
   const open = (p) => p.x >= 0 && p.y >= 0 && p.x < w && p.y < h && !solid[Math.round(p.y) * w + Math.round(p.x)];
   if (!open(sockets.entrance)) problems.push('entrance is blocked');
-  if (!open(sockets.exit)) problems.push('exit is blocked');
-  // flood from the entrance on a 2 px lattice with a 3 px body radius
+  if (!open(sockets.crossing)) problems.push('the crossing is blocked');
+  // flood from the entrance on a 2 px lattice with a small body radius
   const seen = new Uint8Array(w * h), stack = [Math.round(sockets.entrance.x), Math.round(sockets.entrance.y)];
   const free = (x, y) => {
     for (const [dx, dy] of [[0, 0], [3, 0], [-3, 0], [0, 2], [0, -2]]) {
@@ -142,8 +169,8 @@ export function validateRoom(room) {
     }
     return false;
   };
-  if (!reach(sockets.exit)) problems.push('the ford cannot be walked from the entrance');
+  if (!reach(sockets.crossing)) problems.push('the crossing cannot be walked to from the entrance');
   if (!reach({ x: sockets.fire.x, y: sockets.fire.y + 14 })) problems.push('the fire cannot be reached');
-  if (area * 4 < w * h * 0.22) problems.push(`walkable area is small (${Math.round((area * 400) / (w * h))}% of the room)`);
+  if (area * 4 < w * h * 0.2) problems.push(`walkable area is small (${Math.round((area * 400) / (w * h))}% of the room)`);
   return problems;
 }

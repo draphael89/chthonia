@@ -1,0 +1,232 @@
+// A small ray-caster for figures. A character is described once, in its own frame (right,
+// forward, up), as a handful of solids: ellipsoids, capsules, boxes and one lofted cloak.
+// For a facing, the frame is turned and every pixel of the sprite casts one ray from the
+// viewer; the nearest solid hit gives that pixel its colour, its exact height and its exact
+// normal. One description gives all eight facings and every pose, lit correctly by any fire.
+//
+// The cast is only the under-drawing. cleanup() then does what a pixel artist does over a
+// 3D render: removes stray pixels, draws the line between overlapping parts, and outlines
+// the silhouette in each part's own dark.
+
+import { PixelBuf } from '../engine/pixelbuf.js';
+import { KY } from './paintkit.js';
+
+export const FACINGS = 8;   // 0 = south (toward the viewer), then counter-clockwise on screen: 2 = east, 4 = north, 6 = west
+
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+const len = (a) => Math.hypot(a[0], a[1], a[2]);
+const unit = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const V = { dot, sub, add, mul, len, unit, cross };
+
+/** the view ray's direction: from the viewer (south and above) into the scene */
+const RD = unit([0, -1, -KY]);
+
+/**
+ * The frame for a facing. local (right, forward, up) -> world (x east, y south, z up).
+ * @param {number} facing 0..7, or any angle in eighths of a turn
+ */
+export function frameFor(facing) {
+  const a = facing * (Math.PI / 4);
+  const F = [Math.sin(a), Math.cos(a), 0], Rt = [-F[1], F[0], 0];
+  return {
+    F, R: Rt,
+    /** local point -> world point */
+    w: (p) => [Rt[0] * p[0] + F[0] * p[1], Rt[1] * p[0] + F[1] * p[1], p[2]],
+    /** world direction -> local */
+    l: (v) => [Rt[0] * v[0] + Rt[1] * v[1], F[0] * v[0] + F[1] * v[1], v[2]],
+  };
+}
+
+// ---- solids: each returns { t, n } for the first hit along the ray, or null -------------
+
+function hitEllipsoid(ro, s) {
+  // s: c (centre, world), ax (three unit axes, world), r (three radii)
+  const oc = sub(ro, s.c);
+  const p = [dot(oc, s.ax[0]) / s.r[0], dot(oc, s.ax[1]) / s.r[1], dot(oc, s.ax[2]) / s.r[2]];
+  const d = [dot(RD, s.ax[0]) / s.r[0], dot(RD, s.ax[1]) / s.r[1], dot(RD, s.ax[2]) / s.r[2]];
+  const a = dot(d, d), b = dot(p, d), c = dot(p, p) - 1, h = b * b - a * c;
+  if (h < 0) return null;
+  const t = (-b - Math.sqrt(h)) / a;
+  if (t < 0) return null;
+  const q = add(p, mul(d, t));
+  const n = unit(add(add(mul(s.ax[0], q[0] / s.r[0]), mul(s.ax[1], q[1] / s.r[1])), mul(s.ax[2], q[2] / s.r[2])));
+  return { t, n };
+}
+
+function hitSphere(ro, c, r) {
+  const oc = sub(ro, c), b = dot(RD, oc), cc = dot(oc, oc) - r * r, h = b * b - cc;
+  if (h < 0) return null;
+  const t = -b - Math.sqrt(h);
+  return t < 0 ? null : { t, n: unit(sub(add(ro, mul(RD, t)), c)) };
+}
+
+function hitCapsule(ro, s) {
+  // s: a, b (ends, world), r
+  const ba = sub(s.b, s.a), oa = sub(ro, s.a);
+  const baba = dot(ba, ba), bard = dot(ba, RD), baoa = dot(ba, oa), rdoa = dot(RD, oa), oaoa = dot(oa, oa);
+  const A = baba - bard * bard;
+  let best = null;
+  if (A > 1e-6) {
+    const B = baba * rdoa - baoa * bard, C = baba * oaoa - baoa * baoa - s.r * s.r * baba, h = B * B - A * C;
+    if (h >= 0) {
+      const t = (-B - Math.sqrt(h)) / A, y = baoa + t * bard;
+      if (y > 0 && y < baba && t >= 0) {
+        const pos = add(ro, mul(RD, t)), on = add(s.a, mul(ba, y / baba));
+        best = { t, n: unit(sub(pos, on)) };
+      }
+    }
+  }
+  for (const end of [s.a, s.b]) { const k = hitSphere(ro, end, s.r); if (k && (!best || k.t < best.t)) best = k; }
+  return best;
+}
+
+function hitBox(ro, s) {
+  // s: c (centre), ax (three unit axes), h (three half sizes)
+  const oc = sub(ro, s.c);
+  let t0 = -Infinity, t1 = Infinity, axis = 0, sign = 1;
+  for (let i = 0; i < 3; i++) {
+    const p = dot(oc, s.ax[i]), d = dot(RD, s.ax[i]);
+    if (Math.abs(d) < 1e-9) { if (Math.abs(p) > s.h[i]) return null; continue; }
+    let a = (-s.h[i] - p) / d, b = (s.h[i] - p) / d, sg = -1;
+    if (a > b) { const tmp = a; a = b; b = tmp; sg = 1; }
+    if (a > t0) { t0 = a; axis = i; sign = sg; }
+    if (b < t1) t1 = b;
+    if (t0 > t1) return null;
+  }
+  if (t0 < 0) return null;
+  return { t: t0, n: mul(s.ax[axis], sign) };
+}
+
+/**
+ * A lofted shell (a cloak, a skirt): elliptical slices stacked from z0 to z1. At height z
+ * the slice has radii a(z) across and b(z) front-to-back in the given frame, and its centre
+ * is shifted by off(z) (world x, y), which is how cloth lags behind a moving body.
+ */
+function hitLoft(ro, s) {
+  // march only through the slab z0..z1
+  const tA = (s.z1 - ro[2]) / RD[2], tB = (s.z0 - ro[2]) / RD[2];
+  const tIn = Math.max(0, Math.min(tA, tB)), tOut = Math.max(tA, tB);
+  for (let t = tIn; t <= tOut; t += 0.22) {
+    const p = add(ro, mul(RD, t)), z = p[2];
+    const o = s.off ? s.off(z) : [0, 0];
+    const px = p[0] - s.c[0] - o[0], py = p[1] - s.c[1] - o[1];
+    const r = px * s.R[0] + py * s.R[1], f = px * s.F[0] + py * s.F[1];
+    const a = s.a(z), b = s.b(z);
+    if (a <= 0 || b <= 0) continue;
+    if ((r / a) ** 2 + (f / b) ** 2 > 1) continue;
+    if (t === tIn) return { t, n: [0, 0, 1], top: true, r, f, z };          // entered through the top
+    let nr = r / (a * a), nf = f / (b * b);
+    const nl = Math.hypot(nr, nf) || 1; nr /= nl; nf /= nl;
+    const slope = (s.a(z + 0.5) - s.a(z - 0.5));                              // flares outward as it falls -> leans up
+    return { t, n: unit([s.R[0] * nr + s.F[0] * nf, s.R[1] * nr + s.F[1] * nf, -slope]), r, f, z };
+  }
+  return null;
+}
+
+const HIT = { ellipsoid: hitEllipsoid, capsule: hitCapsule, box: hitBox, loft: hitLoft };
+
+/**
+ * @typedef {Object} Solid
+ * @property {'ellipsoid' | 'capsule' | 'box' | 'loft'} kind
+ * @property {string} part   name; cleanup draws a line where two parts overlap
+ * @property {(hit: { p: number[], n: number[], local: number[], r?: number, f?: number, z?: number, top?: boolean }) => { c: number, e?: number, s?: number, g?: number }} paint
+ */
+
+/**
+ * Cast solids into a buffer. Solids are in world axes relative to the figure's ground point.
+ * @param {number} w @param {number} h @param {number} ox @param {number} oy anchor (feet) in the buffer
+ * @param {Solid[]} solids @param {ReturnType<typeof frameFor>} fr
+ */
+export function castFigure(w, h, ox, oy, solids, fr) {
+  const buf = new PixelBuf(w, h);
+  const part = new Int16Array(w * h).fill(-1), depth = new Float32Array(w * h);
+  const names = [...new Set(solids.map((s) => s.part))];
+  for (let sy = 0; sy < h; sy++) for (let sx = 0; sx < w; sx++) {
+    // the ray through this pixel: start well in front of the figure
+    const Y0 = 40, ro = [sx + 0.5 - ox, Y0, KY * Y0 + (oy - (sy + 0.5))];
+    let best = null, who = null;
+    for (const s of solids) {
+      const k = HIT[s.kind](ro, s);
+      if (k && (!best || k.t < best.t)) { best = k; who = s; }
+    }
+    if (!best) continue;
+    const p = add(ro, mul(RD, best.t));
+    if (p[2] < -0.5) continue;
+    const spec = who.paint({ p, n: best.n, local: fr.l(p), r: best.r, f: best.f, z: best.z ?? p[2], top: best.top });
+    if (!spec) continue;
+    buf.put(sx, sy, { c: spec.c, h: Math.max(0, p[2]), n: [best.n[0], best.n[1]], e: spec.e, s: spec.s, g: spec.g });
+    part[sy * w + sx] = names.indexOf(who.part); depth[sy * w + sx] = best.t;
+  }
+  return { buf, part, depth, names };
+}
+
+/**
+ * The cleanup pass over a cast figure.
+ *  1. stray pixels: a pixel whose colour matches none of its 8 neighbours takes its
+ *     commonest neighbour's colour (it keeps its own height and normal)
+ *  2. inner lines: where a nearer part overlaps a farther one, the farther part's edge pixel
+ *     goes one tone darker, so an arm reads across a body without a black line
+ *  3. the silhouette is outlined in each edge pixel's own darkest tone
+ * @param {ReturnType<typeof castFigure>} cast
+ * @param {{ darker: (c: number) => number, darkest: (c: number) => number, keep?: (x: number, y: number) => boolean }} o
+ */
+export function cleanup(cast, o) {
+  const { buf, part, depth } = cast, { w, h } = buf;
+  const col = (x, y) => (buf.covered(x, y) ? (buf.color[(y * w + x) * 4] << 16) | (buf.color[(y * w + x) * 4 + 1] << 8) | buf.color[(y * w + x) * 4 + 2] : -1);
+  // 1. strays (two passes: fixing one can expose another)
+  for (let pass = 0; pass < 2; pass++) {
+    const fix = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const c = col(x, y);
+      if (c < 0 || (o.keep && o.keep(x, y)) || buf.data[(y * w + x) * 4 + 1] > 100) continue;
+      const count = new Map(); let same = 0, n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const k = col(x + dx, y + dy);
+        if (k < 0) continue;
+        n++; if (k === c) same++; else count.set(k, (count.get(k) ?? 0) + 1);
+      }
+      if (same === 0 && n >= 3) { const [k] = [...count.entries()].sort((a, b) => b[1] - a[1])[0]; fix.push(x, y, k); }
+    }
+    for (let i = 0; i < fix.length; i += 3) buf.tint(fix[i], fix[i + 1], fix[i + 2]);
+  }
+  // 2. inner lines
+  const line = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (part[i] < 0 || buf.data[i * 4 + 1] > 100) continue;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const j = (y + dy) * w + x + dx;
+      if (x + dx < 0 || y + dy < 0 || x + dx >= w || y + dy >= h || part[j] < 0 || part[j] === part[i]) continue;
+      if (depth[i] > depth[j] + 1.1) { line.push(x, y); break; }   // this pixel is the farther one
+    }
+  }
+  for (let i = 0; i < line.length; i += 2) buf.tint(line[i], line[i + 1], o.darker(col(line[i], line[i + 1])));
+  // 3. silhouette
+  const edge = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (buf.covered(x, y)) continue;
+    for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+      if (!buf.covered(x + dx, y + dy)) continue;
+      const s = buf.get(x + dx, y + dy);
+      if (s.e > 0.4) continue;
+      edge.push([x, y, { c: o.darkest(s.c), h: s.h, n: s.n }]);
+      break;
+    }
+  }
+  for (const [x, y, s] of edge) buf.put(x, y, s);
+  return buf;
+}
+
+/** two-bone IK in a plane: the joint between `a` and `c`, bent toward `pole` */
+export function elbow(a, c, l1, l2, pole) {
+  const ac = sub(c, a), d = Math.min(len(ac), l1 + l2 - 0.01) || 0.01, dir = unit(ac);
+  const x = (l1 * l1 - l2 * l2 + d * d) / (2 * d), hh = Math.sqrt(Math.max(0, l1 * l1 - x * x));
+  // the bend direction: the pole, made perpendicular to the limb
+  const pl = unit(sub(pole, mul(dir, dot(pole, dir))));
+  return add(add(a, mul(dir, x)), mul(pl, hh));
+}

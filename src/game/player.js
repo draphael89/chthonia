@@ -1,32 +1,82 @@
-// Top-down movement with acceleration, 8-way facing and collision against the room's
-// pixel-resolution solid mask. (Block-out version: movement only. The hero's verbs and
-// their frame data arrive with the rig.)
+// The hero: movement, the dodge and the sword string, as one small state machine driven by
+// src/game/tuning.js. Input is read once per tick, and a press takes effect on that same
+// tick's update, so its first drawing is on screen the next time the frame is drawn.
 
-import { bakeArt, artLight, getArt } from '../art/registry.js';
-import { WALK_FRAMES } from '../art/pieces/hero/placeholder.js';
+import { bakeArt, getArt } from '../art/registry.js';
+import { MOVE, VERBS, BUFFER, DODGE_COOLDOWN, SMEAR_LINGER, verbTicks, verbFrame } from './tuning.js';
 
-export const MOVE = { speed: 84, accel: 900, friction: 1100, stride: 7 };
 const FEET = { hw: 4, up: 3, down: 1 };   // collision box around the feet point
+/** facing 0..7 -> unit vector on the ground (0 = south, 2 = east, 4 = north, 6 = west) */
+export const facingVec = (f) => { const a = f * (Math.PI / 4); return { x: Math.sin(a), y: Math.cos(a) }; };
+const facingOf = (x, y) => ((Math.round(Math.atan2(x, y) / (Math.PI / 4)) % 8) + 8) % 8;
 
 export function createPlayer() {
   const cache = new Map();
   const p = {
     x: 0, y: 0, px: 0, py: 0, vx: 0, vy: 0,
-    facing: 0, frame: 0, moving: false, walked: 0,
-    art: 'hero.placeholder',
+    facing: 0, state: 'idle', t: 0, walked: 0, idleTicks: 0, cooldown: 0,
+    /** the swing's smear: which verb, and how many ticks it has been showing */
+    smear: null,
+    art: 'hero.wayfarer',
 
-    place(x, y) { p.x = p.px = x; p.y = p.py = y; p.vx = p.vy = 0; },
+    place(x, y) { p.x = p.px = x; p.y = p.py = y; p.vx = p.vy = 0; p.state = 'idle'; p.t = 0; },
 
-    /** @param {number} dt @param {{ x: number, y: number }} axis @param {(x: number, y: number) => boolean} solidAt pixel test */
-    update(dt, axis, solidAt) {
+    get verb() { return VERBS[p.state] ?? null; },
+    /** true on ticks when nothing can hit the hero */
+    get invulnerable() { const v = p.verb; return !!(v?.invulnerable && p.t >= v.invulnerable[0] && p.t <= v.invulnerable[1]); },
+
+    /**
+     * @param {number} dt
+     * @param {{ axis: { x: number, y: number }, attack: boolean, dodge: boolean, consume: (a: string) => void }} inp
+     *   attack / dodge: pressed within the buffer window and not yet used
+     * @param {(x: number, y: number) => boolean} solidAt pixel test
+     */
+    update(dt, inp, solidAt) {
       p.px = p.x; p.py = p.y;
-      const tx = axis.x * MOVE.speed, ty = axis.y * MOVE.speed;
-      const approach = (v, t) => { const a = (t !== 0 ? MOVE.accel : MOVE.friction) * dt; return v < t ? Math.min(t, v + a) : Math.max(t, v - a); };
-      p.vx = approach(p.vx, tx); p.vy = approach(p.vy, ty);
+      if (p.cooldown > 0) p.cooldown--;
+      if (p.smear && ++p.smear.t >= p.smear.ticks) p.smear = null;
+      const axis = inp.axis, moving = axis.x !== 0 || axis.y !== 0;
+      const start = (name) => {
+        p.state = name; p.t = 0;
+        if (moving) p.facing = facingOf(axis.x, axis.y);
+        if (name === 'dodge') { const d = moving ? axis : facingVec(p.facing); const l = Math.hypot(d.x, d.y) || 1; p.dir = { x: d.x / l, y: d.y / l }; }
+        else p.dir = facingVec(p.facing);
+      };
+
+      // ---- what the hero may do this tick ----
+      const v = p.verb;
+      if (!v) {
+        if (inp.dodge && p.cooldown === 0) { inp.consume('dodge'); start('dodge'); }
+        else if (inp.attack) { inp.consume('attack'); start('light1'); }
+      } else {
+        const done = p.t >= verbTicks(v);
+        if (!v.commits && inp.dodge && p.state !== 'dodge' && v.cancel?.dodge !== undefined && p.t >= v.cancel.dodge && p.cooldown === 0) { inp.consume('dodge'); start('dodge'); }
+        else if (inp.attack && v.next && v.cancel?.next !== undefined && p.t >= v.cancel.next) { inp.consume('attack'); start(v.next); }
+        else if (done) {
+          if (p.state === 'dodge') p.cooldown = DODGE_COOLDOWN;
+          p.state = 'idle'; p.t = 0;
+          if (inp.attack) { inp.consume('attack'); start('light1'); }
+        }
+      }
+
+      // ---- move ----
+      const cur = p.verb;
+      if (cur) {
+        // a verb carries the hero along its facing over startup + active, easing out
+        const span = cur.startup + cur.active;
+        let sp = 0;
+        if (cur.travel && p.t < span) { const k0 = p.t / span, k1 = (p.t + 1) / span, ease = (k) => 1 - (1 - k) * (1 - k); sp = cur.travel * (ease(k1) - ease(k0)) / dt; }
+        p.vx = p.dir.x * sp; p.vy = p.dir.y * sp;
+        if (p.t === cur.startup && cur.anim.startsWith('light')) p.smear = { verb: p.state, facing: p.facing, t: 0, ticks: cur.active + SMEAR_LINGER, active: cur.active };
+        p.t++;
+      } else {
+        const tx = axis.x * MOVE.speed, ty = axis.y * MOVE.speed;
+        const approach = (vel, t) => { const a = (t !== 0 ? MOVE.accel : MOVE.friction) * dt; return vel < t ? Math.min(t, vel + a) : Math.max(t, vel - a); };
+        p.vx = approach(p.vx, tx); p.vy = approach(p.vy, ty);
+      }
 
       const blocked = (x, y) => {
         const x0 = Math.floor(x - FEET.hw), x1 = Math.floor(x + FEET.hw), y0 = Math.floor(y - FEET.up), y1 = Math.floor(y + FEET.down);
-        // corners and edge midpoints of the feet box: enough for 1 px sub-steps
         return solidAt(x0, y0) || solidAt(x1, y0) || solidAt(x0, y1) || solidAt(x1, y1) || solidAt((x0 + x1) >> 1, y0) || solidAt((x0 + x1) >> 1, y1);
       };
       // move each axis in sub-steps of at most 1 px; on a block, try sliding one pixel
@@ -47,32 +97,39 @@ export function createPlayer() {
       moveAxis(p.vx * dt, true);
       moveAxis(p.vy * dt, false);
 
-      const sp = Math.hypot(p.vx, p.vy);
-      p.moving = sp > 12;
-      if (p.moving) {
-        // 0 = south, then counter-clockwise on screen: east (2), north (4), west (6)
-        const a = Math.atan2(p.vx, p.vy);
-        p.facing = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
-        p.walked += sp * dt;
-        p.frame = Math.floor(p.walked / MOVE.stride) % WALK_FRAMES;
-      } else { p.frame = 0; p.walked = 0; }
+      if (!p.verb) {
+        const sp = Math.hypot(p.vx, p.vy);
+        if (sp > 14) {
+          if (moving) p.facing = facingOf(axis.x, axis.y);
+          if (p.state !== 'run') { p.state = 'run'; p.walked = 0; }
+          p.walked += Math.hypot(p.x - p.px, p.y - p.py);
+        } else { if (p.state !== 'idle') p.idleTicks = 0; p.state = 'idle'; p.idleTicks++; }
+      }
     },
 
-    params() { return { facing: p.facing, frame: p.frame, moving: p.moving }; },
+    /** which drawing: animation, frame and facing */
+    anim() {
+      const v = p.verb;
+      if (v) return { anim: v.anim, frame: verbFrame(v, Math.max(0, p.t - 1)), facing: p.facing };
+      if (p.state === 'run') return { anim: 'run', frame: Math.floor((p.walked / MOVE.cycleDistance) * 8) % 8, facing: p.facing };
+      return { anim: 'idle', frame: Math.floor(p.idleTicks / MOVE.idleFrameTicks) % 4, facing: p.facing };
+    },
 
-    /** baked figure for the current pose (cached) */
+    /** baked figure for the current drawing (cached) */
     pose() {
-      const key = `${p.facing}:${p.frame}:${p.moving ? 1 : 0}`;
+      const a = p.anim(), key = `${a.anim}:${a.frame}:${a.facing}`;
       let buf = cache.get(key);
-      if (!buf) { buf = bakeArt(p.art, p.params(), 1); cache.set(key, buf); }
-      return { key, buf, anchor: getArt(p.art).anchor };
+      if (!buf) { buf = bakeArt(p.art, a, 1); cache.set(key, buf); }
+      return { key, buf, anchor: getArt(p.art).anchor, ...a };
     },
 
-    light(alpha = 1) {
-      const L = artLight(p.art, p.params());
-      if (!L || !(L.intensity > 0)) return null;
-      const x = p.px + (p.x - p.px) * alpha, y = p.py + (p.y - p.py) * alpha;
-      return { x: x + L.dx, y: y + L.dy, z: L.z ?? 24, radius: L.radius, color: L.color, intensity: L.intensity, flicker: L.flicker ?? 0 };
+    /** bake every drawing now, so play never hitches on a first use */
+    prebake(anims) {
+      for (const [name, def] of Object.entries(anims)) for (let f = 0; f < def.frames; f++) for (let facing = 0; facing < 8; facing++) {
+        const key = `${name}:${f}:${facing}`;
+        if (!cache.has(key)) cache.set(key, bakeArt(p.art, { anim: name, frame: f, facing }, 1));
+      }
+      return cache.size;
     },
   };
   return p;

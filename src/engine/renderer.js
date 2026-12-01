@@ -87,6 +87,7 @@ uniform ivec2 u_cam, u_occSize;
 uniform vec3 u_ambient, u_void, u_fillDir, u_fillCol, u_mistCol;
 uniform vec4 u_lpos[${MAX_LIGHTS}];   // ground x, y (screen pixels), height, radius
 uniform vec4 u_lcol[${MAX_LIGHTS}];   // colour * intensity, glow
+uniform float u_lown[${MAX_LIGHTS}];  // shadow id the light belongs to (its carrier never blocks it)
 uniform float u_emissive, u_shoulder, u_store, u_wrap, u_time, u_mist, u_mistTop, u_waterline;
 uniform int u_tone, u_falloff;
 uniform bool u_fxShadows, u_fxAo, u_fxFill, u_fxSpec, u_fxWater, u_fxMist, u_fxGlow, u_fxVignette;
@@ -117,7 +118,7 @@ vec2 occAt(vec2 g) {   // ground position in screen pixels -> (height, id)
   return vec2(c.r * 255.0, floor(c.g * 255.0 + 0.5));
 }
 // 1 = lit, 0 = in shadow: march from the surface point toward the light through the occluder map
-float shadow(vec3 P, vec3 Lp, float id) {
+float shadow(vec3 P, vec3 Lp, float id, float owner) {
   vec3 d = Lp - P;
   float dist = length(d.xy);
   int n = int(clamp(ceil(dist / 2.0), 4.0, 72.0));
@@ -127,7 +128,7 @@ float shadow(vec3 P, vec3 Lp, float id) {
     float t = (float(i) + 0.75) / float(n);
     vec3 q = P + d * t;
     vec2 oc = occAt(q.xy);
-    if (oc.y == id || oc.x <= 0.0) continue;
+    if (oc.y == id || oc.y == owner || oc.x <= 0.0) continue;
     s = min(s, clamp((q.z - oc.x) * 0.5 + 1.0, 0.0, 1.0));
     if (s <= 0.0) break;
   }
@@ -191,7 +192,7 @@ void main() {
     // 'even': (1 - d²/r²)², a nearly even disc with a soft rim; 'focused': (1 - d/r)², bright at the source
     float att = u_falloff == 1 ? 1.0 - sqrt(d2 / r2) : 1.0 - d2 / r2;
     att *= att;
-    float sh = u_fxShadows && !empty ? shadow(P, Lp, id) : 1.0;
+    float sh = u_fxShadows && !empty ? shadow(P, Lp, id, u_lown[i]) : 1.0;
     shadeView = min(shadeView, sh);
     vec3 Ld = dv / max(length(dv), 1e-4);
     float ndl = max((dot(N, Ld) + u_wrap) / (1.0 + u_wrap), 0.0);
@@ -221,8 +222,8 @@ void main() {
     float m = vnoise(vec2(world.x * 0.021 + u_time * 0.045, world.y * 0.05 + u_time * 0.011)) * 0.62
             + vnoise(vec2(world.x * 0.055 - u_time * 0.03, world.y * 0.13)) * 0.38;
     float low = clamp(1.0 - h / u_mistTop, 0.0, 1.0);
-    float bank = smoothstep(u_waterline + 46.0, u_waterline - 30.0, world.y);     // heavier over the river
-    float dens = smoothstep(0.42, 0.78, m + bank * 0.26) * low * u_mist;
+    float bank = smoothstep(u_waterline + 26.0, u_waterline - 22.0, world.y);     // over the river; only wisps reach the bank
+    float dens = smoothstep(0.52, 0.86, m * 0.62 + bank * 0.5) * low * u_mist;
     col = mix(col, u_mistCol * shoulder(mistLight), dens);
   }
   col += glow;
@@ -385,7 +386,7 @@ export function createRenderer(canvas, opts = {}) {
   const live = new Set();
   const voidColor = hex3(RAMPS.void[0]);
   /** light uniforms, reused every frame */
-  const pos = new Float32Array(MAX_LIGHTS * 4), col = new Float32Array(MAX_LIGHTS * 4);
+  const pos = new Float32Array(MAX_LIGHTS * 4), col = new Float32Array(MAX_LIGHTS * 4), own = new Float32Array(MAX_LIGHTS);
   const stats = { drawCalls: 0, lights: 0, sprites: 0, floatTargets, scale: 1 };
   let scaleOverride = opts.scale | 0;
 
@@ -490,16 +491,17 @@ export function createRenderer(canvas, opts = {}) {
       gl.viewport(0, 0, VIEW_W, VIEW_H);
       gl.useProgram(P.light.p);
       bind(P.light, 0, 'u_color', gAlbedo); bind(P.light, 1, 'u_data', gData); bind(P.light, 2, 'u_aux', gAux); bind(P.light, 3, 'u_occ', occTex);
-      pos.fill(0); col.fill(0);
+      pos.fill(0); col.fill(0); own.fill(-1);
       const lights = f.lights.slice(0, MAX_LIGHTS);
       lights.forEach((l, i) => {
         pos.set([l.x - cam.x, l.y - cam.y, l.z, l.radius], i * 4);
         const c = hex3(l.color);
         col.set([c[0] * l.intensity, c[1] * l.intensity, c[2] * l.intensity, l.glow ?? 0], i * 4);
+        own[i] = l.owner ?? -1;
       });
       stats.lights = lights.length;
       const U = P.light.u;
-      gl.uniform4fv(U['u_lpos[0]'], pos); gl.uniform4fv(U['u_lcol[0]'], col);
+      gl.uniform4fv(U['u_lpos[0]'], pos); gl.uniform4fv(U['u_lcol[0]'], col); gl.uniform1fv(U['u_lown[0]'], own);
       gl.uniform1i(U.u_n, lights.length);
       gl.uniform1i(U.u_th, VIEW_H);
       gl.uniform1i(U.u_view, code);
