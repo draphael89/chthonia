@@ -1760,3 +1760,9 @@ the south terrace, and the stair that goes on down from its edge.
 
 Still not judged by anyone: the stair down, the camera's limit, the keeper's line. Still plain:
 five terraces. Still unheard: the camp's sound.
+
+*D-54, landed.* Asked whether to land `bardo` on `main`, which publishes the camp and the descent
+together on the public site, with the road's first-frame read of the hero still open, the user
+answered: "Yes, land it". `main` is fast-forwarded to this commit; the mouse work, the descent
+(D-51), the camp's look (D-52, D-53) and the loop between them (D-54) are what the site now
+serves.

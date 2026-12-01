@@ -1,7 +1,7 @@
 # Chthonia
 
-**Play:** https://draphael89.github.io/chthonia/ (the public build is step 2: the room and the
-hero. The fight below is in this repository and not yet published.)
+**Play:** https://draphael89.github.io/chthonia/ (the public build is `main`: the camp, the way
+down and the fight below).
 
 A browser action roguelite. You are one of the dead: you wait in the Bardo and walk down into
 the lands of the dead of other peoples, starting with Mictlan. All art is painted in code, lit
