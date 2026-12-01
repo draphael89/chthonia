@@ -136,7 +136,7 @@ export function createGame(o) {
   /** a new fight in the same room: full health, the first wave a breath away */
   function startFight() {
     sim = createSim({ seed: hashInts(runSeed, 0xf19, attempt), room: world.room, waves: !o.calm, holds: motion === 'reduced' ? 0.5 : 1 });
-    player = sim.player; player.bare = o.sword === false; player.face = o.face === 'front' ? 'front' : null; player.planted = o.stride === 'planted';
+    player = sim.player; player.bare = o.sword === false; player.face = o.face === 'front' ? 'front' : null; player.side = o.stride === 'side';
     advanced = true; over = 0; trauma = 0; kick = { x: 0, y: 0 }; hurtFlash = 0;
     ghosts = []; bursts = []; motes = []; flashes = []; deaths = []; decals = []; flinch.clear(); hudJolt = 0;
     snapCamera();
@@ -255,7 +255,7 @@ export function createGame(o) {
       if (v && sw && player.t === v.startup + 1) audio.play(sw[0], { pan: panOf(player.x), rate: sw[1], gain: sw[2] });
       if (player.state === 'run') {
         // a footfall is heard on the drawing where a foot comes down, which is not the same drawing in every facing
-        const f = player.anim().frame, down = (stepFrames[player.facing] ??= runContacts(player.facing, player.planted ? 'planted' : undefined));
+        const f = player.anim().frame, down = (stepFrames[player.facing] ??= runContacts(player.facing, player.side ? 'side' : undefined));
         if (down.includes(f) && f !== lastStepFrame) audio.play('step', { gain: 0.8, pan: panOf(player.x), wet: Math.max(0, 1 - (player.y - world.room.shore[Math.max(0, Math.min(world.room.w - 1, Math.round(player.x)))]) / 26) });
         lastStepFrame = f;
       } else lastStepFrame = -1;

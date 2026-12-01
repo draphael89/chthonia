@@ -133,4 +133,4 @@ the hero until it **locks**, then never moves; it hurts only inside what is draw
 | Run speed | 96 px/s (1.60 px per tick) |
 | Acceleration | 1500 px/s², full speed in 4 ticks |
 | Friction | 2000 px/s², stops in 3 ticks |
-| Run cycle | 8 drawings per 25.6 px of travel, in every facing. With `?stride=planted` (not the default, D-46): 20.48 px heading south and 20.48 px heading north (cadence by facing, south first: 1.25, 1, 1, 1, 1.25, 1, 1, 1). The speed is the same either way. |
+| Run cycle | 8 drawings per 25.6 px of travel seen from the side; 20.48 px heading south and 20.48 px heading north, where the camera halves the stride (cadence by facing, south first: 1.25, 1, 1, 1, 1.25, 1, 1, 1; D-46). The speed is the same in every direction. `?stride=side` runs every facing on the side view's cycle. |

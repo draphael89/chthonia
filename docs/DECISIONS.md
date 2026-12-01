@@ -855,3 +855,20 @@ What the two rounds say, with confidence:
   stride the footfalls come a quarter quicker heading south and north than east and west.
   East and west (4 px by this measure) and the diagonals (6 to 7) were not touched.
 The round stops here.
+
+*D-46, the gait verdict (hourly craft review 5, 80 of 100).* The short plant ships. The
+review played the three-drawing stride in real time on seeds 7 and 21 while it was still the
+working build, scored it 80 against 79 for both the old legs and the long plant ("on both
+vertical runs the supporting boot holds its place long enough to see the Wayfarer pass over
+it; shortening the support phase brought the foot back under the coat"), traced both soles
+within three pixels, heard the footfalls on north drawings 2 and 6, and said to keep the
+steady hood and the compact leg. It left the verdict to me, and this is it: that review is
+the evidence the blind rounds lacked, someone watching it move, and it outweighs a rule I
+wrote for judges who saw stills cropped round the hero. The blind loss stays on the record
+above, unsoftened: on stills, Neon preferred the old legs in every answer.
+The planted stride is the default for facings 0 and 4 again, with its cadence
+(`MOVE.cadence`); the old legs are one switch away, `?stride=side`, and to go back for good
+is to make `'side'` the default in `poseFor` and set the two 1.25s in `MOVE.cadence` to 1.
+`hero-check plant` gates again (3 px, the boot shown on every tick, a toe on the last
+drawing) with the side view's stride as the control that fails. The default is frame for
+frame the film the review scored, on all 100 ticks of the run, stop and turn.

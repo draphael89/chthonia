@@ -52,17 +52,16 @@
 //                notch    north-west run: the pixel beyond the hood's outline, level with the
 //                         hood's trailing bottom pixel, is ground. Control: the shoulder left
 //                         whole fails.
-//   plant        a target, reported (MISS) but not gating: heading south and north, a boot
-//                that carries the weight should stay on its spot of floor, and with the default
-//                stride it slides. Measured on a real run through the sim on open floor, the
-//                drawing the game shows on each tick at the integer position it draws at, the
-//                whole figure (coat, shadow, sword), each boot's own visible surface, the middle
-//                pixel of its lowest row: the greatest distance between samples within one
-//                support. What does gate: the planted stride kept behind `?stride=planted`
-//                (D-46) must hold 3 px or less for both feet (2 is the floor: a drawing is held
-//                up to two ticks while the body moves 1.6 px a tick), show the boot on every
-//                tick of the support, and show at least 2 of its pixels on the support's last
-//                drawing. Control: the default stride fails that bar.
+//   plant        heading south and north, a boot that carries the weight stays on its spot of
+//                floor: a real run through the sim on open floor, the drawing the game shows
+//                on each tick at the integer position it draws at, the whole figure (coat,
+//                shadow, sword), each boot's own visible surface, the middle pixel of its
+//                lowest row; the greatest distance between samples within one support is at
+//                most 3 px for both feet (2 is the floor: a drawing is held up to two ticks
+//                while the body moves 1.6 px a tick), the boot shows on every tick of the
+//                support, and on the support's last drawing at least 2 of its pixels show
+//                (a toe into the lift-off). Control: the side view's legs and cadence
+//                (`?stride=side`, the stride before D-46) slide more than that and fail.
 //   bake         a drawing bakes in under 2 ms on average.
 
 import '../src/art/index.js';
@@ -354,16 +353,16 @@ export function speckles(d, recolour = []) {
     }
     return out;
   };
-  /** a run on open floor, with the default stride or the planted one */
-  const run = (facing, planted) => {
+  /** a run on open floor, with the stride that ships or the side view's */
+  const run = (facing, side) => {
     const room = buildRoom(7); room.solid.fill(0); if (room.cover) room.cover.fill(0);
     const S = createSim({ seed: 7, room, waves: false }), axis = facing === 0 ? { x: 0, y: 1 } : { x: 0, y: -1 };
-    S.player.place(190, facing === 0 ? 40 : 190); S.player.planted = planted;
+    S.player.place(190, facing === 0 ? 40 : 190); S.player.side = side;
     const cache = new Map(), sup = { legL: [], legR: [] }, open = { legL: null, legR: null };
     for (let t = 1; t <= 64; t++) {
       S.step({ axis });
       const a = S.player.anim(); if (a.anim !== 'run') continue;
-      if (!cache.has(a.frame)) cache.set(a.frame, bootsOf(bakeHeroDetail({ anim: 'run', frame: a.frame, facing, ...(planted ? { stride: 'planted' } : {}) }), facing));
+      if (!cache.has(a.frame)) cache.set(a.frame, bootsOf(bakeHeroDetail({ anim: 'run', frame: a.frame, facing, ...(side ? { stride: 'side' } : {}) }), facing));
       const b = cache.get(a.frame), x = Math.round(S.player.x), y = Math.round(S.player.y);
       for (const side of ['legL', 'legR']) {
         if (!b[side].down) { if (open[side] && open[side].t0 > 10) sup[side].push(open[side]); open[side] = null; continue; }
@@ -375,21 +374,19 @@ export function speckles(d, recolour = []) {
     const of = (side) => ({ n: sup[side].length, slip: Math.max(0, ...sup[side].map(slip)), unseen: Math.max(0, ...sup[side].map((o) => o.ticks - o.pts.length)), toe: Math.min(99, ...sup[side].map((o) => o.last)) });
     return { R: of('legR'), L: of('legL') };
   };
-  const problems = [], misses = [], said = [];
+  const problems = [], said = [];
   for (const [name, facing] of [['south', 0], ['north', 4]]) {
-    const now = run(facing, false), pl = run(facing, true);
-    for (const [foot, r] of [['right', pl.R], ['left', pl.L]]) {
-      if (r.n < 3) problems.push(`${name}, planted stride: only ${r.n} supports of the ${foot} foot seen, so it is untested`);
-      if (r.slip > 3) problems.push(`${name}, planted stride: the ${foot} boot slides ${r.slip.toFixed(1)} px on the floor`);
-      if (r.unseen > 0) problems.push(`${name}, planted stride: the ${foot} boot is hidden on ${r.unseen} tick(s) of a support`);
-      if (r.toe < 2) problems.push(`${name}, planted stride: on the support's last drawing only ${r.toe} px of the ${foot} boot show`);
+    const now = run(facing, false), was = run(facing, true);
+    for (const [foot, r] of [['right', now.R], ['left', now.L]]) {
+      if (r.n < 3) problems.push(`${name}: only ${r.n} supports of the ${foot} foot seen, so it is untested`);
+      if (r.slip > 3) problems.push(`${name}: the ${foot} boot slides ${r.slip.toFixed(1)} px on the floor`);
+      if (r.unseen > 0) problems.push(`${name}: the ${foot} boot is hidden on ${r.unseen} tick(s) of a support`);
+      if (r.toe < 2) problems.push(`${name}: on the support's last drawing only ${r.toe} px of the ${foot} boot show`);
     }
-    if (Math.min(now.R.slip, now.L.slip) <= 3) problems.push(`${name}: the default stride slid only ${now.R.slip.toFixed(1)} and ${now.L.slip.toFixed(1)} px here, so the planted stride's check proves nothing`);
-    else misses.push(`${name} ${now.R.slip.toFixed(1)} and ${now.L.slip.toFixed(1)} px`);
-    said.push(`${name} ${pl.R.slip.toFixed(1)} and ${pl.L.slip.toFixed(1)} px, the boot shown on every tick, ${Math.min(pl.R.toe, pl.L.toe)} px of it or more on the last drawing`);
+    if (Math.min(was.R.slip, was.L.slip) <= 3) problems.push(`${name}: the side view's stride slid only ${was.R.slip.toFixed(1)} and ${was.L.slip.toFixed(1)} px here, so this check proves nothing`);
+    said.push(`${name}: right ${now.R.slip.toFixed(1)} px, left ${now.L.slip.toFixed(1)} px over ${now.R.n} and ${now.L.n} supports, the boot shown on every tick and at least ${Math.min(now.R.toe, now.L.toe)} px of it on the last drawing (the side view's stride here: ${was.R.slip.toFixed(1)} and ${was.L.slip.toFixed(1)} px)`);
   }
-  if (problems.length) result('plant', false, problems.join('; '));
-  else console.log(`MISS  plant  a planted boot slides with the default stride (target 3 px): ${misses.join('; ')}. Behind ?stride=planted, right and left: ${said.join('; ')}; that stride lost its blind test (D-46)`);
+  result('plant', !problems.length, problems.length ? problems.join('; ') : said.join('; '));
 }
 
 // ---- bake ----

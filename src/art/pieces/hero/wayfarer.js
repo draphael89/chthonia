@@ -110,9 +110,9 @@ function runPose(f) {
 // reach is ahead of the body; seen from behind it trails, because that is the half the coat
 // does not hide, and the boot sits back on the ankle so its heel shows past the calf.
 // Per drawing, for the right foot (the left is four drawings on): how far forward, how high.
-// Not the default: two blind rounds preferred the side view's legs here, slide and all (D-46). It is
-// drawn when a bake asks for `stride: 'planted'` (the game: `?stride=planted`), with MOVE.plantedCadence.
-const STEP = (25.6 / 1.25 / 8) / 0.5;   // px of travel per drawing at the planted cadence, over the camera's half scale
+// Two blind rounds on stills preferred the side view's legs here; the review that watched it move
+// kept this one (D-46). A bake that asks for `stride: 'side'` (the game: `?stride=side`) gets the old legs.
+const STEP = (25.6 / 1.25 / 8) / 0.5;   // px of travel per drawing at these views' cadence (MOVE.cadence), over the camera's half scale
 const support = (from) => [0, 1, 2].map((k) => from - k * STEP);
 const [B0, B1, B2] = support(2.9);
 const STRIDE = {
@@ -264,7 +264,7 @@ export const ANIMS = {
 /**
  * @param {string} anim @param {number} frame @param {number} [facing] with a facing, that
  *   facing's correction (if any) is applied
- * @param {string} [stride] 'planted': the front and back views run on the planted stride (STRIDE)
+ * @param {string} [stride] 'side': the front and back views run on the side view's legs, not their own stride (STRIDE)
  * @returns {Pose}
  */
 export function poseFor(anim, frame, facing, stride) {
@@ -272,7 +272,7 @@ export function poseFor(anim, frame, facing, stride) {
   let pose = a.pose(k);
   if (facing !== undefined) {
     const f = ((Math.round(facing) % 8) + 8) % 8;
-    if (anim === 'run' && stride === 'planted' && (f === 0 || f === 4)) pose = { ...pose, ...strideFeet(f === 0 ? 'front' : 'back', k) };
+    if (anim === 'run' && stride !== 'side' && (f === 0 || f === 4)) pose = { ...pose, ...strideFeet(f === 0 ? 'front' : 'back', k) };
     for (const fix of [...(FACING_FIX[anim]?.['*'] ?? []), ...(FACING_FIX[anim]?.[k] ?? [])]) {
       if (!fix.facings.includes(f)) continue;
       const { facings, turn, ...o } = fix;
@@ -580,8 +580,8 @@ export function bakeHero(p) { return bakeHeroDetail(p).buf; }
  * The bake, with what the checks measure: the cast (which part owns each pixel) and the figure.
  * p.pose overrides the animation's pose; p.noSword leaves the sword out (for the facing read);
  * p.noNotch leaves the north-west shoulder whole (the checks' control); p.face: 'front' paints the
- * side-on face the other way (see buildFigure); p.stride: 'planted' runs the front and back views
- * on the planted stride (see STRIDE).
+ * side-on face the other way (see buildFigure); p.stride: 'side' runs the front and back views on
+ * the side view's legs (see STRIDE).
  */
 export function bakeHeroDetail(p) {
   const pose = p.pose ?? poseFor(p.anim, p.frame, p.facing, p.stride);

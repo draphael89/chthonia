@@ -140,7 +140,7 @@ ${TOKENS.lull} ticks of quiet between waves. Health carries over.
 | Run speed | ${MOVE.speed} px/s (${(MOVE.speed / HZ).toFixed(2)} px per tick) |
 | Acceleration | ${MOVE.accel} px/s², full speed in ${Math.ceil((MOVE.speed / MOVE.accel) * HZ)} ticks |
 | Friction | ${MOVE.friction} px/s², stops in ${Math.ceil((MOVE.speed / MOVE.friction) * HZ)} ticks |
-| Run cycle | 8 drawings per ${MOVE.cycleDistance} px of travel, in every facing. With \`?stride=planted\` (not the default, D-46): ${(MOVE.cycleDistance / MOVE.plantedCadence[0]).toFixed(2)} px heading south and ${(MOVE.cycleDistance / MOVE.plantedCadence[4]).toFixed(2)} px heading north (cadence by facing, south first: ${MOVE.plantedCadence.join(', ')}). The speed is the same either way. |
+| Run cycle | 8 drawings per ${MOVE.cycleDistance} px of travel seen from the side; ${(MOVE.cycleDistance / MOVE.cadence[0]).toFixed(2)} px heading south and ${(MOVE.cycleDistance / MOVE.cadence[4]).toFixed(2)} px heading north, where the camera halves the stride (cadence by facing, south first: ${MOVE.cadence.join(', ')}; D-46). The speed is the same in every direction. \`?stride=side\` runs every facing on the side view's cycle. |
 `;
 }
 
