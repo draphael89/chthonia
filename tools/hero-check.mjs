@@ -22,6 +22,11 @@
 //                the blade tip's ground position (from the feet, ground px) lies inside the
 //                verb's sector: within the half-angle of the facing, no nearer than 40% of the
 //                reach and no further than reach + 4. Control: the tip moved 12 px outward fails.
+//   hoodline     the hood never merges with something bright behind it: in every drawing and
+//                facing, every hood-coloured pixel of the head has its outline outside it (no
+//                4-neighbour empty), and that line is lit enough (emissive >= 0.3) that the
+//                light pass adds no rim to it. Control: the same drawing with the outline row
+//                over the top of the hood removed must fail.
 //   windup       the heavy's coil (heavy 1) reads as a big one: its silhouette differs from the
 //                nearest of idle 0 and the three lights' first drawings by at least 60 px in
 //                every facing. Control: the coil against itself (0 px) must fail.
@@ -180,6 +185,29 @@ export function speckles(d, recolour = []) {
   // catches are listed (a verb it misses lands well short of its reach)
   const caughtBy = Object.keys(ATTACKS).filter((name) => [...Array(8).keys()].some((facing) => judge(name, facing, 12).out > 0)), caught = caughtBy.length > 0;
   result('arc', !bad.length && caught, !caught ? 'tips pushed 12 px outward still landed inside, so this check is broken' : bad.length ? `tip outside the hit sector: ${bad.join(', ')}` : `every active tip inside its verb's sector in all 8 facings; worst per verb: ${worst.join('; ')}; pushed 12 px outward it fails as it should (on ${caughtBy.join(', ')})`);
+}
+
+// ---- hoodline ----
+{
+  const HOOD = new Set([RAMPS.bone[6], RAMPS.bone[5], RAMPS.ash[3]]);
+  /** hood-coloured head pixels with an empty 4-neighbour, or an outline neighbour that will take a rim */
+  const bare = (d) => {
+    const b = d.buf, heads = new Set(['head', 'hood'].map((n) => d.cast.names.indexOf(n)).filter((i) => i >= 0));
+    let n = 0;
+    for (let y = 1; y < b.h - 1; y++) for (let x = 1; x < b.w - 1; x++) {
+      const i = y * b.w + x, o = i * 4;
+      if (!b.color[o + 3] || !heads.has(d.cast.part[i]) || !HOOD.has((b.color[o] << 16) | (b.color[o + 1] << 8) | b.color[o + 2])) continue;
+      for (const j of [i - 1, i + 1, i - b.w, i + b.w]) if (!b.color[j * 4 + 3] || (d.cast.part[j] < 0 && b.data[j * 4 + 1] < 77)) { n++; break; }
+    }
+    return n;
+  };
+  const bad = []; let drawings = 0;
+  for (const name of Object.keys(ANIMS)) for (let f = 0; f < ANIMS[name].frames; f++) for (let facing = 0; facing < 8; facing++) { drawings++; const n = bare(bakeHeroDetail({ anim: name, frame: f, facing })); if (n) bad.push(`${name} f${f} F${facing} = ${n}`); }
+  // the control: idle facing 0 with the outline over the top of the hood cleared
+  const d = bakeHeroDetail({ anim: 'idle', frame: 0, facing: 0 }), b = d.buf;
+  for (let x = HERO.ox - 6; x <= HERO.ox + 6; x++) for (let y = 0; y < b.h; y++) if (b.covered(x, y)) { if (d.cast.part[y * b.w + x] < 0) b.clear(x, y); break; }
+  const ctl = bare(d), caught = ctl > 0;
+  result('hoodline', !bad.length && caught, !caught ? 'a hood with its top outline removed passed, so this check is broken' : bad.length ? `hood pixels without a dark outline outside them: ${bad.slice(0, 8).join(', ')}${bad.length > 8 ? ` and ${bad.length - 8} more` : ''}` : `every hood edge pixel has its outline (lit past the rim cut-off) in all ${drawings} drawings; with the top outline removed ${ctl} pixels are bare and it fails as it should`);
 }
 
 // ---- windup and bigarc ----

@@ -255,6 +255,8 @@ const C = {
   blade: R('obsidian', 3), bladeHi: R('obsidian', 6), guard: R('turq', 3), grip: R('indigo', 1),
   line: R('umber', 0), shadow: R('silt', 0),
 };
+/** emissive (0..255) on the hood's outline: above the light pass's rim cut-off (0.3), so no rim */
+const HOOD_LINE_E = 82;
 /** where the hood's light comes from: the viewer's upper left */
 const HOOD_KEY = V.unit([-0.55, 0.45, 0.7]);
 const rampIndex = new Map();
@@ -373,7 +375,7 @@ export function buildFigure(pose, facing) {
   const cw0 = up([-1.9, -HEAD_R * 0.5, HEAD - 0.2]), cw1 = V.add(cw0, rot([-1.6, -0.9, -1.5], headYaw));
   const cw2 = V.add(cw1, rot([-0.3 + pose.tip[0] * 0.25, -0.5 + pose.tip[1] * 0.35, -0.6 + pose.tip[2] * 0.45], pose.twist));
   // a step down from the dome, so it reads as its own fold even where it hangs in front of it
-  cap('hood', cw0, cw1, 0.95, (h) => ({ c: V.dot(h.n, HOOD_KEY) > 0.55 ? C.hood : C.hoodFar }));
+  cap('hood', cw0, cw1, 0.95, () => ({ c: C.hoodFar }));
   cap('hood', cw1, cw2, 0.65, () => ({ c: C.hoodFar }));
 
   // the sash: a muted belt, and one bright knot at the left hip with two tails. The short tail
@@ -477,6 +479,15 @@ export function bakeHeroDetail(p) {
   // the blade: a bright edge over a cool dark back on every drawing, so it holds on any ground
   if (!p.noSword) inkStroke(cast, fig.blade, { name: 'blade', width: 2, taper: 0.86, minLen: BLADE_MIN, paint: (u, second, over) => (second ? { c: over ? C.line : C.blade, s: 0.2, g: 0.9, n: [0, 0.3] } : { c: C.bladeHi, e: 0.38, s: 1, g: 0.9, n: [0, 0.3] }) });
   const buf = cleanup(cast, { darker, darkest: () => C.line, bare: ['blade'] });
+  // the hood's outline stays dark in front of a fire: the light pass warms the edge of a thing
+  // that faces a light (its rim), which would melt the pale hood into a bright brazier behind
+  // it, so the line around the head carries just enough light of its own to be left alone
+  const heads = new Set(['head', 'hood'].map((n) => cast.names.indexOf(n)).filter((i) => i >= 0));
+  for (let y = 1; y < buf.h - 1; y++) for (let x = 1; x < buf.w - 1; x++) {
+    const i = y * buf.w + x;
+    if (!buf.color[i * 4 + 3] || cast.part[i] >= 0) continue;
+    if ([i - 1, i + 1, i - buf.w, i + buf.w].some((j) => heads.has(cast.part[j]))) buf.data[i * 4 + 1] = Math.max(buf.data[i * 4 + 1], HOOD_LINE_E);
+  }
   // the glint: four pixels in a small cross-armed L at the blade's tip, lit by themselves
   if (pose.glint && !p.noSword) {
     const tip = strokeScreen(fig.blade, HERO.ox, HERO.oy, BLADE_MIN)[1], tx = Math.floor(tip[0]), ty = Math.floor(tip[1]), id = cast.names.indexOf('blade');
