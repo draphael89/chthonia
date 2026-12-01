@@ -152,13 +152,13 @@ export function grid(buf, x0, y0, rows, key, o = {}) {
 }
 
 /**
- * Clear crumbs: a covered pixel whose colour and normal match none of its eight covered
- * neighbours takes those of the side neighbour most of the others share. Strokes that cross
- * leave such single pixels, and under light each one becomes a stray dot.
+ * Clear colour crumbs: a covered pixel whose colour matches none of its eight covered
+ * neighbours takes the colour of the orthogonal neighbour most of the others share,
+ * preserving smooth curved normals (e.g. lathe pottery/pedestals never smear vertically).
  * @param {PixelBuf} buf
  */
 export function despeckle(buf) {
-  const key = (x, y) => { const o = (y * buf.w + x) * 4; return ((buf.color[o] << 16) | (buf.color[o + 1] << 8) | buf.color[o + 2]) * 4099 + buf.data[o + 2] * 257 + buf.data[o + 3]; };
+  const key = (x, y) => { const o = (y * buf.w + x) * 4; return (buf.color[o] << 16) | (buf.color[o + 1] << 8) | buf.color[o + 2]; };
   const fixes = [];
   for (let y = 0; y < buf.h; y++) for (let x = 0; x < buf.w; x++) {
     if (!buf.covered(x, y)) continue;
@@ -178,7 +178,6 @@ export function despeckle(buf) {
   for (const [x, y, sx, sy] of fixes) {
     const o = (y * buf.w + x) * 4, so = (sy * buf.w + sx) * 4;
     for (let c = 0; c < 3; c++) buf.color[o + c] = buf.color[so + c];
-    buf.data[o + 2] = buf.data[so + 2]; buf.data[o + 3] = buf.data[so + 3];
   }
 }
 
