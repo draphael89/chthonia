@@ -17,6 +17,8 @@ import { KY } from '../art/paintkit.js';
 export const ROOM_W = 480, ROOM_H = 216;
 /** height of the far bank's cut face, in pixels */
 export const FAR_FACE = 5;
+/** px a stone must stand above the ground to be cover: about the hero's shoulder (the hero is 20 px tall) */
+export const COVER_HEIGHT = 18;
 
 /**
  * @typedef {{ art: string, x: number, y: number, params?: Record<string, any>, seed: number, solid?: { rx: number, ry: number }, role?: string, mirror?: number }} Prop
@@ -117,7 +119,10 @@ export function buildRoom(seed) {
     const fd = Math.hypot(F.x - x, F.y - 3 - y);
     if (fd < 150 && fd > 1) params.fire = [(F.x - x) / fd, (F.y - 3 - y) / fd];
     const sh = boulderShape(params);
-    return add('mictlan.boulder', x, y, params, o.solid === false ? undefined : { rx: sh.rx * 0.92, ry: Math.max(2.5, sh.ry * KY * 0.8) });
+    const p = add('mictlan.boulder', x, y, params, o.solid === false ? undefined : { rx: sh.rx * 0.92, ry: Math.max(2.5, sh.ry * KY * 0.8) });
+    // a stone that stands as tall as a person's shoulder is cover: nothing swung on one side of it reaches the other
+    p.tall = sh.z >= COVER_HEIGHT;
+    return p;
   };
 
   // ---- the fire, and what was burned for you -----------------------------------------------
@@ -224,6 +229,17 @@ export function buildRoom(seed) {
     }
   }
 
+  // ---- cover: the footprints of what stands tall enough to stop a blade. A subset of the solid
+  // ground: low stones, jars and stakes block feet but a sword goes over them.
+  const cover = new Uint8Array(w * h);
+  for (const p of props) {
+    if (!p.solid || !p.tall) continue;
+    const { rx, ry } = p.solid;
+    for (let y = Math.max(0, Math.floor(p.y - ry - 2)); y <= Math.min(h - 1, Math.ceil(p.y + ry)); y++) for (let x = Math.max(0, Math.floor(p.x - rx)); x <= Math.min(w - 1, Math.ceil(p.x + rx)); x++) {
+      if (((x - p.x) / rx) ** 2 + ((y - p.y + 1) / ry) ** 2 <= 1) cover[y * w + x] = 1;
+    }
+  }
+
   // ---- the stepping stones: on the edge of the firelight, 64 to 86 px out, a few larger things
   // (a flat stone, a raised lip of earth, the shoulder of a buried rock) catch the last of it.
   // Placed by rule, so every seed has them: one try per bearing, walking in from the far edge
@@ -247,7 +263,7 @@ export function buildRoom(seed) {
   });
 
   let waterline = 0; for (let x = 0; x < w; x++) waterline += shore[x] / w;
-  return { id: 'mictlan.apanohuayan.bank', seed: seed >>> 0, w, h, shore, far, south, waterline, sockets, props, solid, noiseSeed: ns, camMaxY: 0, zone, path, hollow, marks };
+  return { id: 'mictlan.apanohuayan.bank', seed: seed >>> 0, w, h, shore, far, south, waterline, sockets, props, solid, cover, noiseSeed: ns, camMaxY: 0, zone, path, hollow, marks };
 }
 
 /** problems with a room, as strings; an empty list means it is playable */
@@ -255,6 +271,7 @@ export function validateRoom(room) {
   const { w, h, solid, sockets } = room, problems = [];
   const open = (p) => p.x >= 0 && p.y >= 0 && p.x < w && p.y < h && !solid[Math.round(p.y) * w + Math.round(p.x)];
   if (!open(sockets.entrance)) problems.push('entrance is blocked');
+  if (room.cover) { let stray = 0, any = 0; for (let i = 0; i < w * h; i++) if (room.cover[i]) { any++; if (!solid[i]) stray++; } if (stray) problems.push(`${stray} px of cover are not solid ground`); if (!any) problems.push('the room has no cover: the outcrop should be'); }
   if (!open(sockets.crossing)) problems.push('the crossing is blocked');
   // flood from the entrance on a 2 px lattice with a small body radius
   const seen = new Uint8Array(w * h), stack = [Math.round(sockets.entrance.x), Math.round(sockets.entrance.y)];

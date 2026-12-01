@@ -48,6 +48,11 @@ A sector on the ground at the hero's feet. Each swing can hit each enemy once.
 | heavy | 32 px | ±110° | 34 | 30 | 2 |
 | heavyChain | 32 px | ±110° | 34 | 30 | 2 |
 
+Stone that stands at least 18 px tall is cover. A swing lands on an enemy only if a straight
+path on the ground from the hero to the middle of its body, or to either flank, is clear of
+cover; low stones, jars and stakes do not block a blade. A swing never turns toward an enemy
+it cannot reach.
+
 A blow whose damage is at least an enemy's poise breaks the attack it is winding up and
 staggers it: the chop and the heavy break a centipede or an owl, the quick cuts do not, and
 nothing breaks a scorpion. A swing begun with no direction held, or held within 45° of an enemy nearer
@@ -64,6 +69,8 @@ just out of reach. A dodge never does.
 
 - A killing blow adds 2 ticks and 0.15 shake. The blow that ends a wave adds 6 more
   ticks, and the world runs at half speed for the next 28 ticks.
+- The blade stopped by tall stone (cover): world holds 2 ticks, shake 0.3, grey chips and a dry
+  ring. Nothing behind the stone is hurt.
 - Being struck: world holds 8 ticks, shake 0.85, view kicked 3 px.
 - Shake is (shake level)² × 6 px, in whole pixels, and drains at 2.6 per second. With
   reduced motion on there is no shake and no kick, and holds are halved.

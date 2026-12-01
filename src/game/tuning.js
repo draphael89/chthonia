@@ -124,6 +124,8 @@ export const FEEDBACK = {
   hurt: { hitstop: 8, trauma: 0.85, kick: 3 },
   // an enemy's strike going off shakes the ground a little whether or not it finds the hero
   strike: { trauma: 0.3 },
+  // the blade stopped by standing stone: a short catch and a small jar, never as much as the lightest hit
+  stone: { hitstop: 2, trauma: 0.3 },
   shakePx: 6, decayPerSecond: 2.6,
 };
 

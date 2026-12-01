@@ -23,6 +23,7 @@ import { facingVec } from './player.js';
 import { VERBS, HITS, FEEDBACK } from './tuning.js';
 import { ENEMIES, WAVES } from './fight-tuning.js';
 import { createSim } from './sim.js';
+import { spawnEnemy } from './enemies.js';
 import { paintTelegraphs } from './telegraph.js';
 import { paintHud } from './hud.js';
 import { skilled, MASHERS } from './bots.js';
@@ -166,6 +167,7 @@ export function createGame(o) {
   const GLINT = { spread: 0.5, speed: [70, 170], up: [20, 70], g: 200, life: [6, 12], tones: [RAMPS.bone[6], RAMPS.turq[6], RAMPS.turq[4]], e: 1 };
   const ASH = { spread: 0, speed: [6, 30], up: [14, 46], g: 22, life: [26, 54], tones: [RAMPS.ash[4], RAMPS.ash[3], RAMPS.ash[2]] };
   const DUST = { spread: 2.4, speed: [8, 28], up: [6, 22], g: 60, life: [12, 22], tones: [RAMPS.silt[5], RAMPS.silt[4], RAMPS.silt[3]] };
+  const STONE = { spread: 0.9, speed: [30, 90], up: [30, 70], g: 260, life: [12, 22], tones: [RAMPS.stone[5], RAMPS.stone[4], RAMPS.stone[3]] };
   const PANT = { spread: 0, speed: [1, 6], up: [10, 20], g: 0, life: [16, 26], tones: [RAMPS.ash[4], RAMPS.ash[3], RAMPS.ash[2]] };
   const SHARD = { spread: 0.9, speed: [40, 110], up: [30, 80], g: 240, life: [12, 22], tones: [RAMPS.bone[6], RAMPS.bone[4], RAMPS.ash[3]] };
 
@@ -210,6 +212,12 @@ export function createGame(o) {
         flinch.delete(ev.id);
         break;
       }
+      // the blade stopped by standing stone: a dry ring, grey chips thrown back the way it came, a small jar
+      case 'blocked':
+        shakeBy(FEEDBACK.stone.trauma); audio.play('hit1', { pan, rate: 1.9, gain: 0.75 }); audio.play('step', { pan, rate: 0.6, gain: 0.9 });
+        throwMotes(7, ev.x, ev.y, 9, [-ev.dir[0], -ev.dir[1]], STONE); throwMotes(3, ev.x, ev.y, 10, [-ev.dir[0], -ev.dir[1]], GLINT);
+        flashes.push({ x: ev.x, y: ev.y, z: 10, radius: 26, intensity: 0.8, age: 0, life: 4 });
+        break;
       case 'last': shakeBy(FEEDBACK.last.trauma); break;
       case 'hurt':
         shakeBy(FEEDBACK.hurt.trauma); kickBy(ev.dir, FEEDBACK.hurt.kick); audio.play('hurt', { pan });
@@ -593,6 +601,17 @@ export function createGame(o) {
     teleport(x, y, facing) { player.place(x, y); if (facing !== undefined) player.facing = facing; snapCamera(); return game.info(); },
     /** hand the controls to a rule-made player ('skilled', 'attack', 'heavy', 'dash', 'random'), or back to the keys (null) */
     autoplay(name) { auto = name === 'skilled' ? skilled : MASHERS[name] ?? null; autoMem = { seed: runSeed }; return !!auto; },
+    /**
+     * Set a scene by hand (tools and checks of what is seen): the hero at a place and facing, and
+     * enemies put down in a given state, replacing whatever was there. `foes`: [kind, x, y, state].
+     */
+    stage(hero, foes = []) {
+      player.place(hero.x, hero.y); if (hero.facing !== undefined) player.facing = hero.facing;
+      sim.enemies.length = 0; sim.tokens.held.clear();
+      for (const [kind, x, y, st] of foes) { const e = spawnEnemy(sim.nextId++, kind, x, y, createRng(hashInts(runSeed, sim.nextId))); e.state = st ?? 'idle'; e.t = 0; e.age = 999; e.px = x; e.py = y; sim.enemies.push(e); }
+      deaths = []; decals = []; bursts = []; motes = []; flinch.clear(); snapCamera();
+      return game.info();
+    },
     /** begin the fight again from the top (tools) */
     restart() { attempt++; startFight(); status(true); return game.info(); },
     input: {

@@ -10,6 +10,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HZ, MOVE, VERBS, HITS, HERO_STATS, FEEDBACK, BUFFER, SMEAR_LINGER, IDLE_GESTURE, verbTicks } from '../src/game/tuning.js';
 import { ENEMIES, TOKENS, WAVES, tokensFor } from '../src/game/fight-tuning.js';
+import { COVER_HEIGHT } from '../src/world/room.js';
 
 const ms = (t) => `${Math.round((t * 1000) / HZ)} ms`;
 
@@ -69,6 +70,11 @@ A sector on the ground at the hero's feet. Each swing can hit each enemy once.
 |---|---|---|---|---|---|
 ${hits.join('\n')}
 
+Stone that stands at least ${COVER_HEIGHT} px tall is cover. A swing lands on an enemy only if a straight
+path on the ground from the hero to the middle of its body, or to either flank, is clear of
+cover; low stones, jars and stakes do not block a blade. A swing never turns toward an enemy
+it cannot reach.
+
 A blow whose damage is at least an enemy's poise breaks the attack it is winding up and
 staggers it: the chop and the heavy break a centipede or an owl, the quick cuts do not, and
 nothing breaks a scorpion. A swing begun with no direction held, or held within ${HERO_STATS.aimAngle}° of an enemy nearer
@@ -83,6 +89,8 @@ ${tiers.join('\n')}
 
 - A killing blow adds ${FEEDBACK.kill.hitstop} ticks and ${FEEDBACK.kill.trauma} shake. The blow that ends a wave adds ${FEEDBACK.last.hitstop} more
   ticks, and the world runs at half speed for the next ${FEEDBACK.last.slow} ticks.
+- The blade stopped by tall stone (cover): world holds ${FEEDBACK.stone.hitstop} ticks, shake ${FEEDBACK.stone.trauma}, grey chips and a dry
+  ring. Nothing behind the stone is hurt.
 - Being struck: world holds ${FEEDBACK.hurt.hitstop} ticks, shake ${FEEDBACK.hurt.trauma}, view kicked ${FEEDBACK.hurt.kick} px.
 - Shake is (shake level)² × ${FEEDBACK.shakePx} px, in whole pixels, and drains at ${FEEDBACK.decayPerSecond} per second. With
   reduced motion on there is no shake and no kick, and holds are halved.

@@ -32,6 +32,30 @@ export function createSim(o) {
 
   /** the hero's feet box against the room (the same box player.js walks with) */
   const feetBlocked = (x, y) => boxBlocked(x, y, solidAt);
+  /**
+   * Cover. Stone that stands as tall as the hero's shoulder (room.cover) stops a blade: a swing
+   * lands only if a straight path on the ground from the hero to some part of the enemy's body
+   * is clear of it. Returns the first covered pixel on the way from (x0, y0) to (x1, y1), or
+   * null; the last `skip` px before the far end are not tested (the body being reached for).
+   */
+  const coverBetween = (x0, y0, x1, y1, skip = 0) => {
+    if (!room.cover) return null;
+    const d = Math.hypot(x1 - x0, y1 - y0), n = Math.ceil(d);
+    for (let k = 1; k < n - skip; k++) { const x = Math.round(x0 + ((x1 - x0) * k) / n), y = Math.round(y0 + ((y1 - y0) * k) / n); if (room.cover[y * room.w + x]) return [x, y]; }
+    return null;
+  };
+  /**
+   * Is this enemy sheltered from the hero? Three paths are tried: to the middle of its body and
+   * to either flank, so one that shows round the edge of a stone can still be cut. Returns
+   * null if any is clear, else where the middle path meets the stone.
+   */
+  const sheltered = (e) => {
+    const r = ENEMIES[e.kind].r, dx = e.x - player.x, dy = e.y - player.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
+    const mid = coverBetween(player.x, player.y, e.x, e.y, r);
+    if (!mid) return null;
+    for (const side of [0.8, -0.8]) if (!coverBetween(player.x, player.y, e.x + nx * r * side, e.y + ny * r * side, 2)) return null;
+    return mid;
+  };
   const nav = buildNav(room);
   /** walking distance from the room's entrance: the open bank, as against the pockets behind stones and reeds */
   const mainGround = nav.flood(room.sockets.entrance.x, room.sockets.entrance.y);
@@ -47,14 +71,17 @@ export function createSim(o) {
     tokens: { max: 1, held: new Set(), lastStart: -999, lastImpact: -999 },
     wave: 0, phase: o.waves === false ? 'calm' : 'lull', lull: 150, result: null,
     /** steps left frozen after a blow; steps left at half speed after the blow that ends a wave */
-    hitstop: 0, slow: 0, holds: o.holds ?? 1, swing: 0, swingHit: new Set(), lastState: 'idle',
+    hitstop: 0, slow: 0, holds: o.holds ?? 1, swing: 0, swingHit: new Set(), swingStone: -1, lastState: 'idle',
     /** a press is remembered here, and the count does not run down while the world is frozen */
     buf: { attack: 0, heavy: 0, dodge: 0 },
     events: /** @type {any[]} */ ([]),
     /** anything that broke a fairness rule, for the checks: this must stay empty */
     violations: /** @type {string[]} */ ([]),
-    stats: { hits: 0, hurts: 0, kills: 0, damageBy: {}, hitsBy: {}, dodges: 0 },
+    stats: { hits: 0, hurts: 0, kills: 0, damageBy: {}, hitsBy: {}, dodges: 0, stone: 0 },
     heroInvulnerable() { return S.mercy > 0 || player.invulnerable; },
+    /** tall stone stands between the hero and every part of this enemy (bots, and the page's tools) */
+    sheltered: (e) => !!sheltered(e),
+    coverBetween,
   };
   const emit = (ev) => S.events.push(ev);
 
@@ -143,6 +170,7 @@ export function createSim(o) {
         if (dist >= best) continue;
         const held = inp.axis.x || inp.axis.y;
         if (held && (dx * inp.axis.x + dy * inp.axis.y) / (dist || 1) < Math.cos((HERO_STATS.aimAngle * Math.PI) / 180)) continue;
+        if (sheltered(e)) continue;                                  // a swing does not turn toward what it cannot reach
         best = dist; aim = facingOf(dx, dy); aimGap = dist - ENEMIES[e.kind].r;
       }
       player.update(STEP, {
@@ -158,14 +186,23 @@ export function createSim(o) {
     const v = player.verb, hit = v ? HITS[player.state] : null;
     if (hit && player.t - 1 >= v.startup && player.t - 1 < v.startup + v.active) {
       const F = facingVec(player.facing);
-      let landed = false, killed = false;
+      let landed = false, killed = false, stone = null;
       for (const e of S.enemies) {
         if (S.swingHit.has(e.id) || e.state === 'dead' || e.state === 'spawn' || !arcHits(player, F, hit.reach, hit.half, e)) continue;
+        // in the arc, but behind tall stone: the blade meets the stone instead (tested every live tick, so one that steps out is still cut)
+        const at = sheltered(e);
+        if (at) { stone ??= at; continue; }
         S.swingHit.add(e.id); landed = true; S.stats.hits++; S.stats.hitsBy[player.state] = (S.stats.hitsBy[player.state] ?? 0) + 1;
         const dx = e.x - player.x, dy = e.y - player.y, l = Math.hypot(dx, dy) || 1, dir = [(dx / l) * 0.6 + F.x * 0.4, (dy / l) * 0.6 + F.y * 0.4];
         const was = e.state, dead = strikeEnemy(e, hit, dir, S);
         emit({ type: 'hit', x: e.x, y: e.y, z: e.z, tier: hit.tier, verb: player.state, dir, facing: player.facing, id: e.id, kind: e.kind, dead, broke: !dead && was === 'tele' && e.state === 'stagger', shrugged: !dead && was === 'tele' && e.state === 'tele' });
         if (dead) { killed = true; S.stats.kills++; emit({ type: 'kill', x: e.x, y: e.y, z: e.z, dir, kind: e.kind, id: e.id }); }
+      }
+      // once a swing, and only if it found nothing else: the ring of the blade on stone
+      if (stone && !landed && S.swingStone !== S.swing) {
+        S.swingStone = S.swing; S.stats.stone++;
+        S.hitstop = Math.max(S.hitstop, hold(FEEDBACK.stone.hitstop));
+        emit({ type: 'blocked', x: stone[0], y: stone[1], verb: player.state, tier: hit.tier, facing: player.facing, dir: [F.x, F.y] });
       }
       if (landed) {
         // the blow that empties the wave lands hardest of all

@@ -17,6 +17,10 @@
 //   release    an enemy killed on the last tick of its wind-up never strikes and frees its token
 //   open       an enemy in recovery does not move, turn or attack, and takes the hit
 //   replay     the same seed and inputs give the same fight; another seed differs
+//   cover      tall stone stops a blade: a centipede behind the outcrop keeps all its health
+//              from the heavy and from the quick cut, on seeds 7 and 21; one behind a low stone
+//              is cut; one showing round the outcrop's edge is cut; on open ground it is cut;
+//              control: with the room's cover taken away the sheltered one is cut too
 
 import { createSim } from '../src/game/sim.js';
 import { buildRoom } from '../src/world/room.js';
@@ -129,6 +133,51 @@ function run(S, e, n = 220, each = () => still) { let k = 0; while (k++ < n && !
   const play = (seed) => { const S = createSim({ seed, room: buildRoom(seed) }), mem = {}; for (let k = 0; k < 4000 && !S.result; k++) S.step(skilled(S, mem)); return `${S.tick}:${S.hp}:${S.wave}:${S.stats.hits}:${Math.round(S.player.x * 100)}`; };
   const a = play(31), b = play(31), c = play(32);
   result('replay', a === b && a !== c, a !== b ? 'the same seed played twice differed' : a === c ? 'two seeds gave the same fight' : 'seed 31 twice: identical; seed 32: different');
+}
+
+// cover: the outcrop south-east of the fire (room.js: OX 300, OY 172) and the low stone on its east shoulder
+{
+  const problems = []; const said = [];
+  /** one swing at a recovering centipede; returns its health after, and whether the blade met stone */
+  const swing = (seed, hero, foe, press, strip = false) => {
+    const room = buildRoom(seed); if (strip) room.cover.fill(0);
+    const S = createSim({ seed, room, waves: false });
+    S.player.place(hero[0], hero[1]); S.player.facing = 0;
+    const e = spawnEnemy(S.nextId++, 'centipede', foe[0], foe[1], createRng(3)); e.state = 'recover'; e.t = 0; e.age = 999; S.enemies.push(e);
+    let stone = 0; for (let k = 0; k < 46; k++) { S.step({ axis: { x: 0, y: 0 }, [press]: k === 0 }); stone += S.events.filter((x) => x.type === 'blocked').length; }
+    return { hp: e.hp, stone, S };
+  };
+  const full = ENEMIES.centipede.hp;
+  for (const seed of [7, 21]) {
+    const behind = [[295, 155], [295, 185]], open = [[245, 155], [245, 185]];
+    const k = swing(seed, ...behind, 'heavy'), j = swing(seed, ...behind, 'attack'), ko = swing(seed, ...open, 'heavy'), jo = swing(seed, ...open, 'attack'), control = swing(seed, ...behind, 'heavy', true);
+    if (k.hp !== full || j.hp !== full) problems.push(`seed ${seed}: behind the outcrop the heavy left ${k.hp} and the cut ${j.hp} of ${full}`);
+    if (k.stone !== 1) problems.push(`seed ${seed}: the blocked heavy rang on stone ${k.stone} times (should be once)`);
+    if (ko.hp !== full - 34 || jo.hp !== full - 10) problems.push(`seed ${seed}: on open ground the heavy left ${ko.hp} and the cut ${jo.hp}`);
+    if (control.hp === full) problems.push(`seed ${seed}: with the cover taken away the sheltered one was still untouched, so this check proves nothing`);
+    // a low stone is not cover: find a spot where solid, low ground lies between hero and enemy and nothing tall does
+    const room = buildRoom(seed); let low = null, edge = null;
+    const free = (x, y) => !room.solid[y * room.w + x] && !room.solid[y * room.w + x + 4] && !room.solid[y * room.w + x - 4];
+    for (let x = 270; x <= 340 && !low; x += 2) for (let hy = 150; hy <= 166 && !low; hy += 2) {
+      const ey = hy + 26; if (!free(x, hy) || !free(x, ey)) continue;
+      let lowSolid = 0, tall = 0; for (let y = hy + 4; y < ey - 7; y++) { if (room.cover[y * room.w + x]) tall++; else if (room.solid[y * room.w + x]) lowSolid++; }
+      if (lowSolid >= 3 && !tall) low = [[x, hy], [x, ey]];
+    }
+    // showing round the edge: the path to the middle of the body is blocked, a path to its flank is not
+    const probe = createSim({ seed, room, waves: false });
+    for (let hx = 268; hx <= 336 && !edge; hx += 2) for (let hy = 150; hy <= 164 && !edge; hy += 2) for (let ex = hx - 16; ex <= hx + 16 && !edge; ex += 2) {
+      const ey = hy + 26; if (!free(hx, hy) || !free(ex, ey)) continue;
+      probe.player.place(hx, hy);
+      const e = { kind: 'centipede', x: ex, y: ey };
+      if (probe.coverBetween(hx, hy, ex, ey, ENEMIES.centipede.r) && !probe.sheltered(e)) edge = [[hx, hy], [ex, ey]];
+    }
+    if (!low) problems.push(`seed ${seed}: no low stone found between two open spots by the outcrop, so that case is untested`);
+    else { const r = swing(seed, ...low, 'heavy'); if (r.hp !== full - 34) problems.push(`seed ${seed}: over a low stone at x ${low[0][0]} the heavy left ${r.hp}`); }
+    if (!edge) problems.push(`seed ${seed}: no spot found where an enemy shows round the outcrop's edge, so that case is untested`);
+    else { const r = swing(seed, ...edge, 'heavy'); if (r.hp !== full - 34) problems.push(`seed ${seed}: an enemy showing round the edge (hero ${edge[0]}, enemy ${edge[1]}) kept ${r.hp}`); }
+    said.push(`seed ${seed}: behind the outcrop ${k.hp} and ${j.hp} of ${full}, in the open ${ko.hp} and ${jo.hp}`);
+  }
+  result('cover', !problems.length, problems.length ? problems.join('; ') : `${said.join('; ')}; over a low stone and round the outcrop's edge the heavy lands; with the cover taken away the sheltered one is cut, as it should be`);
 }
 
 if (failed) { console.log(`\n${failed} check(s) failed`); process.exit(1); }

@@ -19,10 +19,11 @@ const unit = (x, y) => { const l = Math.hypot(x, y) || 1; return { x: x / l, y: 
 const eight = (v) => { const a = Math.round(Math.atan2(v.y, v.x) / (Math.PI / 4)) * (Math.PI / 4); return (Math.abs(v.x) + Math.abs(v.y) < 0.01) ? { x: 0, y: 0 } : unit(Math.round(Math.cos(a)), Math.round(Math.sin(a))); };
 const live = (S) => S.enemies.filter((e) => e.state !== 'dead' && e.state !== 'spawn');
 /** the way to walk toward a target: round obstacles (a flood from the target, redone as it moves), else straight */
-function toward(S, mem, e) {
+function toward(S, mem, e, around = false) {
   const p = S.player, cell = S.nav.cellOf(e.x, e.y);
   if (mem.goal !== e.id || mem.goalCell !== cell) { mem.goal = e.id; mem.goalCell = cell; mem.flood = S.nav.flood(e.x, e.y); }
-  const way = Math.hypot(e.x - p.x, e.y - p.y) > 24 ? S.nav.downhill(mem.flood, p.x, p.y) : null;
+  // (close to, it walks straight at the target, unless a stone stands between them: then the way round, however near)
+  const way = around || Math.hypot(e.x - p.x, e.y - p.y) > 24 ? S.nav.downhill(mem.flood, p.x, p.y) : null;
   return way ? eight({ x: way[0], y: way[1] }) : eight(unit(e.x - p.x, e.y - p.y));
 }
 const nearest = (S, list) => list.reduce((b, e) => { const d = Math.hypot(e.x - S.player.x, e.y - S.player.y); return !b || d < b.d ? { e, d } : b; }, null);
@@ -35,7 +36,11 @@ const nearest = (S, list) => list.reduce((b, e) => { const d = Math.hypot(e.x - 
 const mash = (pick) => (S, mem = {}) => {
   const n = nearest(S, live(S));
   if (!n) return { axis: { x: 0, y: 0 } };
-  return pick(S, mem, n, (reach) => n.d <= reach + ENEMIES[n.e.kind].r);
+  // (even a masher walks round a stone: it does not read attacks, but it can see what is in the way)
+  const hid = S.sheltered(n.e);
+  const out = pick(S, mem, n, (reach) => !hid && n.d <= reach + ENEMIES[n.e.kind].r);
+  if (hid) out.axis = toward(S, mem, n.e, true);
+  return out;
 };
 export const MASHERS = {
   attack: mash((S, mem, n, within) => { const in1 = within(HITS.light1.reach); return { axis: in1 ? { x: 0, y: 0 } : toward(S, mem, n.e), attack: in1 }; }),
@@ -86,7 +91,9 @@ export function skilled(S, mem = {}) {
   if (!pick) return out;
   const { e, d } = pick, reach = HITS.light1.reach + ENEMIES[e.kind].r - 5;
   const to = unit(e.x - p.x, e.y - p.y);
-  if (d > reach) { out.axis = toward(S, mem, e); return out; }
+  // out of reach, or within it but behind tall stone: go to it, round the stone if need be
+  const hid = S.sheltered(e);
+  if (d > reach || hid) { out.axis = toward(S, mem, e, hid); return out; }
   // in reach: face it and keep the string going; a big one that is open gets the heavy
   out.axis = p.verb ? { x: 0, y: 0 } : eight(to);
   const F = facingVec(p.facing), facing = F.x * to.x + F.y * to.y > 0.6;
