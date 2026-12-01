@@ -192,7 +192,8 @@ export function createPlayer() {
         if (sp > 14) {
           if (moving) p.facing = facingOf(axis.x, axis.y);
           if (p.state !== 'run') { p.state = 'run'; p.walked = 0; }
-          p.walked += Math.hypot(p.x - p.px, p.y - p.py);
+          // (counted in strides, not pixels: a facing with a quicker cadence gets through its drawings sooner)
+          p.walked += Math.hypot(p.x - p.px, p.y - p.py) * MOVE.cadence[p.facing];
         } else { if (p.state !== 'idle') p.idleTicks = 0; p.state = 'idle'; p.idleTicks++; }
       }
     },

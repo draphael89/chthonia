@@ -47,6 +47,8 @@ const rot = (p, a) => [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(
  *                              carried through the bob and into the stop, never redrawn at each footfall
  * @property {number} [faceTurn] how far the face turns to the viewer side-on, instead of FACE_TURN (the
  *                              checks pass 0 for a control: the strict profile)
+ * @property {number[]} [shadow] where the contact shadow sits (right, forward) instead of midway between the feet
+ * @property {number} [toe]     how far forward of the ankle the boot's middle sits (0.9 unless given)
  * @property {boolean} [twoHand]  the left hand on the grip below the right
  * @property {boolean} [glint]  a star of light at the blade's tip
  * @property {number[]} [swordTo] a point on the figure's own ground frame the blade points at
@@ -93,6 +95,34 @@ function runPose(f) {
     sword: [0.62, -0.6 + c * 0.1, -0.5 + s * 0.1],                    // blade out and down behind the hip
     cloak: [s * 0.6, -2.3], tails: [-0.3 + s * 0.3, -1, 0.1 + 0.2 * Math.sin(p * 2)], tip: [-0.8 + s * 0.4, -1.8, -2.4 + 0.4 * Math.sin(p * 2 + 1)],
   });
+}
+
+// Toward and away from the viewer the camera halves the feet's forward-and-back travel while the
+// body crosses the screen at full speed, so the side view's stride slides on the floor (D-46).
+// These two views get a stride of their own, feet only (the body, the arms and the head are the
+// run's). A foot carries the weight for four drawings: set down far out on the side the viewer
+// can see (contact), then on one spot of floor while the body passes over it (weight over the
+// boot), to a toe-off; then it is lifted and carried to the next contact while the other foot
+// does the same. On the floor it moves back by exactly what the body moves forward per drawing
+// (STEP, in the rig's units: the camera halves it to the body's pixels). Seen from in front the
+// reach is ahead of the body; seen from behind it trails, because that is the half the coat
+// does not hide, and the boot sits back on the ankle so its heel shows past the calf.
+// Per drawing, for the right foot (the left is four drawings on): how far forward, how high.
+const STEP = (25.6 / 1.25 / 8) / 0.5;   // px of travel per drawing at the front and back views' cadence, over the camera's half scale
+const support = (from) => [0, 1, 2, 3].map((k) => from - k * STEP);
+const STRIDE = {
+  //                       contact, weight over, weight over, toe-off | lift, carry, carry, reach
+  front: { fwd: [...support(12.6), -4.2, -1.0, 5.0, 10.2], up: [0, 0, 0, 0, 2.2, 3.6, 3.2, 1.6], toe: 0.9, shadow: 2.8 },
+  back: { fwd: [...support(2.2), -11.0, -6.0, 0.5, 3.0], up: [0, 0, 0, 0, 2.2, 3.6, 3.2, 1.6], toe: -0.7, shadow: -2.8 },
+};
+/** a foot this low is carrying the weight */
+export const PLANTED = 1.0;
+function strideFeet(view, k) {
+  // (1.5 to the side, not the run's 1.6: the boot is then centred on a pixel column, so its lowest row
+  // keeps one middle pixel from drawing to drawing and the plant does not jitter sideways)
+  const s = STRIDE[view], at = (side, j) => [side * 1.5, s.fwd[j], s.up[j]];
+  // the shadow stays under the middle of the stride: the mean of the two feet would hop
+  return { footR: at(1, k), footL: at(-1, (k + 4) % 8), shadow: [0, s.shadow], toe: s.toe };
 }
 
 const DODGE = [
@@ -233,6 +263,7 @@ export function poseFor(anim, frame, facing) {
   let pose = a.pose(k);
   if (facing !== undefined) {
     const f = ((Math.round(facing) % 8) + 8) % 8;
+    if (anim === 'run' && (f === 0 || f === 4)) pose = { ...pose, ...strideFeet(f === 0 ? 'front' : 'back', k) };
     for (const fix of [...(FACING_FIX[anim]?.['*'] ?? []), ...(FACING_FIX[anim]?.[k] ?? [])]) {
       if (!fix.facings.includes(f)) continue;
       const { facings, turn, ...o } = fix;
@@ -303,7 +334,7 @@ export function buildFigure(pose, facing, face = 'inside') {
     cap(name, hip, knee, 1.45, () => ({ c: far ? C.farLeg : C.thigh }));
     cap(name, knee, ankle, 1.35, (h) => ({ c: h.p[2] < 3.6 ? (far ? C.farWrap : C.wrap) : far ? C.farLeg : C.shin }));
     // the boot: a dark sole under a pale wrap
-    ell(name, [foot[0], foot[1] + 0.9, foot[2] + 1], [1.5, 2.3, 1.15], (h) => ({ c: h.p[2] < foot[2] + 0.55 || h.n[2] < -0.35 ? C.sole : far ? C.farWrap : h.n[2] > 0.5 ? C.wrap : C.wrapLo }));
+    ell(name, [foot[0], foot[1] + (pose.toe ?? 0.9), foot[2] + 1], [1.5, 2.3, 1.15], (h) => ({ c: h.p[2] < foot[2] + 0.55 || h.n[2] < -0.35 ? C.sole : far ? C.farWrap : h.n[2] > 0.5 ? C.wrap : C.wrapLo }));
   }
 
   const zTop = SHOULDER + lift + 0.9, tw = [Math.cos(pose.twist), Math.sin(pose.twist)];
@@ -569,7 +600,7 @@ export function bakeHeroDetail(p) {
   // the hero is never lost: a little light of their own on every pixel
   for (let i = 0; i < buf.w * buf.h; i++) if (buf.color[i * 4 + 3] && buf.data[i * 4 + 1] < 28) buf.data[i * 4 + 1] = 28;
   // contact shadow: a dark ellipse under the feet, only on empty pixels
-  const fx = (pose.footL[0] + pose.footR[0]) / 2, ff = (pose.footL[1] + pose.footR[1]) / 2, c0 = fig.fr.w([fx, ff, 0]);
+  const fx = pose.shadow ? pose.shadow[0] : (pose.footL[0] + pose.footR[0]) / 2, ff = pose.shadow ? pose.shadow[1] : (pose.footL[1] + pose.footR[1]) / 2, c0 = fig.fr.w([fx, ff, 0]);
   const cx = HERO.ox + c0[0], cy = HERO.oy + c0[1] * KY + 0.5;
   for (let y = Math.floor(cy - 3); y <= Math.ceil(cy + 3); y++) for (let x = Math.floor(cx - 8); x <= Math.ceil(cx + 8); x++) {
     const dx = (x + 0.5 - cx) / 6.6, dy = (y + 0.5 - cy) / 2.3;

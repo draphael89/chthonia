@@ -723,3 +723,41 @@ Where it stands, with confidence:
   speaks for.
 The round stops here. Next, if wanted: the candidate for east and round 1's face for west,
 and the west run in shade taken up by itself.
+
+*D-45, the call (hourly craft review 4, 79 of 100).* Keep the committed face for this pass.
+The steady crown and the gap at the north-west shoulder earned the point; "the dark cheek
+still gets lost in shade". `?face=front` stays as a switch and is not the default.
+
+**D-46. The Wayfarer's feet on the clay.** From hourly craft review 4: running south from
+(102,141) the body travels 12.8 px in ticks 18 to 26 and the right boot slides six pixels
+down the bank before it goes under the coat; the next footfall slips the same. The cause is
+plain geometry. The hero moves at one speed on the screen in every direction, and the camera
+draws the rig's forward-and-back foot travel at half scale, so heading south the body covers
+12.8 px in a support while the foot's whole stride covers under 6.
+
+Measured before changing anything, the review's way (a real run through the sim at the
+integer position the game draws at, the whole figure drawn with coat, shadow and sword, each
+boot's own visible surface, the middle pixel of its lowest row, the greatest distance between
+samples within one support): south 6.0 and 6.1 px, the boot seen on 8 of a support's 10
+ticks (the review: 6.1 and 6.0, 8 of 9); east and west 4.0; north 7.0 and 6.0, seen 8 of 10
+(the review: 4.0, 7 of 9); south-east 7.3 and 6.3 (the review: 5.1). My tracker agrees with
+the review's on south and east and reads north and the diagonal higher. A perfect plant
+still reads 2 px here, because a drawing is held for up to two ticks while the body moves
+1.6 px a tick.
+
+Targets, written before the change:
+1. *South.* Over two supports in a row after the start-up, each boot stays within 3 px.
+2. *South, the toe.* The supporting boot still shows on the support's last drawing, and on
+   all but one of the support's ticks at most.
+3. *North, its own drawing.* Within 3 px, and the boot seen on at least 8 of a support's 10
+   ticks, as now: a plant nobody can see is no plant.
+4. *Nothing else moves.* Every drawing byte for byte what it was except the run in facings
+   0 and 4; in those the head and hood are the same pixels in the same place. The hero's
+   positions tick for tick are what they were (south, east and north runs). A long east run
+   shows the same drawing on every tick, old against new.
+5. *The long leg is a look question, so it goes to judges, blind.* Fixed-camera strips with
+   a mark at first contact, old as the control: does the foot stay on its mark; and old
+   against new in both orders with two judges: which legs and feet are better drawn. The
+   rule, per facing: if both judges prefer the old legs, that facing goes back to the old
+   stride and its slip is reported as a miss.
+East, west and the four diagonals are not touched in this pass; their numbers are above.

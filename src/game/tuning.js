@@ -13,6 +13,14 @@ export const MOVE = {
   accel: 1500,        // px per second per second
   friction: 2000,
   cycleDistance: 25.6,   // px of travel per 8-frame run cycle, so a planted foot does not slide
+  /**
+   * How fast the run's drawings turn over per pixel travelled, by facing (0 south, 2 east, 4 north,
+   * 6 west). The hero crosses the screen at one speed in every direction, but the camera draws the
+   * feet's forward-and-back travel at half scale, so toward and away from the viewer the stride has
+   * to be quicker (and longer: wayfarer.js) for a planted boot to hold its ground (D-46). South at
+   * 1.25 is a 20.48 px cycle. The speed the hero moves at is not touched by this.
+   */
+  cadence: [1.25, 1, 1, 1, 1.25, 1, 1, 1],
   idleFrameTicks: 14,
 };
 

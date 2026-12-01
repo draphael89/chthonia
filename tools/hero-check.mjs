@@ -52,6 +52,16 @@
 //                notch    north-west run: the pixel beyond the hood's outline, level with the
 //                         hood's trailing bottom pixel, is ground. Control: the shoulder left
 //                         whole fails.
+//   plant        heading south and north, a boot that carries the weight stays on its spot of
+//                floor: a real run through the sim on open floor, the drawing the game shows
+//                on each tick at the integer position it draws at, the whole figure (coat,
+//                shadow, sword), each boot's own visible surface, the middle pixel of its
+//                lowest row; the greatest distance between samples within one support is at
+//                most 3 px for both feet (2 is the floor: a drawing is held up to two ticks
+//                while the body moves 1.6 px a tick), the boot shows on every tick of the
+//                support, and on the support's last drawing at least 2 of its pixels show
+//                (a toe into the lift-off). Control: the side view's stride and cadence used
+//                for these facings slides 5 px or more and fails.
 //   bake         a drawing bakes in under 2 ms on average.
 
 import '../src/art/index.js';
@@ -59,7 +69,11 @@ import { bakeArt } from '../src/art/registry.js';
 import { ANIMS, HERO, poseFor, bakeHeroDetail, buildFigure, bladeScreen, ARM } from '../src/art/pieces/hero/wayfarer.js';
 import { VERBS, verbFrame } from '../src/game/tuning.js';
 import { RAMPS } from '../src/engine/palette.js';
-import { frameFor } from '../src/art/rig.js';
+import { frameFor, castFigure } from '../src/art/rig.js';
+import { PLANTED } from '../src/art/pieces/hero/wayfarer.js';
+import { MOVE } from '../src/game/tuning.js';
+import { createSim } from '../src/game/sim.js';
+import { buildRoom } from '../src/world/room.js';
 
 let failed = 0;
 const result = (name, ok, detail) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name.padEnd(6)} ${detail}`); if (!ok) failed++; };
@@ -324,6 +338,56 @@ export function speckles(d, recolour = []) {
     said.push(`north-west: ground between hood and trailing shoulder in ${cut} of 8 run drawings (${whole} with the shoulder whole)`);
   }
   result('gaze', !problems.length, problems.length ? problems.join('; ') : said.join('; '));
+}
+
+// ---- plant ----
+{
+  /** each boot in a drawing: the middle pixel of the lowest row of its own visible surface, how much of it shows, and whether it carries the weight */
+  const bootsOf = (d, facing) => {
+    const fig = buildFigure(d.pose, facing), out = {};
+    for (const side of ['legL', 'legR']) {
+      const boot = fig.solids.filter((s) => s.part === side && s.kind === 'ellipsoid').pop(), alone = castFigure(HERO.w, HERO.h, HERO.ox, HERO.oy, [boot], fig.fr), id = d.cast.names.indexOf(side), px = [];
+      for (let i = 0; i < alone.part.length; i++) if (alone.part[i] >= 0 && d.cast.part[i] === id && Math.abs(d.cast.depth[i] - alone.depth[i]) < 0.02) px.push([i % HERO.w, (i / HERO.w) | 0]);
+      let mark = null; if (px.length) { const low = Math.max(...px.map((q) => q[1])), row = px.filter((q) => q[1] === low).map((q) => q[0]).sort((a, b) => a - b); mark = [row[row.length >> 1], low]; }
+      out[side] = { mark, shown: px.length, down: (side === 'legL' ? d.pose.footL : d.pose.footR)[2] < PLANTED };
+    }
+    return out;
+  };
+  /** a run on open floor; `old`: the side view's stride and cadence, as these facings had before */
+  const run = (facing, old) => {
+    const room = buildRoom(7); room.solid.fill(0); if (room.cover) room.cover.fill(0);
+    const S = createSim({ seed: 7, room, waves: false }), axis = facing === 0 ? { x: 0, y: 1 } : { x: 0, y: -1 };
+    S.player.place(190, facing === 0 ? 40 : 190);
+    const cache = new Map(), sup = { legL: [], legR: [] }, open = { legL: null, legR: null }; let dist = 0;
+    for (let t = 1; t <= 64; t++) {
+      const was = [S.player.x, S.player.y]; S.step({ axis }); dist += Math.hypot(S.player.x - was[0], S.player.y - was[1]);
+      const a = S.player.anim(); if (a.anim !== 'run') continue;
+      const frame = old ? Math.floor((dist / MOVE.cycleDistance) * 8) % 8 : a.frame, key = frame;
+      if (!cache.has(key)) { const d = bakeHeroDetail(old ? { anim: 'run', frame, facing, pose: ANIMS.run.pose(frame) } : { anim: 'run', frame, facing }); cache.set(key, bootsOf(d, facing)); }
+      const b = cache.get(key), x = Math.round(S.player.x), y = Math.round(S.player.y);
+      for (const side of ['legL', 'legR']) {
+        if (!b[side].down) { if (open[side] && open[side].t0 > 10) sup[side].push(open[side]); open[side] = null; continue; }
+        open[side] ??= { t0: t, pts: [], ticks: 0, last: 0 };
+        open[side].ticks++; open[side].last = b[side].shown; if (b[side].mark) open[side].pts.push([x - HERO.ox + b[side].mark[0], y - HERO.oy + b[side].mark[1]]);
+      }
+    }
+    const slip = (o) => { let m = 0; for (const p of o.pts) for (const q of o.pts) m = Math.max(m, Math.hypot(p[0] - q[0], p[1] - q[1])); return m; };
+    const of = (side) => ({ n: sup[side].length, slip: Math.max(0, ...sup[side].map(slip)), unseen: Math.max(0, ...sup[side].map((o) => o.ticks - o.pts.length)), toe: Math.min(99, ...sup[side].map((o) => o.last)) });
+    return { R: of('legR'), L: of('legL') };
+  };
+  const problems = [], said = [];
+  for (const [name, facing] of [['south', 0], ['north', 4]]) {
+    const now = run(facing, false), was = run(facing, true);
+    for (const [foot, r] of [['right', now.R], ['left', now.L]]) {
+      if (r.n < 3) problems.push(`${name}: only ${r.n} supports of the ${foot} foot seen, so it is untested`);
+      if (r.slip > 3) problems.push(`${name}: the ${foot} boot slides ${r.slip.toFixed(1)} px on the floor`);
+      if (r.unseen > 0) problems.push(`${name}: the ${foot} boot is hidden on ${r.unseen} tick(s) of a support`);
+      if (r.toe < 2) problems.push(`${name}: on the support's last drawing only ${r.toe} px of the ${foot} boot show`);
+    }
+    if (Math.min(was.R.slip, was.L.slip) < 5) problems.push(`${name}: the side view's stride slid only ${was.R.slip.toFixed(1)} and ${was.L.slip.toFixed(1)} px here, so this check proves nothing`);
+    said.push(`${name}: right ${now.R.slip.toFixed(1)} px, left ${now.L.slip.toFixed(1)} px over ${now.R.n} and ${now.L.n} supports, the boot shown on every tick and at least ${Math.min(now.R.toe, now.L.toe)} px of it on the last drawing (the side view's stride here: ${was.R.slip.toFixed(1)} and ${was.L.slip.toFixed(1)} px)`);
+  }
+  result('plant', !problems.length, problems.length ? problems.join('; ') : said.join('; '));
 }
 
 // ---- bake ----
