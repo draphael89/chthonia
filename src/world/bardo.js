@@ -124,7 +124,7 @@ export function buildBardo(seed = 1, o = {}) {
   add('bardo.pots', H.cx - 112, H.cy - 2, {}, { rx: 7, ry: 3 }, 'pots');
   add('bardo.pots', H.cx + 84, H.cy + 46, {}, { rx: 7, ry: 3 }, 'pots');
   // a string of small lanterns from the old tree across to the young one, over the north of the terrace
-  props.push({ art: 'bardo.garland', x: H.cx - 76, y: H.cy - 70, params: { span: 170, sag: 15, lamps: 5 }, seed: 1, role: 'garland', over: true });
+  props.push({ art: 'bardo.garland', x: H.cx - 76, y: H.cy - 73, params: { span: 170, sag: 15, lamps: 5 }, seed: 1, role: 'garland', over: true });
   // one bench, on the fire's east side; the keeper has the west
   add('bardo.bench', F.x + 66, F.y + 24, {}, { rx: 11, ry: 3 }, 'bench');
   // The terrace's own lanterns, which always burn: one at the mouth of the way west and one at the
