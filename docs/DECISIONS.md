@@ -934,3 +934,28 @@ on time, and at game size nobody will see it. A turned head would show, and need
 drawing, which this pass did not make. In the ordinary room the first wave rises at tick
 150, so a traveller who goes straight to the water is welcomed just as the fight begins;
 untouched.
+
+**D-48. The scorpion comes round the rock.** From hourly craft review 6 (81 of 100; keep the
+short stride and the new crossing), answering D-44's open point: a lone scorpion "can keep
+attacking from the same obstructed position after the player learns the lesson". Reproduced
+at the last commit on seeds 7 and 21, the scorpion ready at (295,185) and the Wayfarer
+standing still at (295,155): five sweeps into the stone in 900 ticks, the hero on 100, the
+scorpion never further than 7 px from where it began.
+
+Targets, written before the change, for seeds 7 and 21:
+1. *The first miss is a real opening.* One sweep is caught by the stone (the hero inside its
+   reach and in its shade at the strike), and the scorpion then stands open for its whole
+   recovery, 60 ticks, without moving or turning.
+2. *Then it comes round.* It walks round a shoulder of the rock by the way a walker would,
+   and does not begin another wind-up until it can see the Wayfarer with its whole body
+   clear of the stone. No second wind-up from behind cover.
+3. *The player's two choices.* Holding still: the second sweep takes 24, leaving 76. A dodge
+   toward the scorpion timed to that sweep and a strike on landing: the hero on 100, the
+   scorpion from 110 to 98.
+4. *Nothing else in the fight moved.* On open clay the sweep still takes 24 on tick 58; the
+   owl still takes 16 from the sheltered hero on tick 57. The ticks are asserted, not only
+   the health. The 200-seed bars hold, with no timeout.
+5. *What the player can see is measured, not claimed:* how much of the scorpion's drawing is
+   uncovered on the tick its second wind-up begins, and whether danger colour is drawn near
+   the hero in the 22 ticks before the second sweep lands.
+Only the scorpion: the centipede still lunges at stone, and stays open in D-44.
