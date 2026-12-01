@@ -1,7 +1,9 @@
 // Plays the game the way a person does: unpaused, in real time, with real key events. Every
 // other tool steps the simulation; this one checks the path a player actually takes. Reports
-// boot time, whether keys move the hero and start the dodge and the swings, ticks per second,
-// dropped time and any console error. Exits 1 if a key did nothing or the page logged an error.
+// boot time, whether keys move the hero and start the dodge, the swings, the heavy and the dash
+// strike, ticks per second, dropped time and any console error; then lets the skilled bot
+// fight for fifteen seconds of real time and checks the fight held full speed.
+// Exits 1 if a key did nothing, the fight slowed, or the page logged an error.
 //
 //   node tools/play-check.mjs [--seed 7]
 
@@ -107,10 +109,29 @@ async function main() {
     const d2 = await info();
     if (d1.hero.state !== 'dodge') problems.push(`pressing Space: state ${d1.hero.state}`);
     if (!(Math.hypot(d2.x - c.x, d2.y - c.y) > 40)) problems.push(`the dodge travelled ${Math.hypot(d2.x - c.x, d2.y - c.y).toFixed(1)} px`);
+    // the heavy, on its own key
+    await sleep(400);
+    await key('keydown', 'KeyK', 'k'); await sleep(60); const h1 = await info(); await key('keyup', 'KeyK', 'k'); await sleep(900);
+    if (h1.hero.state !== 'heavy') problems.push(`pressing K: state ${h1.hero.state}`);
+    // dodge, then attack as it lands: the dash strike
+    await key('keydown', 'Space', ' '); await sleep(40); await key('keyup', 'Space', ' '); await sleep(120);
+    await key('keydown', 'KeyJ', 'j'); await sleep(40); await key('keyup', 'KeyJ', 'j');
+    const dashSeen = new Set(); for (let k = 0; k < 10; k++) { dashSeen.add((await info()).hero.state); await sleep(30); }
+    if (!dashSeen.has('dashStrike')) problems.push(`Space then J: states seen ${[...dashSeen].join(' ')}`);
+    // a real fight at full speed: the skilled bot plays for fifteen seconds of real time
+    const dropped0 = await evaluate('__game.loop.droppedMs');
+    await evaluate('(__game.restart(), __game.autoplay("skilled"), true)');
+    const f0 = await info(), w0 = Date.now(); let most = 0;
+    for (let k = 0; k < 30; k++) { await sleep(500); most = Math.max(most, (await info()).fight.enemies.length); }
+    const f1 = await info(), secs = (Date.now() - w0) / 1000, fightTps = Math.round((f1.tick - f0.tick) / secs);
     const dropped = await evaluate('__game.loop.droppedMs');
-    console.log(JSON.stringify({ bootMs, ticksPerSecond: tps, movedPx: +(mid.x - b.x).toFixed(1), statesFromJ: [...seen], dodgePx: +Math.hypot(d2.x - c.x, d2.y - c.y).toFixed(1), droppedMs: Math.round(dropped), scale: d2.render.scale, pageErrors: errors.length }));
+    if (fightTps < 57) problems.push(`the fight ran at ${fightTps} ticks a second`);
+    if (dropped - dropped0 > 250) problems.push(`${Math.round(dropped - dropped0)} ms of the fight were dropped`);
+    if (f1.fight.violations) problems.push(`fairness: ${f1.fight.firstViolation}`);
+    if (f1.fight.stats.hits < 5) problems.push(`the bot landed ${f1.fight.stats.hits} hits in fifteen seconds`);
+    console.log(JSON.stringify({ bootMs, ticksPerSecond: tps, movedPx: +(mid.x - b.x).toFixed(1), statesFromJ: [...seen], dodgePx: +Math.hypot(d2.x - c.x, d2.y - c.y).toFixed(1), heavy: h1.hero.state, dash: dashSeen.has('dashStrike'), fight: { ticksPerSecond: fightTps, wave: f1.fight.wave, hits: f1.fight.stats.hits, kills: f1.fight.stats.kills, mostEnemies: most, droppedMs: Math.round(dropped - dropped0), drawCalls: f1.render.drawCalls }, scale: d2.render.scale, pageErrors: errors.length }));
     if (errors.length) { console.log(`page reported:\n  ${errors.join('\n  ')}`); problems.push('the page logged errors'); }
-    if (problems.length) { console.log(`FAIL  ${problems.join('; ')}`); process.exitCode = 1; } else console.log('PASS  real keys move, swing and dodge in real time; console clean');
+    if (problems.length) { console.log(`FAIL  ${problems.join('; ')}`); process.exitCode = 1; } else console.log('PASS  real keys move, cut, dodge, dash-strike and swing the heavy in real time; fifteen seconds of a real fight ran at full speed; console clean');
     send('Browser.close').catch(() => {});
     await sleep(150);
     ws.onmessage = null;

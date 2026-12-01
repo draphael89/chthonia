@@ -11,13 +11,24 @@
 //   tuning       the frame-data table is consistent and docs/FRAMEDATA.md matches it;
 //                control: a verb whose drawings don't add up must fail
 //   rooms        N seeds all build playable rooms; same seed, same bytes; other seed, other room
-//   walk         a random walk with swings and dodges never puts the hero's feet in a solid
-//   hero-frames  every drawing of every animation bakes in all 8 facings and facings differ
+//   overlay      the hud never uses the danger colour and telegraphs use nothing else;
+//                control: a hud with one danger pixel must fail
+//   walk         a random walk with every verb, played through the fight itself (buffers and
+//                all), never puts the hero's feet in a solid
+//   hero-frames  every drawing of every animation bakes in all 8 facings and facings differ;
+//                every drawing the frame data asks for exists
 //   run-motion   the legs really move between opposite strides; control: a frozen run must fail
 //   sword-hand   the sword stays in the right hand from every facing; control: a mirrored
 //                figure must fail
-//   response     a press changes the hero on the tick it is read; dodge has the invulnerable
-//                ticks the table says; dodge cancels a light's recovery but not its startup
+//   response     through the fight: a press changes the hero on the tick it is read; dodge has
+//                the invulnerable ticks the table says; dodge cancels a quick cut's recovery
+//                but not its startup; the heavy commits; the chains chain; a press made while
+//                the world is frozen by a hit is kept
+//   dodge-spam   mashing dodge and attack leaves the hero hittable most of the time;
+//                control: with no clock on the dodge the same test must fail
+//   fight        tools/fight-check.mjs passes (fairness, tokens, replay)
+//   bots         a short bot run: skilled clears, no masher does, no fairness violation
+//                (the full bar is `node tools/bots.mjs --seeds 200 --gate`)
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -27,10 +38,16 @@ import { PALETTE, DANGER, RAMPS, snap, buildLut, lutStats, oklab } from '../src/
 import { createRng, hashInts } from '../src/engine/rng.js';
 import { buildRoom, validateRoom } from '../src/world/room.js';
 import { bakeRoom } from '../src/world/bake.js';
-import { createPlayer } from '../src/game/player.js';
+import { spawnSync } from 'node:child_process';
+import { feetBlocked } from '../src/game/player.js';
 import { ANIMS, HERO } from '../src/art/pieces/hero/wayfarer.js';
-import { VERBS, validateTuning, verbTicks } from '../src/game/tuning.js';
-import { STEP } from '../src/engine/loop.js';
+import { VERBS, HITS, REACTIONS, FEEDBACK, validateTuning, verbTicks } from '../src/game/tuning.js';
+import { WAVES } from '../src/game/fight-tuning.js';
+import { createSim } from '../src/game/sim.js';
+import { spawnEnemy } from '../src/game/enemies.js';
+import { paintHud } from '../src/game/hud.js';
+import { paintTelegraphs } from '../src/game/telegraph.js';
+import { PixelBuf } from '../src/engine/pixelbuf.js';
 import { frameDataMarkdown } from './framedata.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -107,21 +124,52 @@ const dE = (a, b) => { const p = lab(a), q = lab(b); return Math.hypot(p[0] - q[
   result('rooms', ok, bad.length ? bad.slice(0, 4).join(' | ') : a !== b ? 'the same seed gave different rooms' : a === c ? 'different seeds gave the same room' : `${ROOMS} seeds playable (${((performance.now() - t0) / ROOMS).toFixed(1)} ms each); seed 11 twice identical, seed 12 different`);
 }
 
-// walk: random movement with swings and dodges
+// overlay: what is drawn over the snapped frame in exact colours
 {
-  const room = buildRoom(5), rng = createRng(99), p = createPlayer();
-  const solidAt = (x, y) => x < 0 || y < 0 || x >= room.w || y >= room.h || room.solid[y * room.w + x] === 1;
-  p.place(room.sockets.entrance.x, room.sockets.entrance.y);
-  let axis = { x: 0, y: 0 }, inside = 0, moved = 0, verbs = new Set();
+  const colours = (buf) => { const set = new Set(); for (let i = 0; i < buf.w * buf.h; i++) if (buf.color[i * 4 + 3]) set.add((buf.color[i * 4] << 16) | (buf.color[i * 4 + 1] << 8) | buf.color[i * 4 + 2]); return set; };
+  const hud = new PixelBuf(384, 216), bad = [];
+  for (const st of [{ hp: 100, hurtFlash: 0 }, { hp: 37, hurtFlash: 9 }, { hp: 0, hurtFlash: 3 }]) { paintHud(hud, { maxHp: 100, wave: 5, waves: WAVES.length, left: 6, ...st }); }
+  const hudC = colours(hud);
+  for (const c of hudC) { if (DANGER.includes(c)) bad.push(`the hud uses the danger colour ${c.toString(16)}`); else if (!PALETTE.includes(c)) bad.push(`the hud uses ${c.toString(16)}, which is not in the palette`); }
+  const tele = new PixelBuf(384, 216);
+  paintTelegraphs(tele, { x: 0, y: 0 }, [{ shape: 'circle', x: 100, y: 100, r: 30, progress: 0.5 }, { shape: 'line', x: 200, y: 100, dir: [1, 0], reach: 80, width: 20, progress: 0.9, flash: true }]);
+  const teleC = colours(tele);
+  if (!teleC.size) bad.push('telegraphs painted nothing');
+  for (const c of teleC) if (!DANGER.includes(c)) bad.push(`a telegraph uses ${c.toString(16)}, which is not a danger tone`);
+  // control: one danger pixel in the hud must be caught by the same scan
+  hud.put(3, 3, { c: DANGER[3] });
+  const controlCaught = [...colours(hud)].some((c) => DANGER.includes(c));
+  result('overlay', !bad.length && controlCaught, !controlCaught ? 'a hud with a danger pixel passed, so this check is broken' : bad.length ? bad.slice(0, 3).join('; ') : `the hud uses ${hudC.size} palette colours and no danger tone; telegraphs use ${teleC.size} danger tones and nothing else; a danger pixel in the hud fails as it should`);
+}
+
+/** a quiet room with the fight's own rules running: every press goes through its buffers, as in play */
+const quiet = (seed = 5) => createSim({ seed, room: buildRoom(seed), waves: false });
+const NONE = { x: 0, y: 0 };
+/** the middle of a stretch of room 5 with nothing solid for 100 px either side: where the staged scenes stand */
+const OPEN = (() => {
+  const room = buildRoom(5), solid = (x, y) => room.solid[y * room.w + x] === 1;
+  for (let y = 190; y >= 120; y -= 2) for (let x = 110; x < room.w - 110; x += 2) {
+    let clear = true;
+    for (let yy = y - 14; yy <= y + 14 && clear; yy++) for (let xx = x - 100; xx <= x + 100; xx++) if (solid(xx, yy)) { clear = false; break; }
+    if (clear) return { x, y };
+  }
+  throw new Error('check: room 5 has no open stretch to stage a scene on');
+})();
+
+// walk: random movement with every verb, through the fight
+{
+  const S = quiet(5), rng = createRng(99), p = S.player;
+  let axis = NONE, inside = 0, moved = 0; const verbs = new Set();
   for (let t = 0; t < 6000; t++) {
-    if (t % 37 === 0) { const a = rng.int(0, 8); axis = a === 8 ? { x: 0, y: 0 } : { x: Math.round(Math.sin(a * Math.PI / 4) * 1000) / 1000, y: Math.round(Math.cos(a * Math.PI / 4) * 1000) / 1000 }; }
-    const bx = p.x, by = p.y, attack = rng.chance(0.03), dodge = rng.chance(0.02);
-    p.update(STEP, { axis, attack, dodge, consume() {} }, solidAt);
+    if (t % 37 === 0) { const a = rng.int(0, 8); axis = a === 8 ? NONE : { x: Math.round(Math.sin(a * Math.PI / 4) * 1000) / 1000, y: Math.round(Math.cos(a * Math.PI / 4) * 1000) / 1000 }; }
+    const bx = p.x, by = p.y;
+    S.step({ axis, attack: rng.chance(0.04), heavy: rng.chance(0.012), dodge: rng.chance(0.025) });
     verbs.add(p.state);
     moved += Math.hypot(p.x - bx, p.y - by);
-    if (!Number.isFinite(p.x) || solidAt(Math.floor(p.x), Math.floor(p.y))) inside++;
+    if (!Number.isFinite(p.x) || feetBlocked(p.x, p.y, S.solidAt)) inside++;
   }
-  result('walk', inside === 0 && moved > 400 && verbs.has('dodge') && verbs.has('light3'), `6000 ticks, ${Math.round(moved)} px travelled, states seen: ${[...verbs].join(' ')}; ${inside} tick(s) with feet inside a solid`);
+  const want = ['dodge', 'light3', 'heavy', 'heavyChain', 'dashStrike'], missing = want.filter((v) => !verbs.has(v));
+  result('walk', inside === 0 && moved > 400 && !missing.length, missing.length ? `the walk never reached: ${missing.join(', ')}` : `6000 ticks through the fight, ${Math.round(moved)} px travelled, states seen: ${[...verbs].join(' ')}; ${inside} tick(s) with any part of the feet box inside a solid`);
 }
 
 // hero frames
@@ -140,6 +188,9 @@ const heroBuf = (anim, frame, facing) => bakeArt('hero.wayfarer', { anim, frame,
     }
     if (hs.size !== 8) problems.push(`${name}[${f}]: only ${hs.size} distinct facings`);
   }
+  // the frame data may only ask for drawings that exist
+  for (const [name, v] of Object.entries(VERBS)) for (const [f] of v.frames) if (!(ANIMS[v.anim]?.frames > f)) problems.push(`verb ${name} asks for ${v.anim}[${f}], which is not drawn`);
+  for (const [name, list] of Object.entries(REACTIONS)) for (const [f] of list) if (!(ANIMS[name]?.frames > f)) problems.push(`${name} asks for drawing ${f}, which is not drawn`);
   result('hero-frames', !problems.length, problems.length ? problems.slice(0, 6).join('; ') : `${n} drawings bake, none clipped, all 8 facings distinct in every one`);
 }
 
@@ -176,35 +227,80 @@ const heroBuf = (anim, frame, facing) => bakeArt('hero.wayfarer', { anim, frame,
   result('sword-hand', !wrong.length && controlWrong === 6, controlWrong !== 6 ? 'a mirrored figure passed, so this check is broken' : wrong.length ? `sword on the wrong side: ${wrong.join(', ')}` : 'blade on the figure\'s right in the six facings where sides show; the mirrored figure fails as it should');
 }
 
-// response: presses, invulnerability, cancels
+// response: presses, invulnerability, cancels and chains, all through the fight
 {
-  const open = () => false, problems = [];
-  const mk = () => { const p = createPlayer(); p.place(100, 100); return p; };
-  const tick = (p, o = {}) => p.update(STEP, { axis: { x: 0, y: 0 }, attack: false, dodge: false, consume() {}, ...o }, open);
+  const problems = [];
+  const mk = () => { const S = quiet(5); S.player.place(OPEN.x - 40, OPEN.y); S.player.facing = 2; return S; };
+  const tick = (S, o = {}) => S.step({ axis: NONE, ...o });
   // a press is acted on in the tick that reads it
-  let p = mk(); tick(p, { attack: true });
-  if (p.state !== 'light1' || p.anim().frame !== 0) problems.push(`attack press: state ${p.state} after one tick`);
-  p = mk(); tick(p, { dodge: true });
-  if (p.state !== 'dodge') problems.push(`dodge press: state ${p.state} after one tick`);
+  let S = mk(); tick(S, { attack: true });
+  if (S.player.state !== 'light1' || S.player.anim().frame !== VERBS.light1.frames[0][0]) problems.push(`attack press: state ${S.player.state} after one tick`);
+  S = mk(); tick(S, { heavy: true });
+  if (S.player.state !== 'heavy') problems.push(`heavy press: state ${S.player.state} after one tick`);
+  S = mk(); tick(S, { dodge: true });
+  if (S.player.state !== 'dodge') problems.push(`dodge press: state ${S.player.state} after one tick`);
   // invulnerable ticks match the table
-  let inv = 0; for (let k = 0; k < verbTicks(VERBS.dodge) + 2; k++) { if (p.state === 'dodge' && p.invulnerable) inv++; tick(p); }
+  let inv = 0; for (let k = 0; k < verbTicks(VERBS.dodge) + 2; k++) { if (S.player.state === 'dodge' && S.player.invulnerable) inv++; tick(S); }
   const want = VERBS.dodge.invulnerable[1] - VERBS.dodge.invulnerable[0] + 1;
   if (inv !== want) problems.push(`dodge: ${inv} invulnerable ticks, table says ${want}`);
   // dodge travels its distance
-  p = mk(); p.facing = 2; tick(p, { dodge: true }); for (let k = 0; k < 30; k++) tick(p);
-  if (Math.abs(p.x - 100 - VERBS.dodge.travel) > 1.5) problems.push(`dodge travelled ${(p.x - 100).toFixed(1)} px, table says ${VERBS.dodge.travel}`);
-  // dodge cancels a light's recovery...
-  p = mk(); tick(p, { attack: true }); while (p.t < VERBS.light1.cancel.dodge) tick(p);
-  tick(p, { dodge: true });
-  if (p.state !== 'dodge') problems.push('dodge did not cancel light1 recovery');
-  // ...but not its startup (the control for the line above)
-  p = mk(); tick(p, { attack: true }); tick(p, { dodge: true });
-  const controlCaught = p.state === 'light1';
-  // the string chains
-  p = mk(); tick(p, { attack: true }); const seen = new Set();
-  for (let k = 0; k < 120; k++) { tick(p, { attack: true }); seen.add(p.state); }
-  if (!seen.has('light2') || !seen.has('light3')) problems.push(`string did not chain: saw ${[...seen].join(' ')}`);
-  result('response', !problems.length && controlCaught, !controlCaught ? 'a dodge cancelled a swing during startup: swings must swing' : problems.length ? problems.join('; ') : 'presses act on the tick read; dodge is invulnerable for the table\'s ticks and travels its distance; dodge cancels recovery, never startup; the string chains');
+  S = mk(); const x0 = S.player.x; tick(S, { dodge: true }); for (let k = 0; k < 30; k++) tick(S);
+  if (Math.abs(S.player.x - x0 - VERBS.dodge.travel) > 1.5) problems.push(`dodge travelled ${(S.player.x - x0).toFixed(1)} px, table says ${VERBS.dodge.travel}`);
+  // dodge cancels a quick cut's recovery...
+  S = mk(); tick(S, { attack: true }); while (S.player.t < VERBS.light1.cancel.dodge) tick(S);
+  tick(S, { dodge: true });
+  if (S.player.state !== 'dodge') problems.push('dodge did not cancel light1 recovery');
+  // ...but not its startup (the control for the line above): pressed on tick 1, it must wait for the window
+  S = mk(); tick(S, { attack: true }); tick(S, { dodge: true });
+  const controlCaught = S.player.state === 'light1';
+  // the heavy commits: a dodge pressed during it does nothing until it is over
+  S = mk(); tick(S, { heavy: true }); let escaped = false;
+  for (let k = 0; k < verbTicks(VERBS.heavy) - 2; k++) { tick(S, { dodge: k % 4 === 0 }); if (S.player.state !== 'heavy') escaped = true; }
+  if (escaped) problems.push('a dodge got the hero out of the heavy');
+  // the chains
+  const chain = (presses) => { const T = mk(), seen = []; for (let k = 0; k < 200; k++) { tick(T, presses(T, k)); if (seen[seen.length - 1] !== T.player.state) seen.push(T.player.state); } return seen.filter((x) => VERBS[x]).join('>'); };
+  const str = chain(() => ({ attack: true }));
+  if (!str.startsWith('light1>light2>light3')) problems.push(`string did not chain: ${str}`);
+  const hc = chain((T) => (T.player.state === 'idle' ? { attack: true } : T.player.state === 'light1' ? { heavy: true } : {}));
+  if (!hc.startsWith('light1>heavyChain')) problems.push(`heavy out of a cut did not chain: ${hc}`);
+  const ds = chain((T, k) => (k === 0 ? { dodge: true } : T.player.state === 'dodge' ? { attack: T.player.t === 10 } : T.player.state === 'dashStrike' ? { attack: T.player.t === 6 } : {}));
+  if (!ds.startsWith('dodge>dashStrike>light2')) problems.push(`dash strike did not chain: ${ds}`);
+  // a press made while the world is frozen by a hit is kept and acted on when it moves again
+  S = mk(); const foe = spawnEnemy(S.nextId++, 'scorpion', S.player.x + 22, S.player.y, createRng(3)); foe.state = 'idle'; foe.age = 0; foe.cooldown = 999; S.enemies.push(foe); S.phase = 'fight';
+  tick(S, { attack: true }); let guard = 0; while (S.hitstop === 0 && guard++ < 30) tick(S);
+  if (S.hitstop === 0) problems.push('the staged cut never landed, so the frozen-press test proves nothing');
+  else {
+    const frozenAt = S.tick; tick(S, { attack: true });                // pressed on a frozen step
+    if (S.tick !== frozenAt) problems.push('the world moved during hitstop');
+    let chained = false; for (let k = 0; k < 40; k++) { tick(S); if (S.player.state === 'light2') chained = true; }
+    if (!chained) problems.push('an attack pressed during hitstop was lost: the string did not go on');
+  }
+  result('response', !problems.length && controlCaught, !controlCaught ? 'a dodge cancelled a swing during startup: swings must swing' : problems.length ? problems.join('; ') : 'through the fight: presses act on the tick read; dodge is invulnerable for the table\'s ticks and travels its distance; dodge cancels recovery, never startup; the heavy commits; light>light>light, light>heavy and dodge>dash>light chain; a press during hitstop is kept');
+}
+
+// dodge-spam: the dodge and the dash strike, mashed, must not make the hero safe
+{
+  const share = () => { const S = quiet(5); S.player.place(OPEN.x, OPEN.y); let inv = 0; const N = 900; for (let k = 0; k < N; k++) { S.step({ axis: k % 120 < 60 ? { x: 1, y: 0 } : { x: -1, y: 0 }, dodge: true, attack: true }); if (S.player.invulnerable) inv++; } return inv / N; };
+  const real = share(), cap = (VERBS.dodge.invulnerable[1] - VERBS.dodge.invulnerable[0] + 1) / VERBS.dodge.every;
+  const keep = VERBS.dodge.every; VERBS.dodge.every = 0; const control = share(); VERBS.dodge.every = keep;
+  const ok = real <= cap + 0.01 && real < 0.5, controlCaught = !(control <= cap + 0.01);
+  result('dodge-spam', ok && controlCaught, !controlCaught ? `with no clock on the dodge the hero was safe only ${(control * 100).toFixed(0)}% of the time, so this check is broken` : ok ? `mashing dodge and attack: safe ${(real * 100).toFixed(0)}% of ticks (the table allows ${(cap * 100).toFixed(0)}%); with no clock on the dodge it is ${(control * 100).toFixed(0)}% and fails as it should` : `mashing dodge and attack leaves the hero safe ${(real * 100).toFixed(0)}% of the time (the table allows ${(cap * 100).toFixed(0)}%)`);
+}
+
+// the fight's own checks, and a short bot run (the full bar takes minutes: node tools/bots.mjs --seeds 200 --gate)
+{
+  const r = spawnSync(process.execPath, [join(ROOT, 'tools', 'fight-check.mjs')], { encoding: 'utf8' });
+  const fails = r.stdout.split('\n').filter((l) => l.startsWith('FAIL'));
+  result('fight', r.status === 0, r.status === 0 ? `${r.stdout.split('\n').filter((l) => l.startsWith('PASS')).length} fairness, token and replay checks pass, each with its control` : fails.join(' | ') || r.stderr.slice(0, 300));
+  const N = Number(arg('--bots', '10'));
+  const b = spawnSync(process.execPath, [join(ROOT, 'tools', 'bots.mjs'), '--seeds', String(N)], { encoding: 'utf8', maxBuffer: 1 << 24 });
+  let rep = null; try { rep = JSON.parse(b.stdout.slice(0, b.stdout.lastIndexOf('}') + 1)); } catch { /* reported below */ }
+  if (!rep) result('bots', false, `the bot run did not report: ${b.stderr.slice(0, 300)}`);
+  else {
+    const mash = Object.entries(rep).filter(([k]) => k.startsWith('masher')), best = Math.max(...mash.map(([, v]) => v.clearPct)), bad = Object.entries(rep).filter(([, v]) => v.violations || v.timeouts || !v.deterministic).map(([k]) => k);
+    // ten seeds is a smoke test, with wide margins; the bar itself is measured on 200
+    result('bots', rep.skilled.clearPct >= 70 && best <= 30 && !bad.length, bad.length ? `violations, stalemates or a replay that differed: ${bad.join(', ')}` : `${N} seeds: skilled clears ${rep.skilled.clearPct}% (median ${rep.skilled.medianClearSeconds} s), best masher ${best}%; no fairness violation, no stalemate, replays identical`);
+  }
 }
 
 if (failed) { console.log(`\n${failed} check(s) failed`); process.exit(1); }
