@@ -144,6 +144,8 @@ const HIT = { ellipsoid: hitEllipsoid, capsule: hitCapsule, box: hitBox, loft: h
 export function castFigure(w, h, ox, oy, solids, fr) {
   const buf = new PixelBuf(w, h);
   const part = new Int16Array(w * h).fill(-1), depth = new Float32Array(w * h);
+  /** how near each pixel's surface is to the viewer (world y: larger is nearer); -Infinity where empty */
+  const near = new Float32Array(w * h).fill(-Infinity);
   const names = [...new Set(solids.map((s) => s.part))];
   for (let sy = 0; sy < h; sy++) for (let sx = 0; sx < w; sx++) {
     // the ray through this pixel: start well in front of the figure
@@ -159,9 +161,63 @@ export function castFigure(w, h, ox, oy, solids, fr) {
     const spec = who.paint({ p, n: best.n, local: fr.l(p), r: best.r, f: best.f, z: best.z ?? p[2], top: best.top });
     if (!spec) continue;
     buf.put(sx, sy, { c: spec.c, h: Math.max(0, p[2]), n: [best.n[0], best.n[1]], e: spec.e, s: spec.s, g: spec.g });
-    part[sy * w + sx] = names.indexOf(who.part); depth[sy * w + sx] = best.t;
+    part[sy * w + sx] = names.indexOf(who.part); depth[sy * w + sx] = best.t; near[sy * w + sx] = p[1];
   }
-  return { buf, part, depth, names };
+  return { buf, part, depth, near, names, ox, oy };
+}
+
+/**
+ * Draw a line of clean pixels through 3D points, over a cast figure: the stroke a pixel
+ * artist inks by hand where a ray-cast would leave a ragged sliver (a blade, a ribbon).
+ * One pixel per step along the line (no doubled corners), `width` 1 or 2, tapering to a
+ * single pixel at the far end; hidden wherever the figure is nearer the viewer.
+ * @param {ReturnType<typeof castFigure>} cast
+ * @param {number[][]} pts world points, in order
+ * @param {{ width?: number, taper?: number, minLen?: number, name: string,
+ *   paint: (u: number, second: boolean) => { c: number, e?: number, s?: number, g?: number, n?: number[] } }} o
+ *   paint gets u in 0..1 along the whole stroke and whether this is the second (inner) row
+ */
+export function inkStroke(cast, pts, o) {
+  const { buf, part, depth, near, names, ox, oy } = cast, w = buf.w;
+  let id = names.indexOf(o.name); if (id < 0) { names.push(o.name); id = names.length - 1; }
+  const scr = pts.map((p) => [ox + p[0], oy + p[1] * KY - p[2]]);
+  // a foreshortened stroke still has to read: stretch it to a minimum length on screen
+  if (o.minLen && pts.length === 2) {
+    let dx = scr[1][0] - scr[0][0], dy = scr[1][1] - scr[0][1], l = Math.hypot(dx, dy);
+    if (l < 0.5) { dx = -0.7; dy = -0.7; l = 1; }
+    if (l < o.minLen) scr[1] = [scr[0][0] + (dx / l) * o.minLen, scr[0][1] + (dy / l) * o.minLen];
+  }
+  const total = scr.slice(1).reduce((sum, q, i) => sum + Math.hypot(q[0] - scr[i][0], q[1] - scr[i][1]), 0) || 1;
+  let run = 0;
+  const cells = [];   // [x, y, u, worldY, height]
+  for (let k = 0; k + 1 < scr.length; k++) {
+    const x0 = Math.floor(scr[k][0]), y0 = Math.floor(scr[k][1]), x1 = Math.floor(scr[k + 1][0]), y1 = Math.floor(scr[k + 1][1]);
+    const seg = Math.hypot(scr[k + 1][0] - scr[k][0], scr[k + 1][1] - scr[k][1]);
+    const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, n = Math.max(dx, -dy) || 1;
+    let err = dx + dy, x = x0, y = y0;
+    for (let i = 0; ; i++) {
+      const t = i / n, P = [pts[k][0] + (pts[k + 1][0] - pts[k][0]) * t, pts[k][1] + (pts[k + 1][1] - pts[k][1]) * t, pts[k][2] + (pts[k + 1][2] - pts[k][2]) * t];
+      if (!(k > 0 && i === 0)) cells.push([x, y, (run + seg * t) / total, P[1], Math.max(0, P[2]), dx >= -dy]);
+      if (x === x1 && y === y1) break;
+      const e2 = 2 * err;
+      if (e2 >= dy) { err += dy; x += sx; }
+      if (e2 <= dx) { err += dx; y += sy; }
+    }
+    run += seg;
+  }
+  const put = (x, y, u, wy, hgt, second) => {
+    if (!buf.inside(x, y)) return;
+    const i = y * w + x;
+    if (near[i] > wy + 0.4) return;                                   // the figure is in front here
+    const s = o.paint(u, second);
+    buf.put(x, y, { c: s.c, h: hgt, n: s.n ?? [0, 0.4], e: s.e, s: s.s, g: s.g });
+    part[i] = id; near[i] = wy; depth[i] = -wy;
+  };
+  const taper = o.taper ?? 0.8;
+  for (const [x, y, u, wy, hgt, flat] of cells) {
+    if ((o.width ?? 1) > 1 && u < taper) put(flat ? x : x + 1, flat ? y + 1 : y, u, wy, hgt, true);
+    put(x, y, u, wy, hgt, false);
+  }
 }
 
 /**
@@ -202,7 +258,7 @@ export function cleanup(cast, o) {
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const j = (y + dy) * w + x + dx;
       if (x + dx < 0 || y + dy < 0 || x + dx >= w || y + dy >= h || part[j] < 0 || part[j] === part[i]) continue;
-      if (depth[i] > depth[j] + 1.1) { line.push(x, y); break; }   // this pixel is the farther one
+      if (cast.near[i] < cast.near[j] - 1.1) { line.push(x, y); break; }   // this pixel is the farther one
     }
   }
   for (let i = 0; i < line.length; i += 2) buf.tint(line[i], line[i + 1], o.darker(col(line[i], line[i + 1])));

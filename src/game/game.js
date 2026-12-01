@@ -21,9 +21,9 @@ import { BUFFER, VERBS } from './tuning.js';
  * north so forms turn. Look settings: each stays provisional until a blind A/B is recorded
  * in docs/DECISIONS.md.
  */
-const AMBIENT = [0.3, 0.36, 0.56];
+const AMBIENT = [0.3, 0.35, 0.5];
 const FILL = { dir: [-0.35, -0.55, 0.76], color: [0.1, 0.16, 0.24] };
-const MIST = { amount: 0.5, top: 9, color: [0.42, 0.52, 0.6] };
+const MIST = { amount: 0.3, top: 9, color: [0.42, 0.52, 0.6] };
 /** the hero carries a little light of their own, so they are never lost in the dark */
 const SOUL_LIGHT = { z: 13, radius: 42, color: 0xa6ecd6, intensity: 0.5 };
 /** shadow id of the hero: its own footprint never shadows it */

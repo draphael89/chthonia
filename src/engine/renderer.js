@@ -18,7 +18,7 @@ import { PALETTE, buildLut, LUT_SIZE, LIGHTING, RAMPS } from './palette.js';
 export const DEFAULT_VIEW = { w: 384, h: 216 };
 export const VIEWS = ['final', 'lit', 'albedo', 'normal', 'height', 'emissive', 'light', 'occluders', 'shadow'];
 export const MAX_LIGHTS = 16;
-export const FX = ['shadows', 'ao', 'fill', 'spec', 'water', 'mist', 'glow', 'vignette'];
+export const FX = ['shadows', 'ao', 'fill', 'spec', 'water', 'mist', 'glow', 'vignette', 'rim'];
 /** occluder map margin around the view, so casters just off screen still shadow what is on it */
 const OCC_MARGIN = 48;
 const VIEW_CODE = { final: 0, lit: 0, albedo: 1, normal: 2, height: 3, emissive: 4, light: 5, occluders: 6, shadow: 7 };
@@ -90,7 +90,7 @@ uniform vec4 u_lcol[${MAX_LIGHTS}];   // colour * intensity, glow
 uniform float u_lown[${MAX_LIGHTS}];  // shadow id the light belongs to (its carrier never blocks it)
 uniform float u_emissive, u_shoulder, u_store, u_wrap, u_time, u_mist, u_mistTop, u_waterline;
 uniform int u_tone, u_falloff;
-uniform bool u_fxShadows, u_fxAo, u_fxFill, u_fxSpec, u_fxWater, u_fxMist, u_fxGlow, u_fxVignette;
+uniform bool u_fxShadows, u_fxAo, u_fxFill, u_fxSpec, u_fxWater, u_fxMist, u_fxGlow, u_fxVignette, u_fxRim;
 out vec4 o;
 
 vec3 shoulder(vec3 L) {
@@ -155,6 +155,11 @@ void main() {
     float n2 = vnoise(vec2(world.x * 0.11 - u_time * 0.11, world.y * 0.47 + u_time * 0.21));
     ripple = n1 * 0.65 + n2 * 0.35;
     nxy = vec2((n2 - 0.5) * 0.22, (ripple - 0.5) * 0.5);
+    // ripples drawn the way a pixel artist draws them: short horizontal runs, one tone up,
+    // each one row tall, drifting slowly; not a gradient
+    float run = vnoise(vec2(world.x * 0.07 + u_time * 0.22, floor(world.y) * 1.37 + floor(world.y * 0.5) * 0.61));
+    float lane = hash(ivec2(int(floor(world.y)), 77));
+    if (run > 0.68 && lane > 0.42) albedo *= 1.55;
   }
   vec3 N = vec3(nxy, sqrt(max(0.0, 1.0 - dot(nxy, nxy))));
   vec3 P = vec3(p.x, p.y + h, h);                              // the surface point: on the ground under the pixel, raised by its height
@@ -176,6 +181,7 @@ void main() {
   if (u_fxFill) L += u_fillCol * max((dot(N, u_fillDir) + 0.3) / 1.3, 0.0) * ao;
   vec3 spec = vec3(0.0), glow = vec3(0.0), mistLight = u_ambient * 1.6;
   float lit = 0.0, shadeView = 1.0;
+  vec3 rimL = vec3(0.0);
   for (int i = 0; i < ${MAX_LIGHTS}; i++) {
     if (i >= u_n) break;
     vec4 lp = u_lpos[i];
@@ -184,7 +190,7 @@ void main() {
     float r2 = lp.w * lp.w, d2 = dot(dv.xy, dv.xy);
     // the flame's own halo, in the air around it: screen distance from where the light is drawn
     if (u_fxGlow && u_lcol[i].a > 0.0) {
-      vec2 gd = p - vec2(lp.x, lp.y - lp.z);
+      vec2 gd = p - vec2(lp.x, lp.y - min(lp.z, 9.0));          // the halo sits on the flame, not up at the light's height
       float gr = lp.w * 0.17;
       glow += u_lcol[i].rgb * u_lcol[i].a * exp(-dot(gd, gd) / (gr * gr));
     }
@@ -198,6 +204,16 @@ void main() {
     float ndl = max((dot(N, Ld) + u_wrap) / (1.0 + u_wrap), 0.0);
     L += u_lcol[i].rgb * att * ndl * sh;
     lit += att * sh;
+    // rim: where a thing's edge faces a light, that edge catches it, outline included. The
+    // pixel one step toward the light belongs to something else (or nothing), so this is the edge.
+    if (u_fxRim && !empty && id > 0.0 && e < 0.3) {
+      vec2 dir = dv.xy / max(length(dv.xy), 1e-4);
+      // toward the light on screen: its ground direction, lifted because the light is above
+      vec2 sd = normalize(vec2(dir.x, dir.y - 0.45));
+      ivec2 step1 = ivec2(int(round(sd.x)), -int(round(sd.y)));
+      vec4 na = texelFetch(u_aux, clamp(q + step1, ivec2(0), textureSize(u_aux, 0) - 1), 0);
+      if (floor(na.b * 255.0 + 0.5) != id) rimL += u_lcol[i].rgb * att * sh;
+    }
     mistLight += u_lcol[i].rgb * att * 0.55;
     if (u_fxSpec && specAmt > 0.0) {
       float nh = max(dot(N, normalize(Ld + V)), 0.0);
@@ -216,11 +232,13 @@ void main() {
   }
   if (empty) L = vec3(1.0);
   vec3 col = albedo * shoulder(L) + spec;
+  // the rim adds light of its own colour over whatever is there, so a dark outline turns warm
+  col += rimL * (0.085 + 0.2 * dot(albedo, vec3(0.33)));
 
   // ground mist: thickest low and over the water, lit by whatever fire is near; tall things stand out of it
   if (u_fxMist && u_mist > 0.0) {
-    float m = vnoise(vec2(world.x * 0.021 + u_time * 0.045, world.y * 0.05 + u_time * 0.011)) * 0.62
-            + vnoise(vec2(world.x * 0.055 - u_time * 0.03, world.y * 0.13)) * 0.38;
+    float m = vnoise(vec2(world.x * 0.012 + u_time * 0.04, world.y * 0.11 + u_time * 0.006)) * 0.62
+            + vnoise(vec2(world.x * 0.03 - u_time * 0.025, world.y * 0.27)) * 0.38;
     float low = clamp(1.0 - h / u_mistTop, 0.0, 1.0);
     float bank = smoothstep(u_waterline + 26.0, u_waterline - 22.0, world.y);     // over the river; only wisps reach the bank
     float dens = smoothstep(0.52, 0.86, m * 0.62 + bank * 0.5) * low * u_mist;
@@ -536,7 +554,7 @@ export function createRenderer(canvas, opts = {}) {
       gl.uniform1i(P.snap.u.u_th, VIEW_H);
       gl.uniform1i(P.snap.u.u_snap, view === 'final' ? 1 : 0);
       gl.uniform1f(P.snap.u.u_load, 1 / store);
-      gl.uniform1f(P.snap.u.u_dither, f.dither ?? 1);
+      gl.uniform1f(P.snap.u.u_dither, f.dither ?? 0);
       setRect(P.snap, 0, 0, VIEW_W, VIEW_H, VIEW_W, VIEW_H);
       gl.drawArrays(gl.TRIANGLES, 0, 6); stats.drawCalls++;
 

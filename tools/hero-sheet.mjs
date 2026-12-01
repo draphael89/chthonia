@@ -11,7 +11,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import '../src/art/index.js';
 import { bakeArt } from '../src/art/registry.js';
-import { ANIMS } from '../src/art/pieces/hero/wayfarer.js';
+import { ANIMS, HERO } from '../src/art/pieces/hero/wayfarer.js';
 import { renderPreview } from '../src/art/preview.js';
 import { RAMPS } from '../src/engine/palette.js';
 import { encodePng } from './png.mjs';
@@ -24,7 +24,7 @@ const ANIM = arg('--anim', 'idle'), S = Number(arg('--scale', '3'));
 const MODES = arg('--modes', 'albedo,snapped,silhouette').split(',');
 const OUT = arg('--out', join(ROOT, 'out', 'sheets', `hero-${ANIM}.png`));
 const GROUND = Number(arg('--ground', String(RAMPS.silt[3])));
-const CROP = { x: 10, y: 8, w: 44, h: 42 };   // the part of the 64x56 buffer the figure uses
+const CROP = { x: HERO.ox - 23, y: HERO.oy - 37, w: 46, h: 42 };   // the part of the buffer the figure uses
 
 const frames = ANIMS[ANIM].frames;
 let cells;   // rows of { facing, frame }

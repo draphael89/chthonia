@@ -17,7 +17,7 @@ const fx = (() => {
   const v = q.get('fx'); if (!v) return undefined;
   const out = {};
   for (const part of v.split(',')) {
-    if (part === 'none') for (const k of ['shadows', 'ao', 'fill', 'spec', 'water', 'mist', 'glow', 'vignette']) out[k] = false;
+    if (part === 'none') for (const k of ['shadows', 'ao', 'fill', 'spec', 'water', 'mist', 'glow', 'vignette', 'rim']) out[k] = false;
     else if (part.startsWith('-')) out[part.slice(1)] = false;
     else out[part.replace(/^\+/, '')] = true;
   }

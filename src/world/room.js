@@ -12,6 +12,8 @@
 //   y 190-216  thorn and boulders in the foreground, never walkable
 
 import { createRng, hashInts, vnoise } from '../engine/rng.js';
+import { boulderShape } from '../art/pieces/mictlan/props.js';
+import { KY } from '../art/paintkit.js';
 
 export const ROOM_W = 480, ROOM_H = 216;
 
@@ -30,7 +32,7 @@ export function buildRoom(seed) {
     entrance: { x: 44, y: 140 },
     fire: { x: 176, y: 130 },
     crossing: { x: 346, y: 0 },    // the tip of the spit; y filled in below
-    dog: { x: 348, y: 15 },
+    dog: { x: 318, y: 17 },
   };
 
   // the near shore: water lies north of it. A spit of clay reaches out toward the dog.
@@ -54,8 +56,18 @@ export function buildRoom(seed) {
   const props = [];
   const add = (art, x, y, params = {}, solid, role) => { const p = { art, x: Math.round(x), y: Math.round(y), params, seed: hashInts(seed, Math.round(x), Math.round(y)), solid, role }; props.push(p); return p; };
   const clear = (x, y, r) => props.every((p) => !p.solid || Math.hypot(p.x - x, (p.y - y) * 1.5) > r + p.solid.rx);
-  const B = [{ rx: 7, ry: 3.5 }, { rx: 12, ry: 4.5 }, { rx: 18, ry: 6.5 }];
-  const boulder = (x, y, size, wet = false) => add('mictlan.boulder', x, y, { size, wet }, B[size]);
+  // no two boulders alike: each gets its own scale and squatness, and its footprint follows
+  const boulder = (x, y, size, wet = false, o = {}) => {
+    const params = { size, wet, scale: o.scale ?? rng.range(0.74, 1.3), squat: o.squat ?? rng.range(0.7, 1.25), dark: !!o.dark };
+    const sh = boulderShape(params);
+    return add('mictlan.boulder', x, y, params, { rx: sh.rx * 0.92, ry: Math.max(2.5, sh.ry * KY * 0.8) });
+  };
+  /** a big stone with one or two small ones leaning on it: how stones actually lie */
+  const cluster = (x, y, size, wet = false, o = {}) => {
+    const big = boulder(x, y, size, wet, o), r = big.solid.rx;
+    const n = rng.int(1, 2), side = rng.chance(0.5) ? 1 : -1;
+    for (let i = 0; i < n; i++) boulder(x + side * (i ? -1 : 1) * (r + rng.range(1, 5)), y + rng.range(1, 5), Math.max(0, size - 1 - i), wet, { ...o, scale: rng.range(0.6, 0.95) });
+  };
 
   // ---- the sockets and what stands at them -----------------------------------------------
   const F = sockets.fire;
@@ -74,24 +86,24 @@ export function buildRoom(seed) {
   add('mictlan.flame', C.x + 16, C.y + 15 - 19, { size: 0 }, undefined, 'flame');
   add('mictlan.banner', C.x + 3, C.y + 4, {}, { rx: 2, ry: 1.5 }, 'banner');
 
-  // the far bank: the dog beside its small fire, and other people's fires down the shore
+  // the far bank: the dog beside its small fire, and two other people's fires down the shore
   add('mictlan.dog', sockets.dog.x, sockets.dog.y, {}, undefined, 'dog');
-  const farFires = [sockets.dog.x + 15, 58, 150, 236, 438];
+  const farFires = [sockets.dog.x - 22, 86, 196];
   farFires.forEach((x, i) => {
-    const fx = x + (i ? rng.range(-8, 8) : 0), fy = far[Math.round(Math.max(0, Math.min(w - 1, fx)))] - rng.range(3, 6);
+    const fx = x + (i ? rng.range(-8, 8) : 0), fy = far[Math.round(Math.max(0, Math.min(w - 1, fx)))] - rng.range(4, 7);
     add('mictlan.flame', fx, fy, { size: 0 }, undefined, i ? 'farfire' : 'dogfire');
   });
 
   // ---- boulders: authored anchors that frame the play, then seeded scatter ---------------
-  boulder(20, 120, 2); boulder(16, 168, 1); boulder(52, 104, 0);                 // the way down, west
-  boulder(104, 88, 1, true); boulder(232, 80, 0, true); boulder(292, 86, 1, true);  // on the wet shore
-  boulder(w - 26, 128, 2); boulder(w - 44, 176, 1); boulder(w - 70, 100, 1, true); // the east end
-  boulder(264, 158, 1); boulder(120, 172, 0);                                    // cover on the bank
-  for (let i = 0; i < 26 && props.length < 60; i++) {
+  cluster(20, 120, 2, false, { scale: 1.1, squat: 1.15 }); boulder(16, 168, 1); boulder(54, 104, 0);   // the way down, west
+  cluster(104, 88, 1, true); boulder(232, 80, 0, true); cluster(290, 87, 1, true, { squat: 0.75 });      // on the wet shore
+  cluster(w - 26, 128, 2, false, { scale: 1.2 }); boulder(w - 46, 176, 1); boulder(w - 72, 100, 1, true); // the east end
+  cluster(266, 160, 1, false, { scale: 1.25, squat: 0.9 }); boulder(118, 172, 0);                       // cover on the bank
+  for (let i = 0; i < 26 && props.length < 64; i++) {
     const x = rng.range(60, w - 60), y = rng.range(104, 182), size = rng.chance(0.3) ? 1 : 0;
-    if (Math.hypot(x - F.x, (y - F.y) * 1.5) < 62 || Math.hypot(x - sockets.entrance.x, y - sockets.entrance.y) < 36) continue;
+    if (Math.hypot(x - F.x, (y - F.y) * 1.5) < 62 || Math.hypot(x - sockets.entrance.x, y - sockets.entrance.y) < 40) continue;
     if (Math.abs(x - C.x) < 34 && y < 120) continue;
-    if (!clear(x, y, 22)) continue;
+    if (!clear(x, y, 24)) continue;
     boulder(x, y, size);
   }
 
@@ -99,23 +111,25 @@ export function buildRoom(seed) {
   // rushes at the waterline, in a few stands with gaps between
   for (let x = 8; x < w - 6; x += rng.int(6, 11)) {
     if (Math.abs(x - C.x) < 30) continue;
-    if (vnoise(ns ^ 0x7e, x, 0, 46) < 0.6) continue;
+    if (vnoise(ns ^ 0x7e, x, 0, 46) < 0.66) continue;
     add('mictlan.reeds', x, shore[x | 0] + rng.range(-3, 5), { tall: rng.chance(0.45) });
   }
   // spined rosettes and thornbrush on the dry ground, away from the middle of the fight
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 26; i++) {
     const x = rng.range(24, w - 24), y = rng.range(106, 186);
     const edge = Math.min(y - 98, 190 - y) < 20 || x < 70 || x > w - 80;
     if (!edge && rng.chance(0.75)) continue;
     if (Math.hypot(x - F.x, (y - F.y) * 1.5) < 56 || !clear(x, y, 12)) continue;
-    if (rng.chance(0.6)) add('mictlan.tzihuactli', x, y, { size: rng.int(0, 2) }, { rx: 4, ry: 2 });
+    if (Math.hypot(x - sockets.entrance.x, y - sockets.entrance.y) < 34) continue;   // keep the way down open
+    if (Math.abs(x - C.x) < 30 && y < C.y + 56) continue;                             // and the way to the crossing
+    if (rng.chance(0.72)) add('mictlan.tzihuactli', x, y, { size: rng.int(0, 2) }, { rx: 4, ry: 2 });
     else add('mictlan.thornbrush', x, y, { size: rng.int(0, 1) }, { rx: 5, ry: 2 });
   }
-  // the foreground: a dark fringe of boulders, thorn and spines across the bottom of the frame
-  for (let x = 6; x < w; x += rng.int(13, 24)) {
+  // the foreground: a quiet dark frame of boulders, thorn and spines across the bottom
+  for (let x = 6; x < w; x += rng.int(16, 30)) {
     const y = south[Math.min(w - 1, x | 0)] + rng.range(6, 20), k = rng.float();
-    if (k < 0.34) boulder(x, y, rng.int(1, 2));
-    else if (k < 0.7) add('mictlan.thornbrush', x, y, { size: 1 });
+    if (k < 0.5) cluster(x, y, rng.int(1, 2), false, { dark: true });
+    else if (k < 0.8) add('mictlan.thornbrush', x, y, { size: 1, dark: true });
     else add('mictlan.tzihuactli', x, y, { size: 2 });
   }
 
@@ -130,8 +144,10 @@ export function buildRoom(seed) {
   }
   for (const p of props) {
     if (!p.solid) continue;
+    if (p.art === 'mictlan.boulder' && Math.hypot(p.x - sockets.entrance.x, p.y - sockets.entrance.y) < 16) continue;
     const { rx, ry } = p.solid;
-    for (let y = Math.max(0, p.y - ry - 2); y <= Math.min(h - 1, p.y + ry); y++) for (let x = Math.max(0, p.x - rx); x <= Math.min(w - 1, p.x + rx); x++) {
+    // whole-pixel bounds: a fractional row here would index half a room sideways
+    for (let y = Math.max(0, Math.floor(p.y - ry - 2)); y <= Math.min(h - 1, Math.ceil(p.y + ry)); y++) for (let x = Math.max(0, Math.floor(p.x - rx)); x <= Math.min(w - 1, Math.ceil(p.x + rx)); x++) {
       if (((x - p.x) / rx) ** 2 + ((y - p.y + 1) / ry) ** 2 <= 1) solid[y * w + x] = 1;
     }
   }

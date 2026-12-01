@@ -17,24 +17,12 @@ export function paintBank(room) {
   const b = new PixelBuf(w, h);
   const F = sockets.fire;
 
-  // dried-mud cells: nearest and second-nearest site on a jittered grid
-  const CELL = 19;
-  const site = (cx, cy) => [(cx + 0.15 + 0.7 * rand01(ns ^ 0xc1, cx, cy)) * CELL, (cy + 0.15 + 0.7 * rand01(ns ^ 0xc2, cx, cy)) * CELL * 0.62];
-  const cells = (x, y) => {
-    const gx = Math.floor(x / CELL), gy = Math.floor(y / (CELL * 0.62));
-    let d1 = 1e9, d2 = 1e9, id = 0;
-    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-      const [sx, sy] = site(gx + i, gy + j), d = Math.hypot(x - sx, (y - sy) * 1.6);
-      if (d < d1) { d2 = d1; d1 = d; id = hashInts(gx + i, gy + j); } else if (d < d2) d2 = d;
-    }
-    return { edge: d2 - d1, id };
-  };
-
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     if (y < far[x]) {
-      // the far bank: almost lost to the dark, a paler lip where it meets the water
+      // the far bank: ground, with a pale lip where it meets the water, so a fire on it is
+      // plainly standing on land
       const lip = far[x] - y, n = fbm(ns ^ 0xf1, x, y * 2, 18);
-      b.put(x, y, { c: R('silt', lip < 1.5 ? 2 : n > 0.6 ? 2 : 1), h: 1, s: lip < 3 ? 0.4 : 0, g: 0.6 });
+      b.put(x, y, { c: R('silt', lip < 1.2 ? 4 : lip < 3 ? 2 : n > 0.58 ? 3 : 2), h: 1 + n, s: lip < 3 ? 0.4 : 0, g: 0.6 });
       continue;
     }
     const d = y - shore[x];   // > 0 on the near bank, < 0 in the water
@@ -47,21 +35,17 @@ export function paintBank(room) {
       b.put(x, y, { c: R('water', i), h: 0, n: [0, 0], ...WATER });
       continue;
     }
-    // the near bank
+    // the near bank. It is not flat: long low swells run across it, so a fire's light breaks
+    // along the ground's own shapes instead of in rings.
     const wet = Math.max(0, 1 - d / 17);
-    const dry = Math.max(0, Math.min(1, (d - 30) / 40));
     const patch = fbm(ns, x, y * 1.7, 34);
     let i = 3 + (patch > 0.6 ? 1 : 0) - (patch < 0.34 ? 1 : 0);
-    let hgt = 1, spec = wet * 0.55;
+    let hgt = 4 + (vnoise(ns ^ 0x2b, x, y * 1.9, 44) - 0.5) * 7.5 + (vnoise(ns ^ 0x2c, x, y * 1.9, 15) - 0.5) * 2.6, spec = wet * 0.55;
     if (wet > 0.72) i = 1; else if (wet > 0.3) i = 2;
-    // cracks: the dry clay breaks into cells; each cell takes one tone, the gaps go dark
-    if (dry > 0 && wet <= 0.3) {
-      // only in patches, and each crack is a broken hairline, not a drawn grid
-      const c = cells(x, y), on = vnoise(ns ^ 0x5d, x, y * 1.6, 52) < dry * 0.5;
-      if (on) {
-        if (c.edge < 0.62 && vnoise(ns ^ 0x6e, x, y, 9) > 0.3) { i -= 1; hgt = 0; }
-        else if ((c.id & 7) === 0) i += 1;
-      }
+    // drift lines: where the water has stood and left its edge, following the shore
+    const wob = (vnoise(ns ^ 0x71, x, 0, 30) - 0.5) * 5;
+    for (const [at, gap] of [[11, 0.36], [19, 0.5], [31, 0.62]]) {
+      if (Math.abs(d - at - wob) < 0.6 && vnoise(ns ^ (0x80 + at), x, 0, 11) > gap) { i -= 1; hgt -= 0.8; }
     }
     // the fire has burned here before: a scorched, ashy skirt around it
     const fd = Math.hypot((x - F.x) / 27, (y - F.y) / 12);
@@ -103,7 +87,7 @@ export function paintBank(room) {
     b.put(x, y + (big ? 2 : 1), { c: R('silt', 0), h: 0 }); b.put(x + 1, y + (big ? 2 : 1), { c: R('silt', 0), h: 0 });
   }
 
-  b.deriveNormals({ strength: 0.55 });
+  b.deriveNormals({ strength: 0.6 });
   return b;
 }
 
