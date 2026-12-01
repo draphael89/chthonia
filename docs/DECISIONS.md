@@ -1019,3 +1019,64 @@ Also open. A hero who keeps the stone between them is never swept at: staged for
 scorpion wound up once (the caught sweep) and never had a clear line again while the hero
 walked 351 px round the rock. It is slow and the hero is not; alone it is a standoff the
 player chooses, and I left it. The centipede still lunges at stone (D-44).
+
+**D-49. The centipede's lunge is one straight path that ends at stone.** From hourly craft
+review 7 (81 of 100, level; combat 23 of 30, down one; keep the scorpion's full recovery and
+its visible walk round the basalt): "the centipede can actually hurt the Wayfarer across the
+rock... In enemies.js the blocked lunge slides along one axis, but its hit test measures
+progress along the original diagonal. Give the lunge one straight, committed path. At lock,
+find where its footprint meets solid terrain. End the pink chevrons there and use the same
+path for body travel and swept contact. Let the front plates bunch at the stone before the
+existing recovery."
+
+*The fault, reproduced before anything was changed (`646323f`).* Seeds 7 and 21, a ready
+centipede at (318,185), the hero standing at (279,149): the shape locks on tick 23 pointing
+(-0.74,-0.67), the strike starts on 45, and on tick 54 the hero is at 86 with the animal at
+(256,178), 37 px away. Its body went (318,185) to (263,185): the north half of every step was
+refused by the basalt, the west half was not, and the test asked only how far along the drawn
+diagonal it had got. It is wider than the diagonal: any lunge that meets a solid at an angle
+slides and still counts. My own check from D-43 ("2 lunges hurt 0") met the stone square on
+and passed by its angle. Over the gate's 200 seeds at `646323f`, counting hits that landed
+with the body more than half a lane's width off its lane's axis: skilled 10 of 411 centipede
+hits (10 runs, the furthest 26 px off), the dash masher 4 of 215, the attack masher 7 of 909.
+The bots played this all night and no rule flagged it. The review's seed-10 keyboard run
+cannot be replayed (no input log); that count stands in for it.
+
+*Targets, written before the change.*
+
+1. One path. From the lock the lane is a straight segment from where the animal stands along
+   the locked direction. It ends where the body's front first meets anything solid, or the
+   room's edge: the front is the one contact already uses (the body's radius ahead of its
+   middle), three pixels to either side of the nose, marched a pixel at a time. The warning
+   is drawn that far, the body travels that far and no further, and it hurts only inside it.
+   While the shape still follows the hero it is clipped the same way, so it does not shorten
+   on the lock tick. The lunge no longer uses the walker's two-axis step at all.
+2. The review's case, seeds 7 and 21: the hero keeps 100. Control: the old tree takes 14.
+3. A hero on the attacker's side of the same rock, inside the clipped lane, loses 14.
+4. An unobstructed charge is unchanged to the tick. Staged on the open stretch of seed 5 at
+   (124,158), from (-44,0), (40,0) and (-30,-10): strike on 45; hurt on 49, 49 and 48; the
+   body ends at (117,158), (127,158) and (121,157). (My first two "open clay" stagings were
+   not the same ground on both seeds and landed a tick apart; these replace them.)
+5. A ring of sixteen angles round every tall stone and one low solid, seeds 7 and 21, hero
+   on the far side: no hurt with the body more than a pixel off its lane or further from the
+   hero than a body in that lane can be. Control: the old tree fails it.
+6. A fairness rule on every hit in every run: a lunge that hurts has its body on its lane.
+   It must fire on the old tree and read zero after.
+7. A light cut after the lock shoves the body. Staged toward the stone: the body is never
+   inside a solid on any tick, and the rule in 6 stays silent.
+8. Where the head stops, measured in the drawing and not in the sim: for a lunge square into
+   tall stone from each of the eight facings, on every tick of the strike and the recovery,
+   no pixel of the animal is drawn with its ground point more than 2 px past the stone's
+   face along the lane. The old tree is the control and its number is reported.
+9. No danger colour is painted past the lane's end, and the show-through at a sheltered
+   hero's feet (D-48's open point, 122 to 237 px) reads 0.
+10. `lunge`, `graze`, `dodge` and `release` pass untouched; the sweep still leaves 100 and
+    76 and the owl 84 on ticks 58 and 57; the scorpion still comes round.
+11. The bars will move, because the old numbers counted these hits. If the best masher
+    passes 10% the fix stays, it is reported first, and nothing is retuned in this pass.
+12. The bunch at the stone is a new drawing. It gets one cold read with the old build as the
+    unlabelled control, or it is reported as unjudged.
+
+Scope. Anything solid stops a lunge now, low stone, jars and poles included, as it stops a
+walker. The centipede still chooses to lunge at a stone it faces; it does not get the
+scorpion's response here.
