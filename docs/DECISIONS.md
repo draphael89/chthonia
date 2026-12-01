@@ -1673,3 +1673,55 @@ Targets.
 
 Not a target, and still open: every run now begins with the road's first frame, where cold
 readers find the hero at 50 to 60% (D-51, D-52). A fade in from black does not change that.
+
+*D-54, what was built (`ee46b74` to `cfb3994`).* Built by a worker to a written brief with every
+choice decided in it, on `hub-wire`; then read, and every gate run again, by me. The page
+begins in the camp. The camp's rules are `src/game/camp.js`, DOM-free and stepped like the
+fight; `src/game/game.js` holds two places, bakes each once, and on a change of place throws
+away every sprite and every handle to one, sets the place's colour table, and discards pending
+input. The fight is made at the foot of the stair and not before. `hub.html` now sends the
+browser to the game, and `src/hub.js` is gone.
+
+Against the targets:
+1. Met. With `start=road` the calm seed-7 frame hashes `a31fa0d0ec16`, as before. `check.mjs`
+   21 of 21 (`bardo` and `camp` are new), `fight-check`, `hero-check`, the 200-seed gate (99% and
+   3%), `seen-check`, `play-check --gl metal` and `--dpr 2`, `tour-script`: all pass.
+2. Met. Holding south and nothing else, the road is reached on tick 195, the last 45 going
+   dark, at the arrival, the fight at tick 0, wave 0, attempt 0. Control: after 3,000 ticks with
+   no input the traveller is still beside the fire, and the descent after that takes the same
+   195 ticks and arrives at the fight's tick 0.
+3. Met for a fall: one tap woke the traveller at the entrance (576, 371), and the next descent
+   was attempt 1. A crossing was forced by hand once and gave its line; no tool checks it.
+4. Met. Five round trips: 60 sprites held after the first and after the fifth. A road frame
+   after a round trip is 100% on Mictlan's table; with the Bardo's table left set, 81.4%.
+5. Met. The three judged views of pass ten taken from the game differ from the judged frames
+   in 0 pixels each, before and after the preview was retired.
+6. Met. The camp's frame is the same with and without `hud=0`; on the road the two differ.
+   Every swing pressed on every tick changes nothing in the camp.
+7. Met as far as a machine can say: with sound unlocked, 600 ticks in the camp, the descent
+   and 300 on the road wrote nothing to the console. Nobody has listened to it.
+8. Met. A fresh agent given a command that plays moves and returns a picture of the page, and
+   nothing else, played 44 moves: it tried the keeper, snagged on the bench, went down the
+   stair on its tenth move ("The light gives out here"), reached the road, cleared the first
+   wave, stood still in the second to see what happens, fell, read "Click or J: wake", pressed,
+   and was beside the fire.
+
+What that player could not make sense of, and what was done. The keeper looks like someone to
+talk to and answered nothing, three times: standing within 28 px of them now changes the
+page's line to "The keeper of the fire nods" (a line, not a conversation; that is step 5). The
+line of controls at the foot of the page said "E at the landing: cross with the dog" while the
+traveller stood in the camp, and the south terrace read as the landing: the camp now shows
+only its own controls. Not done, because they are the road's and not this work: lanes that
+passed through the hero without hurting, a dodge that ends on top of an enemy, enemies frozen
+over the body while the prompt shows, and "nothing tells me whether my progress was kept".
+
+Mine after the worker: the stair down runs to the room's last row (two rows of it could be
+stood on with nothing painted under them); the keeper's line; the controls line; the README.
+
+Not judged by anyone: the stair down (the hearth stair's painter, begun at its eighth step),
+the south terrace's plain floor, and the undersides of the two northern terraces, which hang
+into the top of the frame as dark shapes when the traveller walks north of the fire.
+
+Open. Every run begins with the road's first frame, where the hero is found at 50 to 60%. A
+fall costs the walk down again, 195 ticks. The crossing's way back to the fire has no check.
+Nothing is kept between runs and nobody but the keeper is in the camp.
