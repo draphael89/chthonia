@@ -20,9 +20,15 @@ import { buildNav } from './nav.js';
 export function createSim(o) {
   const room = o.room, rng = createRng(hashInts(o.seed, 0xc0ba7));
   const player = createPlayer(), hold = (n) => Math.ceil(n * S.holds);
-  player.place(room.sockets.entrance.x, room.sockets.entrance.y);
-  player.facing = 2;
   const solidAt = (x, y) => x < 0 || y < 0 || x >= room.w || y >= room.h || room.solid[y * room.w + x] === 1;
+  // The hero begins beside the fire that was lit for them, in its light and facing out of the
+  // picture, so the first thing seen is who you are. (The first clear spot of a few tried
+  // around the hearth; the way in at the room's edge if none is.)
+  {
+    const F = room.sockets.fire, tries = [[0, 26], [26, 18], [-26, 18], [0, 34], [38, 8], [-38, 8]];
+    const spot = tries.map(([dx, dy]) => [F.x + dx, F.y + dy]).find(([x, y]) => !boxBlocked(x, y, solidAt)) ?? [room.sockets.entrance.x, room.sockets.entrance.y];
+    player.place(spot[0], spot[1]); player.facing = 0;
+  }
 
   /** the hero's feet box against the room (the same box player.js walks with) */
   const feetBlocked = (x, y) => boxBlocked(x, y, solidAt);
