@@ -240,3 +240,94 @@ and then stands open for at least 40 ticks. Fairness is checked inside the simul
 hit that lands (shape locked at least 30 ticks, hero inside the drawn shape, not during
 invulnerable ticks, live threats never above the token count). Six waves. Targets written
 before tuning: a skilled bot clears at least 90% of 200 seeds, a masher at most 10%.
+
+## Step 3: the fight (2026-12-01, overnight)
+
+Opened by the user's word ("keep pushing… combat extraordinarily fluid, with light, heavy,
+dodge and combos") before the step-2 go-ahead on the art, which is still open: see D-25.
+
+**D-25. The second art pass was judged, and the room lost.** Three matched frames, old build
+(e81136d) against the plate-lit room (ed14eff), same hero in both, both left/right orders,
+two judges from different model families who were told nothing. Target written beforehand:
+the new room wins at least 5 of 6 with each judge. Result: the old room won 6 of 6 with the
+Claude judge and 6 of 6 with Gemini Neon. Confidence: high (12 of 12, both orders agree on
+every pair). They gave the same reasons: the lit lip of the shelf (D-21) reads as an orange
+bar floating over the fire; plate lighting (D-20) reads as camouflage, with bright cells
+next to dark ones far from the fire; the warm ground runs to the frame edge with no dark
+surround; the reed line behind the fire is gone. Both said the old rings are also wrong, and
+both described the same hand-painted answer: a calm golden pool by the hearth, small raised
+forms with a lit face toward the flame and a dark back, a few stepping stones at the edge of
+the light, a fast fall into cool dark. D-20 and the shelf in D-21 are withdrawn. The rework
+that follows their notes is D-33.
+
+**D-26. The hero was judged, and it is split.** Same method, crops around the figure at 4x:
+old hero against the pass from the outside review. The Claude judge preferred the new hero
+6 of 6. Neon preferred the old one in 2 of 3 poses (4 of 6 files), for cleanliness: the new
+hood had a 2 px spike and a stray pixel, the cloak broke into single-pixel checker. Neon also
+called the new legs, belt and stride clearly better. Target (5 of 6 with each) missed with
+one judge. A cleanliness pass followed (dome hood with a soft point, garments in two or three
+flat planes each, one normal per plane so firelight does not speckle them, the nearer leg
+one step lighter): isolated pixels on the unlit drawings went from 6,540 to 0 across all 376,
+and `tools/hero-check.mjs` now fails on any. Not yet re-judged. Still missed, and reported by
+the check on every run: the back views share a silhouette (IoU 0.75 and 0.78 against 0.70).
+
+**D-27. The combat specification was reviewed before it was built on.** GPT-6.2 Astra read
+specification v1 (D-24) and found eight faults; all were real. The lock rule could not be
+met by the numbers (now: no shape locks less than 22 ticks before it hurts); a lunge hurt
+outside its drawn line (now the line is as wide as what hurts, and contact is swept, not
+sampled); turns could starve or overlap (now one grant a tick to whoever has waited longest,
+strikes at least 30 ticks apart, and the fight asserts that tokens held equal enemies winding
+up or striking); protection after a hit was ambiguous (60 ticks from the hit); the masher
+swung at air; the dodge's invulnerable ticks were off by one against the table (the table now
+counts from the press tick, 0 to 12); the dodge and dash strike could loop (D-29); and six
+waves could not last five minutes (D-30).
+
+**D-28. The hero's verbs.** Quick cuts light1, light2 (5/3/13, 4/3/13) and a chop, light3
+(9/4/20). The heavy is 14/4/24 and commits: nothing cancels it. Either quick cut chains into
+the heavy at its cancel tick with 9 ticks of startup instead of 14, because the cut has
+already drawn the blade back. Attack pressed as the dodge lands gives a dash strike (3/3/14)
+that chains into light2. A swing begun with no direction held, or held within 45 degrees of
+an enemy inside 50 px, turns to face that enemy; a dodge never does. Every number is in
+`src/game/tuning.js`, including what each swing hits and how each tier is felt, and
+`docs/FRAMEDATA.md` is generated from it and from the enemy tables.
+
+**D-29. Mashing dodge and attack must not win.** With the dash strike in, a bot that dodged
+at the nearest enemy and pressed attack cleared 92% of seeds, and one pressing buttons at
+random cleared 100%: the dash strike gave damage while moving, a moving hero is never inside
+a shape that locked 22 ticks ago, and the quick cuts were breaking two wind-ups in three.
+Lengthening the dodge's clock, shortening its invulnerable ticks and shortening its travel
+did not help (the masher stayed above 77% in every variant while the skilled bot fell to
+67%). What did: only a blow at least as heavy as the chop breaks a centipede's or an owl's
+wind-up, and nothing breaks a scorpion's; shapes are larger (line 84x20, the owl's mark 24 px
+radius); the scorpion sweeps a 46 px circle around itself, so standing beside it swinging is
+not safe from any side; three enemies may wind up at once from wave 8. The dodge's clock is
+measured from its press (30 ticks), so however it is chained at most 13 ticks in 30 are safe;
+`check.mjs` measures 42% under mashing and fails if the clock is removed.
+
+**D-30. Twelve waves, and the bar.** Targets written before tuning (D-24): skilled at least
+90%, masher at most 10%. The masher is now four bots (attack only, heavy only, dodge and
+attack, any button at random) and the bar is the best of them. On 200 seeds at d250a07's
+parent: skilled 99.5% (median clear 183 s, 66 of 100 health left); mashers 0%, 0%, 3.5%, 0%;
+no fairness violation; no run that never ended; replays identical. Both bars are met. The
+skilled bot clears by a wide margin, so the last waves have room to be harder; that waits
+for a person's hands, not a bot's. A full clear is three minutes, not five: the five-minute
+bar ("fun for five straight minutes") is a question for a player, and one clear and a
+second attempt pass five minutes.
+
+**D-31. What the bots found that a player would have hit.** The hero's feet box was tested
+at nine points, and a banner pole three pixels wide fitted between them: the hero could walk
+into it and never leave (22 of 200 bot runs ended there). It is now tested pixel by pixel. A
+one-pixel jog in a shore or a shelf stopped a run dead; the hero now steps a whole pixel
+sideways and carries on. The shove from a hit used a different collision test from walking.
+An enemy could rise in a pocket behind the corner stones that nothing can walk out of, and
+the wave never ended; enemies now rise only on ground reachable from the room's entrance.
+
+**D-32. How a blow is felt.** Hitstop 3, 5 and 8 ticks by tier, plus 2 for a kill and 6 for
+the blow that ends a wave, after which the world runs at half speed for 28 ticks. Shake is
+trauma squared times 4 px in whole pixels, with a push of 1 to 3 px along the blow, applied
+when the finished frame is shown so the palette-snapped picture itself never moves by a
+fraction. Presses made during the hold are kept. Everything decorative (sparks, chips, ash,
+the light a blow throws, the shake) runs on a clock that counts every update, so it plays
+through the hold, and on its own random stream, so it cannot change the fight. Reduced motion
+(N, the URL, or the system setting; remembered) removes shake and push, softens flashes and
+halves the holds. White on a body means struck; the blink of protection dims instead.
