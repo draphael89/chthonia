@@ -115,7 +115,9 @@ export const HITS = {
  * enemy is a little out of the swing's reach, the swing steps up to `lunge` px further toward
  * it, so a cut aimed at something lands on it.
  */
-export const HERO_STATS = { hp: 100, stun: 20, protected: 60, shove: 28, shoveTicks: 10, aimRange: 50, aimAngle: 45, lunge: 12 };
+export const HERO_STATS = { hp: 100, stun: 20, protected: 60, shove: 28, shoveTicks: 10, aimRange: 50, aimAngle: 45, lunge: 12,
+  pointerHeight: 12,   // swing toward a click from the sword hand's height above the hero's feet
+};
 
 /**
  * How a hit is felt, by tier (0 quick cut, 1 chop, 2 heavy): `hitstop` ticks the world holds

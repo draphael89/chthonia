@@ -97,7 +97,7 @@ export function createPlayer() {
 
     /**
      * @param {number} dt
-     * @param {{ axis: { x: number, y: number }, attack: boolean, heavy?: boolean, dodge: boolean, aim?: number | null, aimGap?: number | null, consume: (a: string) => void }} inp
+     * @param {{ axis: { x: number, y: number }, attack: boolean, heavy?: boolean, dodge: boolean, aim?: number | null, aimGap?: number | null, aimFor?: (action: string) => {aim: number | null, aimGap: number | null}, consume: (a: string) => void }} inp
      *   attack / heavy / dodge: pressed within the buffer window and not yet used.
      *   aim: the facing a swing should take (the fight's aim assist), or null to use the held direction.
      *   aimGap: px from the hero to the near side of what it is aimed at, for the lunge
@@ -110,7 +110,7 @@ export function createPlayer() {
       if (p.smear && ++p.smear.t >= p.smear.ticks) p.smear = null;
       const axis = inp.axis, moving = axis.x !== 0 || axis.y !== 0;
       if (moving || inp.attack || inp.heavy || inp.dodge) p.idleTicks = 0;   // any move or press ends the idle gesture at once
-      const start = (name) => {
+      const start = (name, press) => {
         p.state = name; p.t = 0; p.idleTicks = 0;
         if (name === 'dodge') {
           // a dodge goes where the stick points, never where the aim does; its clock starts at the press
@@ -119,14 +119,15 @@ export function createPlayer() {
           p.dir = { x: d.x / l, y: d.y / l }; p.cooldown = VERBS.dodge.every; p.lunge = 0;
         } else {
           if (VERBS[name].holdsDodge) p.cooldown = Math.max(p.cooldown, VERBS[name].holdsDodge);
-          if (inp.aim !== null && inp.aim !== undefined) p.facing = inp.aim; else if (moving) p.facing = facingOf(axis.x, axis.y);
+          const { aim, aimGap } = inp.aimFor ? inp.aimFor(press) : inp;
+          if (aim !== null && aim !== undefined) p.facing = aim; else if (moving) p.facing = facingOf(axis.x, axis.y);
           p.dir = facingVec(p.facing);
           // aimed at something just out of reach: step that much further in, up to the table's lunge
           const hit = HITS[name];
-          p.lunge = hit && inp.aimGap !== null && inp.aimGap !== undefined ? Math.max(0, Math.min(HERO_STATS.lunge, inp.aimGap - hit.reach + 5)) : 0;
+          p.lunge = hit && aimGap !== null && aimGap !== undefined ? Math.max(0, Math.min(HERO_STATS.lunge, aimGap - hit.reach + 5)) : 0;
         }
       };
-      const use = (press, name) => { inp.consume(press); start(name); };
+      const use = (press, name) => { start(name, press); inp.consume(press); };
       /** from standing or running: dodge first, then the heavy, then the string */
       const fresh = () => { if (inp.dodge && p.cooldown === 0) use('dodge', 'dodge'); else if (inp.heavy) use('heavy', 'heavy'); else if (inp.attack) use('attack', 'light1'); };
 

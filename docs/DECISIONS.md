@@ -1246,3 +1246,59 @@ left as written; where this differs, this is the build.
   (see above); its blade, sweep, stoop, shoulder, paint, scorpion and arc cases are unchanged
   and pass. The 55 pixels "on solid ground" in the south lunge from (439,87) are its tail over
   the bank behind where it starts, not its head or its sides.
+
+## Step 3, continued: the mouse (2026-12-01)
+
+Built on its own branch (`mouse-aim`) from `main` at `41729ee`, after two other builds of a hub
+were reviewed and neither was taken as the base. Nothing of either hub, their art or their
+economy is here: this is the mouse and nothing else, so that it can be played before anything
+is built on it.
+
+**D-50. Left click cuts, right click swings the heavy, and a click aims.** The buttons are the
+user's call (2026-12-01: "left-click as a light attack and right-click as a heavy attack"). That
+a click swings toward where it was made was my proposal ("left-click cuts toward the cursor"),
+approved by the user with step 1 of the plan the same day; it is theirs to overturn.
+- *The rule.* A swing begun by a click takes the nearest of the eight facings toward the clicked
+  world pixel, measured from the sword hand (`HERO_STATS.pointerHeight`, 12 px above the feet).
+  A click on a body nearer than the aim range (50 px) aims at that body where it stands on the
+  ground, so an owl is hit by clicking the owl and not the air under it. The step toward
+  something just out of reach still happens. Keys and the pad keep their aim assist as it was;
+  the dodge still goes where the keys point, never toward the mouse. Ctrl+click is a right click.
+- *A click is input, not state.* The place enters the fight with the press (`attackPoint`,
+  `heavyPoint` on `sim.step`), each buffered press keeps its own through a hold, and a script can
+  make one (`__game.input.click`). Where the mouse is, as against where it clicked, is only ever
+  drawn. A click means the pixel the player saw: the renderer undoes the letterbox, the
+  whole-number upscale and the shake of the frame that was on screen, from that frame's camera.
+- *Where it came from.* The click handling, the aim rule and the `mouse` check are pull request
+  1's (`codex/bardo-journey`), lifted alone. Changed on the way: the frame's camera is copied
+  when the frame is shown (it held the camera object, which the game moves between frames); the
+  swing keys are still heard while the loop is stepped by a tool (its pause gate covered the keys
+  too); the upscale stays whole-number below 1x; a script can click. The reticle is an idea from
+  the uncommitted build in `main`'s folder, drawn anew: nine pale pixels with a dark pixel under
+  each, in the overlay pass, standing in for the system's arrow over the picture.
+- *Measured.* `check.mjs` 17 of 17: `mouse` (events made in Node and sent to the input, not a
+  browser's: left and right taps,
+  a second tap on the next tick, the browser's menu, a click in the letterbox or while paused,
+  a key or a scripted press after a click, a scripted click), `click-replay` (below), and
+  `overlay` now covers the reticle. `click-replay`: the skilled bot's moves with every swing
+  clicked onto the body it means to hit; the same seed twice is the same fight (won at tick
+  10,212, 221 hits); with every click mirrored to the far side of the hero it lands 27 hits and
+  the check's control fails as it should. On the gate's 200 seeds that clicking bot clears 97.0%
+  (median 179 s, 63 health left, hurt 495 times) against 99.5% on the keys' aim assist (181 s,
+  65, 447), with no fairness violation either way; the keys' numbers are what they were.
+  `play-check` on the GPU, with the browser's own mouse events, at device scale 1 (upscale 3) and
+  at device scale 2 (a Retina screen, upscale 7): 782 world pixels across the picture, with the
+  camera at rest and panned 96 px, each read back from the page point it is drawn at as itself,
+  0 px off (control: a point one pixel to the right reads back one pixel to the right); a left
+  click east of the hero gives the cut facing east, a right click west the heavy facing west,
+  the browser's menu is asked for once and refused, the arrow is hidden over the picture and
+  back over the letterbox, 60 ticks a second with none dropped. Not covered: a click made
+  while the frame is shaking (the shake is added back by the same rule the shader shifts by,
+  and no check clicks during one). `fight-check` 11 of 11, `hero-check` 11 of 11, the 200-seed
+  gate 99.5% and 4%, `seen-check` 13 of 13, `tour-script` passes.
+- *Not judged, not felt.* The reticle's look: two frames were captured (over firelit clay, over
+  dark water) and nobody but me has seen them. Nobody has played with the mouse. The step stops
+  here for the user's fifteen minutes; what they say goes in below this line.
+- *Open.* The clicking bot loses 2.5 points to the one on aim assist and takes 48 more hits; not
+  looked into. Holding a button does not repeat a swing. Pull request 1 also numbers its
+  entries from D-50; if both ever land, one set is renumbered.

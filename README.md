@@ -27,9 +27,9 @@ Then open http://127.0.0.1:5173/.
 | Key | Does |
 |---|---|
 | WASD or arrows | move |
-| J or X | cut. Three presses: cut, cut, chop |
-| K or C | the heavy. It commits. Pressed during a cut, it comes out sooner |
-| Space, L or Shift | dodge (13 ticks that cannot be hit). J as it lands: the dash strike |
+| Left click, J or X | cut. Three presses: cut, cut, chop. A click cuts toward where it was made |
+| Right click, K or C | the heavy. It commits. Pressed during a cut, it comes out sooner. Ctrl+click is a right click |
+| Space, L or Shift | dodge (13 ticks that cannot be hit). A cut as it lands: the dash strike |
 | N | reduced motion: no shake, softer flashes, shorter holds |
 | M, P, V | mute, pause, cycle debug views |
 
@@ -38,7 +38,7 @@ Then open http://127.0.0.1:5173/.
 ao, fill, spec, water, mist, glow, vignette, rim); `?res=480x270` tries the other frame. `?sword=0` draws the hero without the sword (for a cold read
 of which way the figure faces); `?face=front` paints the side-on face the other way (D-45);
 `?stride=side` runs the front and back views on the side view's legs, as before D-46. `?through=0` stops a telegraph showing through
-whatever hides the hero (D-48).
+whatever hides the hero (D-48). `?hud=0` hides the flames, the wave ticks and the reticle.
 
 ## Read first
 
@@ -53,16 +53,16 @@ whatever hides the hero (D-48).
 
 | Command | What it does |
 |---|---|
-| `node tools/check.mjs` | Fifteen browser-free checks, each with a control that must fail, the hero's played through the fight itself. Run before calling anything done. |
+| `node tools/check.mjs` | Seventeen browser-free checks, each with a control that must fail, the hero's played through the fight itself, the mouse's through events made in Node and sent to the input, and through a whole clicked fight played twice. Run before calling anything done. |
 | `node tools/bots.mjs --seeds 200 --gate` | The challenge bar: a skilled bot and four mashers play 200 seeds. Skilled must clear at least 90%, the best masher at most 10%, with no fairness violation. |
 | `node tools/fight-check.mjs` | Eleven checks on the fight's rules (only hurt inside the drawn shape, turns, protection after a hit, replay, tall stone as cover, the lunge's one path that ends at stone). |
 | `node tools/seen-check.mjs` | Fairness on the picture: every hit on a hero who never dodges had the danger colour drawn where it landed beforehand, read from rendered frames; fails with telegraphs hidden. Also stages the two hits a hero can take behind the tall outcrop (a scorpion that has come round, an owl from above), which must be drawn at the hero's feet through the stone; fails with `?through=0`. |
 | `node tools/hero-check.mjs` | The hero's drawings: blade visible, hands in reach, smear on the blade, blade tip inside the sector each swing hits, no isolated pixels. |
 | `node tools/clip.mjs --from 3900 --ticks 720` | A film of a real fight, stepped tick by tick with a bot at the controls. `--slow 4` to study a blow, `--strip 4` for stills, `--sound` for the game's own sound rendered on the same tick clock as the frames. |
-| `node tools/capture.mjs --seed 7 --views final,shadow` | Real WebGL frames from headless Chromium, stepped to an exact tick. `--eval`, `--script`, `--query`, `--name`. |
+| `node tools/capture.mjs --seed 7 --views final,shadow` | Real WebGL frames from headless Chromium, stepped to an exact tick. `--eval`, `--script`, `--query`, `--name`. A click from a script: `--eval "__game.input.click('attack', 236, 150)"` (a world pixel); `__game.input.cursor(236, 150)` puts the reticle on a frame pixel. |
 | `node tools/tour.mjs` | The hero alone: every verb in all eight facings, to `out/chthonia-tour.mp4`. |
 | `node tools/tour-script.mjs` | Plans that capture by simulation and fails unless every verb shows in every facing. |
-| `node tools/play-check.mjs --gl metal` | Plays unpaused with real key events on the GPU: boot time, every verb's key, then fifteen seconds of a real fight at full speed. |
+| `node tools/play-check.mjs --gl metal` | Plays unpaused on the GPU with the browser's own mouse events and real key events: boot time, whether a click reads back as the pixel it was made on (`--dpr 2` for a Retina screen), left and right click aimed either side of the hero, every verb's key, then fifteen seconds of a real fight at full speed. |
 | `node tools/audit.mjs frame.png --gate` | Pixel audit: on-palette share, orphan pixels, danger hue, value bands. `--notan` writes a 4-value thumbnail. |
 | `node tools/snap-error.mjs lit.png final.png` | Where the palette fails the lit scene, and which colours it is missing. |
 | `node tools/sheet.mjs --only mictlan` | Contact sheets of pieces at 1x and 4x with normals and silhouettes. |

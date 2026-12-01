@@ -52,6 +52,18 @@ export const MASHERS = {
 };
 export const masher = MASHERS.attack;
 
+/**
+ * Whom the skilled bot means to hit, and how far off: the open ones first, then whoever is nearest
+ * and not about to strike. (On its own so that a bot playing with a mouse can click the same body.)
+ * @returns {{ e: any, d: number } | null}
+ */
+export function skilledTarget(S) {
+  const foes = live(S);
+  const open = foes.filter((e) => e.state === 'recover' || e.state === 'stagger');
+  const safe = foes.filter((e) => e.state === 'idle' || (e.state === 'tele' && ENEMIES[e.kind].attack.telegraph - e.t > 24));
+  return nearest(S, open) ?? nearest(S, safe) ?? nearest(S, foes);
+}
+
 /** the skilled bot: what a player who has learned the three attacks does */
 export function skilled(S, mem = {}) {
   const p = S.player, foes = live(S), out = { axis: { x: 0, y: 0 }, attack: false, heavy: false, dodge: false };
@@ -84,10 +96,8 @@ export function skilled(S, mem = {}) {
     else if (threat.left > 16 && !T.locked) { /* it is still following me: keep working, step 2 decides */ }
     if (threat.left <= 16 || T.locked) return out;
   }
-  // 2. whom to hit: the open ones first, then whoever is nearest and not about to strike
-  const open = foes.filter((e) => e.state === 'recover' || e.state === 'stagger');
-  const safe = foes.filter((e) => e.state === 'idle' || (e.state === 'tele' && ENEMIES[e.kind].attack.telegraph - e.t > 24));
-  const pick = nearest(S, open) ?? nearest(S, safe) ?? nearest(S, foes);
+  // 2. whom to hit
+  const pick = skilledTarget(S);
   if (!pick) return out;
   const { e, d } = pick, reach = HITS.light1.reach + ENEMIES[e.kind].r - 5;
   const to = unit(e.x - p.x, e.y - p.y);

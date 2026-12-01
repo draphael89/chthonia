@@ -1,11 +1,13 @@
-// Plays the game the way a person does: unpaused, in real time, with real key events. Every
-// other tool steps the simulation; this one checks the path a player actually takes. Reports
-// boot time, whether keys move the hero and start the dodge, the swings, the heavy and the dash
-// strike, ticks per second, dropped time and any console error; then lets the skilled bot
-// fight for fifteen seconds of real time and checks the fight held full speed.
-// Exits 1 if a key did nothing, the fight slowed, or the page logged an error.
+// Plays the game the way a person does: unpaused, in real time, with real key events and the
+// browser's own mouse events. Every other tool steps the simulation; this one checks the path a
+// player actually takes. Reports boot time, whether a click means the pixel under it (at rest
+// and with the camera panned), whether left and right click swing toward it, whether keys move
+// the hero and start the dodge, the swings, the heavy and the dash strike, ticks per second,
+// dropped time and any console error; then lets the skilled bot fight for fifteen seconds of
+// real time and checks the fight held full speed.
+// Exits 1 if a click or a key did nothing, the fight slowed, or the page logged an error.
 //
-//   node tools/play-check.mjs [--seed 7]
+//   node tools/play-check.mjs [--seed 7] [--dpr 2]     --dpr: the screen's device pixels per CSS pixel (2 on a Retina display)
 
 import { spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
@@ -19,6 +21,7 @@ const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? proces
 const SEED = Number(arg('--seed', '7')), OUT = join(ROOT, 'out');
 // --gl metal uses this machine's GPU (what a player gets); the default is software GL, which is slow
 const GL = arg('--gl', 'swiftshader');
+const DPR = Number(arg('--dpr', '1'));
 
 function findBrowser() {
   if (process.env.CHROME_HEADLESS) return process.env.CHROME_HEADLESS;
@@ -80,7 +83,7 @@ async function main() {
     const saveDataUrl = (url, file) => writeFileSync(file, Buffer.from(url.split(',')[1], 'base64'));
 
     await send('Page.enable'); await send('Runtime.enable');
-    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: DPR, mobile: false });
     const t0 = Date.now();
     await send('Page.navigate', { url: `${server.url}index.html?seed=${SEED}` });
     await waitFor('window.__game && window.__game.ready', 'the game to boot', 60000);
@@ -93,9 +96,48 @@ async function main() {
     const b = await info();
     const tps = b.tick - a.tick;
     if (tps < 20) problems.push(`only ${tps} ticks in a second of real time`);
+    // The mouse, with the browser's own mouse events (not ones made in the page): left cuts toward
+    // the click, right swings the heavy toward it, the browser's menu stays shut, and the reticle
+    // takes the arrow's place over the picture and gives it back over the letterbox.
+    await evaluate(`(window.__menus = [], window.addEventListener('contextmenu', (e) => window.__menus.push(e.defaultPrevented)), true)`);
+    // where on the page a world pixel is drawn right now
+    const pageOf = (wx, wy) => evaluate(`(() => { const i = __game.info(), k = i.render.scale, c = document.getElementById('game'), r = c.getBoundingClientRect(), dx = Math.floor((c.width - i.viewSize.w * k) / 2), dy = Math.floor((c.height - i.viewSize.h * k) / 2); return { x: r.left + ((dx + (${wx} - i.cam.x) * k + 1) * r.width) / c.width, y: r.top + ((dy + (${wy} - i.cam.y) * k + 1) * r.height) / c.height }; })()`);
+    const mouse = (type, at, button = 'none') => send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button, buttons: button === 'left' ? 1 : button === 'right' ? 2 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 });
+    const click = async (at, button) => { await mouse('mouseMoved', at); await mouse('mousePressed', at, button); await sleep(60); const seen = await info(); await mouse('mouseReleased', at, button); return seen; };
+    const cursorCss = () => evaluate(`getComputedStyle(document.getElementById('game')).cursor`);
+    // A click must mean the pixel under the hand on any screen. For a grid of world pixels across the
+    // picture, the page point each one is drawn at must read back as that same pixel: with the
+    // camera at rest, and again with the hero far enough east that the camera has panned.
+    const roundTrip = () => evaluate(`(() => { const g = __game, c = document.getElementById('game'), i = g.info(), k = i.render.scale, r = c.getBoundingClientRect(), dx = Math.floor((c.width - i.viewSize.w * k) / 2), dy = Math.floor((c.height - i.viewSize.h * k) / 2); let worst = 0, n = 0, caught = 0, missed = 0; for (let wy = i.cam.y + 2; wy < i.cam.y + i.viewSize.h; wy += 13) for (let wx = i.cam.x + 2; wx < i.cam.x + i.viewSize.w; wx += 17) { const w = g.renderer.worldPoint(r.left + ((dx + (wx - i.cam.x + 0.5) * k) * r.width) / c.width, r.top + ((dy + (wy - i.cam.y + 0.5) * k) * r.height) / c.height); n++; worst = Math.max(worst, w ? Math.max(Math.abs(w.x - wx), Math.abs(w.y - wy)) : 999); const o = g.renderer.worldPoint(r.left + ((dx + (wx - i.cam.x + 1.5) * k) * r.width) / c.width, r.top + ((dy + (wy - i.cam.y + 0.5) * k) * r.height) / c.height); if (o && o.x === wx + 1 && o.y === wy) caught++; else if (wx - i.cam.x < i.viewSize.w - 1) missed++; } return { worst, n, caught, missed, camX: i.cam.x, scale: k, dpr: devicePixelRatio, letterbox: dy > 0 || dx > 0, corner: g.renderer.worldPoint(r.left + 1, r.top + 1) }; })()`);
+    const rest = await roundTrip();
+    await evaluate(`(__game.teleport(400, ${b.y}), true)`); await sleep(120);
+    const panned = await roundTrip();
+    await evaluate(`(__game.teleport(${b.x}, ${b.y}, ${b.facing}), true)`); await sleep(120);
+    if (rest.worst !== 0) problems.push(`camera at rest: a click reads back up to ${rest.worst} px from the pixel it was made on (${rest.n} tried, scale ${rest.scale}, device scale ${rest.dpr})`);
+    if (!(panned.camX > 0)) problems.push('the camera did not pan, so the panned case proves nothing');
+    else if (panned.worst !== 0) problems.push(`camera panned ${panned.camX} px: a click reads back up to ${panned.worst} px from the pixel it was made on`);
+    if (rest.letterbox && rest.corner) problems.push('a point in the letterbox read back as a place in the world');
+    // control: a point one picture pixel to the right must read back one pixel to the right, or this check could not see an error
+    if (!rest.caught || rest.missed || panned.missed) problems.push(`the read-back check is blind: ${rest.missed + panned.missed} points one pixel off did not read back one pixel off`);
+    const east = await pageOf(b.x + 50, b.y - 12), west = await pageOf(b.x - 50, b.y - 12);
+    const lmb = await click(east, 'left');
+    if (lmb.hero.state !== 'light1' || lmb.facing !== 2) problems.push(`left click to the east: state ${lmb.hero.state}, facing ${lmb.facing}`);
+    await sleep(60);
+    const overPicture = await cursorCss();
+    if (overPicture !== 'none') problems.push(`over the picture the system's arrow is '${overPicture}', so the reticle is not standing in for it`);
+    await sleep(500);
+    const rmb = await click(west, 'right');
+    if (rmb.hero.state !== 'heavy' || rmb.facing !== 6) problems.push(`right click to the west: state ${rmb.hero.state}, facing ${rmb.facing}`);
+    const menus = await evaluate('window.__menus');
+    if (menus.some((prevented) => !prevented)) problems.push('the browser opened its menu on a right click over the picture');
+    await mouse('mouseMoved', { x: 20, y: 20 }); await sleep(120);
+    const overLetterbox = await cursorCss();
+    if (overLetterbox === 'none') problems.push('the arrow stayed hidden over the letterbox, where there is no reticle');
+    await sleep(800);
     // move right with a real key
+    const m0 = await info();
     await key('keydown', 'KeyD', 'd'); await sleep(500); const mid = await info(); await key('keyup', 'KeyD', 'd');
-    if (!(mid.x > b.x + 10)) problems.push(`holding D moved the hero ${(mid.x - b.x).toFixed(1)} px`);
+    if (!(mid.x > m0.x + 10)) problems.push(`holding D moved the hero ${(mid.x - m0.x).toFixed(1)} px`);
     if (mid.hero.state !== 'run') problems.push(`holding D: state ${mid.hero.state}`);
     // swing, then chain
     await sleep(300);
@@ -129,9 +171,9 @@ async function main() {
     if (dropped - dropped0 > 250) problems.push(`${Math.round(dropped - dropped0)} ms of the fight were dropped`);
     if (f1.fight.violations) problems.push(`fairness: ${f1.fight.firstViolation}`);
     if (f1.fight.stats.hits < 5) problems.push(`the bot landed ${f1.fight.stats.hits} hits in fifteen seconds`);
-    console.log(JSON.stringify({ bootMs, ticksPerSecond: tps, movedPx: +(mid.x - b.x).toFixed(1), statesFromJ: [...seen], dodgePx: +Math.hypot(d2.x - c.x, d2.y - c.y).toFixed(1), heavy: h1.hero.state, dash: dashSeen.has('dashStrike'), fight: { ticksPerSecond: fightTps, wave: f1.fight.wave, hits: f1.fight.stats.hits, kills: f1.fight.stats.kills, mostEnemies: most, droppedMs: Math.round(dropped - dropped0), drawCalls: f1.render.drawCalls }, scale: d2.render.scale, pageErrors: errors.length }));
+    console.log(JSON.stringify({ bootMs, ticksPerSecond: tps, movedPx: +(mid.x - m0.x).toFixed(1), mouse: { deviceScale: rest.dpr, upscale: rest.scale, pixelsReadBack: rest.n + panned.n, worstReadBackPx: Math.max(rest.worst, panned.worst), cameraPannedPx: panned.camX, left: `${lmb.hero.state}/${lmb.facing}`, right: `${rmb.hero.state}/${rmb.facing}`, menusSeen: menus.length, arrowOverPicture: overPicture, arrowOverLetterbox: overLetterbox }, statesFromJ: [...seen], dodgePx: +Math.hypot(d2.x - c.x, d2.y - c.y).toFixed(1), heavy: h1.hero.state, dash: dashSeen.has('dashStrike'), fight: { ticksPerSecond: fightTps, wave: f1.fight.wave, hits: f1.fight.stats.hits, kills: f1.fight.stats.kills, mostEnemies: most, droppedMs: Math.round(dropped - dropped0), drawCalls: f1.render.drawCalls }, scale: d2.render.scale, pageErrors: errors.length }));
     if (errors.length) { console.log(`page reported:\n  ${errors.join('\n  ')}`); problems.push('the page logged errors'); }
-    if (problems.length) { console.log(`FAIL  ${problems.join('; ')}`); process.exitCode = 1; } else console.log('PASS  real keys move, cut, dodge, dash-strike and swing the heavy in real time; fifteen seconds of a real fight ran at full speed; console clean');
+    if (problems.length) { console.log(`FAIL  ${problems.join('; ')}`); process.exitCode = 1; } else console.log('PASS  a click reads back as the pixel it was made on, at rest and panned (and a point one pixel off reads back one pixel off); the real mouse cuts and swings the heavy toward the click and the browser keeps its menu shut; real keys move, cut, dodge, dash-strike and swing the heavy in real time; fifteen seconds of a real fight ran at full speed; console clean');
     send('Browser.close').catch(() => {});
     await sleep(150);
     ws.onmessage = null;

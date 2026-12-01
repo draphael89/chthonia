@@ -26,7 +26,7 @@ import { ENEMIES, WAVES } from './fight-tuning.js';
 import { createSim } from './sim.js';
 import { spawnEnemy } from './enemies.js';
 import { paintTelegraphs } from './telegraph.js';
-import { paintHud } from './hud.js';
+import { paintHud, reticleBuf, RETICLE } from './hud.js';
 import { createDog, updateDog, dogDrawing } from './dog.js';
 import { skilled, MASHERS } from './bots.js';
 
@@ -68,7 +68,13 @@ const TELE_RATE = { centipede: 1, owl: 1.3, scorpion: 0.7 };
 export function createGame(o) {
   const renderer = createRenderer(o.canvas, { scale: o.scale, w: o.res?.w, h: o.res?.h, fx: o.fx });
   const VIEW_W = renderer.VIEW_W, VIEW_H = renderer.VIEW_H;
-  const input = createInput();
+  // A click means the world pixel the player saw under the mouse: the renderer undoes the letterbox,
+  // the upscale and the shake of the frame that was on screen. While paused, or while the
+  // demonstration is playing itself, no click reaches the fight.
+  const input = createInput(window, {
+    canvas: o.canvas, worldPoint: (x, y) => renderer.worldPoint(x, y), viewPoint: (x, y) => renderer.viewPoint(x, y),
+    enabled: () => state === 'play' && !loop.paused && !demo,
+  });
   // sound is output only: nothing in the simulation ever reads it
   const audio = createAudio({ seed: o.seed, muted: !!o.mute });
   // every one-shot the game asks for, with the tick it asked on: the tools read this (game.heard())
@@ -122,6 +128,8 @@ export function createGame(o) {
   let embers = [], fxRng = createRng(1);
   const fxBuf = new PixelBuf(VIEW_W, VIEW_H), teleBuf = new PixelBuf(VIEW_W, VIEW_H), hudBuf = new PixelBuf(VIEW_W, VIEW_H);
   let fxSprite = null, teleSprite = null, hudSprite = null, hudKey = '';
+  /** the reticle's sprite, and whether the system's arrow is hidden over the picture just now */
+  let reticleSprite = null, arrowHidden = false;
   /** the hero is hidden behind something and drawn through it as a plain shape (set each frame) */
   let heroHidden = false;
   /** the swing's arc drawings, and the one arc redrawn with what a cover stone hides left out */
@@ -130,7 +138,7 @@ export function createGame(o) {
 
   function enterRoom(seed) {
     world = bakeRoom(buildRoom(seed));
-    renderer.disposeSprites(); spriteCache.clear(); fxSprite = teleSprite = hudSprite = cutSprite = null; hudKey = cutKey = '';
+    renderer.disposeSprites(); spriteCache.clear(); fxSprite = teleSprite = hudSprite = cutSprite = reticleSprite = null; hudKey = cutKey = '';
     renderer.setLayer(world.layer);
     renderer.setOccluders(world.occ);
     propSprites = world.sprites.map((s) => ({ ...s, sprite: renderer.createSprite(s.buf), frameSprites: s.frames?.map((f) => renderer.createSprite(f)) }));
@@ -254,7 +262,11 @@ export function createGame(o) {
     if (sim.result && ++over > 80 && (demo ? over > 240 : input.pressed('attack') || input.pressed('interact'))) { attempt++; audio.play('rise'); startFight(); status(true); }
 
     const was = sim.tick;
-    sim.step(auto && !sim.result ? auto(sim, autoMem) : { axis: input.axis(), attack: input.pressed('attack'), heavy: input.pressed('heavy'), dodge: input.pressed('dodge') });
+    sim.step(auto && !sim.result ? auto(sim, autoMem) : {
+      axis: input.axis(), attack: input.pressed('attack'), heavy: input.pressed('heavy'), dodge: input.pressed('dodge'),
+      // a mouse press brings the world pixel it was made on; a key or a pad button brings none, and is aimed as before
+      attackPoint: input.point('attack'), heavyPoint: input.point('heavy'),
+    });
     advanced = sim.tick !== was;
     for (const ev of sim.events) onEvent(ev);
     // the moment an attack stops following: an ember glint on the body that made the promise
@@ -503,6 +515,16 @@ export function createGame(o) {
     const shift = { x: Math.round(amp * jit(1) + kick.x), y: Math.round(amp * jit(2) + kick.y) };
     lastShift = shift;
 
+    // The reticle, under the mouse while a person is playing. It is only drawn: the fight hears where
+    // a click landed and never where the mouse is. Drawn where the shaken frame will show it, so it
+    // stays on the pixel the hand is pointing at. The system's arrow is hidden while it is up.
+    const at = !auto && o.hud !== false && !sim.result ? input.cursor(!loop.paused) : null;
+    if (at) {
+      reticleSprite ??= renderer.createSprite(reticleBuf());
+      overlays.push({ sprite: reticleSprite, x: cam.x + at.x + shift.x - RETICLE.anchor, y: cam.y + at.y + shift.y - RETICLE.anchor });
+    }
+    if (arrowHidden !== !!at && o.canvas.style) { arrowHidden = !!at; o.canvas.style.cursor = at ? 'none' : ''; }
+
     renderer.render({
       cam, time, sprites, reflections, casters, lights, ambient, fill: FILL, overlays, shift,
       mist: { ...MIST, waterline: world.room.waterline },
@@ -518,19 +540,23 @@ export function createGame(o) {
       audio.unlock();                                              // browsers allow sound only after a gesture
       if (e.repeat) return;
       // the demo ends, and a fresh fight begins, at the first key that is not a browser shortcut
-      if (demo && !e.metaKey && !e.ctrlKey && !e.altKey) { demo = false; auto = null; attempt++; startFight(); status(true); }
-      if (e.code === 'KeyP') loop.pause(!loop.paused);
+      if (demo && !e.metaKey && !e.ctrlKey && !e.altKey) endDemo();
+      if (e.code === 'KeyP') game.pause(!loop.paused);
       if (e.code === 'KeyM') audio.setMuted(!audio.muted);
       if (e.code === 'KeyN') game.setMotion(motion === 'reduced' ? 'full' : 'reduced');
     });
     window.addEventListener('pointerdown', () => audio.unlock());
+    // ...or at the first click on the picture. It ends as the button comes up, so that click is not yet a swing
+    window.addEventListener('pointerup', (e) => { if (demo && e.target === o.canvas) endDemo(); });
     window.addEventListener('gamepadconnected', () => audio.unlock());
   }
 
+  function endDemo() { demo = false; auto = null; attempt++; startFight(); status(true); input.discardPending(); }
+
   /** one line for the page to show; sent only when it changes */
   function status(force = false) {
-    const text = !sim || o.calm ? '' : demo ? 'a demonstration  ·  press any key to play' : sim.result === 'dead' ? (over > 80 ? 'You fell on the bank.  J: rise' : 'You fell on the bank.')
-      : sim.result === 'won' ? (over > 80 ? 'The bank is quiet.  J: call them again' : 'The bank is quiet.')
+    const text = !sim || o.calm ? '' : demo ? 'a demonstration  ·  click or press any key to play' : sim.result === 'dead' ? (over > 80 ? 'You fell on the bank.  Click or J: rise' : 'You fell on the bank.')
+      : sim.result === 'won' ? (over > 80 ? 'The bank is quiet.  Click or J: call them again' : 'The bank is quiet.')
         : sim.wave === 0 ? 'Something stirs under the ash' : `wave ${sim.wave} of ${WAVES.length}`;
     const key = `${state}|${text}|${motion}`;
     if (!force && key === statusKey) return;
@@ -591,7 +617,8 @@ export function createGame(o) {
     heard() { return heard.splice(0); },
     /** pause and advance exactly n ticks */
     step(n = 1) { if (!loop.paused) loop.pause(true); loop.step(n); return game.info(); },
-    pause(on = true) { loop.pause(on); return loop.paused; },
+    /** paused, a click is not heard at all; whatever key was pressed in the meantime is forgotten on the way out */
+    pause(on = true) { if (!on && loop.paused) input.discardPending(); loop.pause(on); return loop.paused; },
     setView(v) { if (VIEWS.includes(v)) view = v; return view; },
     /**
      * PNG data URL of the current frame at internal resolution. `presented`: as the player sees
@@ -650,6 +677,10 @@ export function createGame(o) {
     input: {
       hold: (a, t) => input.script.hold(a, t), release: (a) => input.script.release(a),
       tap: (a, t) => input.script.tap(a, t), releaseAll: () => input.script.releaseAll(),
+      /** a mouse press from code: 'attack' or 'heavy' at a world pixel */
+      click: (a, x, y, t) => input.script.click(a, { x, y }, t),
+      /** put the reticle at a frame pixel (x, y), or give it back to the mouse (no arguments) */
+      cursor: (x, y) => input.script.cursor(x === undefined ? null : { x, y }),
     },
   };
   return game;

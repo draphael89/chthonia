@@ -1,8 +1,10 @@
 // What the player needs and nothing else: their life as a row of small flames at the top left,
 // and how far through the waves they are at the top right. Painted into an overlay buffer in
 // exact palette colours. The danger colour is never used here: it means one thing only.
+// And the reticle: where a mouse click would land.
 
 import { RAMPS } from '../engine/palette.js';
+import { PixelBuf } from '../engine/pixelbuf.js';
 
 const FLAME = [' .o. ', '.oO. ', 'oOWo.', 'oOWOo', '.oOo.'];   // 5x5: o outer, O mid, W core
 const TONE = { o: RAMPS.ember[4], O: RAMPS.ember[6], W: RAMPS.ember[8] }, OUT = { o: RAMPS.stone[2], O: RAMPS.stone[1], W: RAMPS.stone[1] };
@@ -30,4 +32,19 @@ export function paintHud(buf, s) {
     const c = done ? RAMPS.bone[4] : now ? RAMPS.bone[6] : RAMPS.stone[2];
     buf.put(x, 9, { c }); buf.put(x, 8, { c }); if (now) { buf.put(x, 7, { c }); buf.put(x, 6, { c }); }
   }
+}
+
+/** the reticle's drawing is this many px square; its middle pixel is the one a click lands on */
+export const RETICLE = { size: 11, anchor: 5 };
+/**
+ * The reticle: a centre pixel and four short arms in the palest bone, each with one dark pixel
+ * below and to its right so it shows on firelit clay and on dark water alike. The system's own
+ * arrow says nothing about where a sword will go; this marks the pixel that was meant.
+ */
+export function reticleBuf() {
+  const b = new PixelBuf(RETICLE.size, RETICLE.size), m = RETICLE.anchor;
+  const lit = [[0, 0], [0, -4], [0, -3], [0, 3], [0, 4], [-4, 0], [-3, 0], [3, 0], [4, 0]];
+  for (const [dx, dy] of lit) b.put(m + dx + 1, m + dy + 1, { c: RAMPS.stone[0] });
+  for (const [dx, dy] of lit) b.put(m + dx, m + dy, { c: RAMPS.bone[6] });
+  return b;
 }
