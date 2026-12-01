@@ -49,20 +49,6 @@ export class PixelBuf {
     this.hf = new Float32Array(this.w * this.h);
   }
 
-  /**
-   * A fourth plane, made on demand and used by ground layers: for each pixel, the offset
-   * (dx, dy) to the centre of the patch of ground it belongs to, stored +128. The light pass
-   * lights a whole patch from that one point, so light falls on the ground in plates.
-   */
-  ensureExtra() {
-    if (!this.extra) { this.extra = new Uint8Array(this.w * this.h * 4); for (let i = 0; i < this.w * this.h; i++) { this.extra[i * 4] = 128; this.extra[i * 4 + 1] = 128; } }
-    return this.extra;
-  }
-  setCell(x, y, dx, dy) {
-    const e = this.ensureExtra(), o = (y * this.w + x) * 4;
-    e[o] = Math.max(0, Math.min(255, Math.round(128 + dx))); e[o + 1] = Math.max(0, Math.min(255, Math.round(128 + dy)));
-  }
-
   inside(x, y) { return x >= 0 && y >= 0 && x < this.w && y < this.h; }
   covered(x, y) { return this.inside(x, y) && this.color[(y * this.w + x) * 4 + 3] > 0; }
   heightAt(x, y) { return this.inside(x, y) ? this.hf[y * this.w + x] : 0; }

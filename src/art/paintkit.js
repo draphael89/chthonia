@@ -152,6 +152,37 @@ export function grid(buf, x0, y0, rows, key, o = {}) {
 }
 
 /**
+ * Clear crumbs: a covered pixel whose colour and normal match none of its eight covered
+ * neighbours takes those of the side neighbour most of the others share. Strokes that cross
+ * leave such single pixels, and under light each one becomes a stray dot.
+ * @param {PixelBuf} buf
+ */
+export function despeckle(buf) {
+  const key = (x, y) => { const o = (y * buf.w + x) * 4; return ((buf.color[o] << 16) | (buf.color[o + 1] << 8) | buf.color[o + 2]) * 4099 + buf.data[o + 2] * 257 + buf.data[o + 3]; };
+  const fixes = [];
+  for (let y = 0; y < buf.h; y++) for (let x = 0; x < buf.w; x++) {
+    if (!buf.covered(x, y)) continue;
+    const k = key(x, y), count = new Map();
+    let alone = true, any = false;
+    for (let dy = -1; dy <= 1 && alone; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if ((!dx && !dy) || !buf.covered(x + dx, y + dy)) continue;
+      any = true;
+      const kk = key(x + dx, y + dy);
+      if (kk === k) { alone = false; break; }
+      if (dx === 0 || dy === 0) { const c = count.get(kk); count.set(kk, c ? [c[0] + 1, c[1], c[2]] : [1, x + dx, y + dy]); }
+    }
+    if (!alone || !any || !count.size) continue;
+    const [, sx, sy] = [...count.values()].sort((p, q) => q[0] - p[0])[0];
+    fixes.push([x, y, sx, sy]);
+  }
+  for (const [x, y, sx, sy] of fixes) {
+    const o = (y * buf.w + x) * 4, so = (sy * buf.w + sx) * 4;
+    for (let c = 0; c < 3; c++) buf.color[o + c] = buf.color[so + c];
+    buf.data[o + 2] = buf.data[so + 2]; buf.data[o + 3] = buf.data[so + 3];
+  }
+}
+
+/**
  * Outline the silhouette in each edge pixel's own darkest tone instead of one black: the
  * line belongs to the thing it bounds. `dark(c)` maps a neighbour's colour to its line colour.
  * @param {PixelBuf} buf @param {(c: number) => number} dark @param {{ sides?: string }} [o]

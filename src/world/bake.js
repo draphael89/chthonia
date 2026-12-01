@@ -3,7 +3,7 @@
 
 import '../art/index.js';
 import { bakeArt, getArt, artLight } from '../art/registry.js';
-import { paintBank } from '../art/pieces/mictlan/terrain.js';
+import { paintBank, markCaster } from '../art/pieces/mictlan/terrain.js';
 
 /** fires that are only a flame: the ones on the far bank */
 const FAR_LIGHT = {
@@ -19,12 +19,14 @@ export function bakeRoom(room) {
   // static light blockers: r = height, g = shadow id (so a thing never shadows itself)
   const occ = { w: room.w, h: room.h, rgba: new Uint8Array(room.w * room.h * 4) };
   let nextId = 1;
-  // the shelf behind the fire blocks light like any raised thing (id 251 is the land's own)
-  if (room.shelfFoot) for (let x = 0; x < room.w; x++) {
-    const foot = room.shelfFoot(x), hS = room.shelfHeight(x);
-    if (foot === null || hS < 3) continue;
-    // a little lower than the land itself, so the shelf's own top never falls in its own shadow
-    for (let y = Math.max(0, Math.round(room.shore[x])); y < Math.round(foot) - 1; y++) { const o = (y * room.w + x) * 4; occ.rgba[o] = Math.max(0, Math.floor(hS - 2)); occ.rgba[o + 1] = 251; occ.rgba[o + 3] = 255; }
+  // the stepping stones painted into the ground block light too, low (id 251 is the land's own)
+  for (const m of room.marks ?? []) {
+    const c = markCaster(m);
+    for (let y = Math.max(0, Math.floor(m.y - c.ry)); y <= Math.min(room.h - 1, Math.ceil(m.y + c.ry)); y++) for (let x = Math.max(0, Math.floor(m.x - c.rx)); x <= Math.min(room.w - 1, Math.ceil(m.x + c.rx)); x++) {
+      if (((x + 0.5 - m.x) / c.rx) ** 2 + ((y + 0.5 - m.y) / c.ry) ** 2 > 1) continue;
+      const o = (y * room.w + x) * 4;
+      occ.rgba[o] = c.h; occ.rgba[o + 1] = 251; occ.rgba[o + 3] = 255;
+    }
   }
   for (const p of room.props) {
     const def = getArt(p.art);
@@ -41,9 +43,11 @@ export function bakeRoom(room) {
       const cx = p.x + (c.dx ?? 0), cy = p.y + (c.dy ?? 0);
       for (let y = Math.max(0, Math.floor(cy - c.ry)); y <= Math.min(room.h - 1, Math.ceil(cy + c.ry)); y++) {
         for (let x = Math.max(0, Math.floor(cx - c.rx)); x <= Math.min(room.w - 1, Math.ceil(cx + c.rx)); x++) {
-          if (((x + 0.5 - cx) / c.rx) ** 2 + ((y + 0.5 - cy) / c.ry) ** 2 > 1) continue;
-          const o = (y * room.w + x) * 4;
-          if (occ.rgba[o] < c.h) { occ.rgba[o] = Math.min(255, c.h); occ.rgba[o + 1] = id; occ.rgba[o + 3] = 255; }
+          const r2 = ((x + 0.5 - cx) / c.rx) ** 2 + ((y + 0.5 - cy) / c.ry) ** 2;
+          if (r2 > 1) continue;
+          // a dome, highest in the middle, so a shadow narrows to its tip instead of running out square
+          const o = (y * room.w + x) * 4, hh = Math.max(1, Math.round(c.h * (1 - 0.6 * r2)));
+          if (occ.rgba[o] < hh) { occ.rgba[o] = Math.min(255, hh); occ.rgba[o + 1] = id; occ.rgba[o + 3] = 255; }
         }
       }
     }

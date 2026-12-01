@@ -112,12 +112,14 @@ void main() {
   vec2 t = vec2(gl_FragCoord.x, float(u_th) - gl_FragCoord.y);
   vec2 d = (t - u_ell.xy) / u_ell.zw;
   if (dot(d, d) > 1.0) discard;
-  o = vec4(u_hid, 0.0, 1.0);
+  // a body is a dome, not a drum: tallest at its middle, so its shadow narrows to a tip as it
+  // reaches away from the light instead of running out as a straight-sided block
+  o = vec4(u_hid.x * (1.0 - 0.8 * dot(d, d)), u_hid.y, 0.0, 1.0);
 }`;
 
 const FS_LIGHT = `#version 300 es
 precision highp float; precision highp int;
-uniform sampler2D u_color, u_data, u_aux, u_occ, u_extra;
+uniform sampler2D u_color, u_data, u_aux, u_occ;
 uniform int u_th, u_view, u_n, u_margin;
 uniform ivec2 u_cam, u_occSize;
 uniform vec3 u_ambient, u_void, u_fillDir, u_fillCol, u_mistCol;
@@ -202,11 +204,9 @@ void main() {
   }
   vec3 N = vec3(nxy, sqrt(max(0.0, 1.0 - dot(nxy, nxy))));
   vec3 P = vec3(p.x, p.y + h, h);                              // the surface point: on the ground under the pixel, raised by its height
-  // Open ground is lit in plates: every pixel of a patch takes its light from the patch's
-  // centre, so firelight steps from plate to plate along the ground's own seams, never in rings.
+  // Open ground is lit per pixel. What keeps firelight off concentric rings is the ground's
+  // own relief (terrain.js): small forms whose faces turn toward or away from the flame.
   bool ground = !empty && floor(a.b * 255.0 + 0.5) == 0.0 && int(a.g * 255.0 + 0.5) != 1;
-  vec2 cell = ground ? texelFetch(u_extra, q, 0).rg * 255.0 - 128.0 : vec2(0.0);
-  vec3 Pl = vec3(P.xy + cell, ground ? 0.0 : P.z);
   vec3 V = normalize(vec3(0.0, 0.62, 0.78));                   // toward the viewer: south and up
 
   // contact shade: ground next to something tall sits in its skirt of shadow
@@ -230,7 +230,7 @@ void main() {
     if (i >= u_n) break;
     vec4 lp = u_lpos[i];
     vec3 Lp = vec3(lp.xy, lp.z);
-    vec3 dv = Lp - Pl;
+    vec3 dv = Lp - P;
     float r2 = lp.w * lp.w, d2 = dot(dv.xy, dv.xy);
     // the flame's own halo, in the air around it: screen distance from where the light is drawn
     if (u_fxGlow && u_lcol[i].a > 0.0) {
@@ -274,13 +274,6 @@ void main() {
         spec += u_lcol[i].rgb * core * dash * 0.3;
       }
     }
-  }
-  // Three warm levels on the ground, and the brightest stays below the hero's hood: the floor
-  // may glow, but it never outshines the actor standing on it.
-  if (ground) {
-    float m = max(max(L.r, L.g), L.b);
-    float lv = m * (0.95 + 0.1 * hash(ivec2(floor(world + cell))));
-    if (lv >= 0.66) L *= (lv < 1.15 ? 0.92 : lv < 1.9 ? 1.38 : 1.9) / max(m, 1e-3);
   }
   if (empty) L = vec3(1.0);
   vec3 col = albedo * shoulder(L) + spec;
@@ -585,7 +578,7 @@ export function createRenderer(canvas, opts = {}) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbLit);
       gl.viewport(0, 0, VIEW_W, VIEW_H);
       gl.useProgram(P.light.p);
-      bind(P.light, 0, 'u_color', gAlbedo); bind(P.light, 1, 'u_data', gData); bind(P.light, 2, 'u_aux', gAux); bind(P.light, 3, 'u_occ', occTex); bind(P.light, 4, 'u_extra', gExtra);
+      bind(P.light, 0, 'u_color', gAlbedo); bind(P.light, 1, 'u_data', gData); bind(P.light, 2, 'u_aux', gAux); bind(P.light, 3, 'u_occ', occTex);
       pos.fill(0); col.fill(0); own.fill(-1);
       const lights = f.lights.slice(0, MAX_LIGHTS);
       lights.forEach((l, i) => {
