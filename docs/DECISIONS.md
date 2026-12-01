@@ -998,8 +998,8 @@ for good before the sidestep was added.
    The rule now: whatever hides the hero does not hide the danger at the hero's feet. When
    the hero is drawn through a thing as a plain shape, the telegraph layer is drawn over
    standing things too within 12 px of the hero's feet, in the same pass and the same exact
-   colours (`?through=0` switches it off). Where the stone shelters there is nothing to
-   show, so the shade stays bare. Measured: before the sweep that lands, 180 pixels on 22 of
+   colours (`?through=0` switches it off). Where the stone shelters from a sweep there is
+   nothing to show, so that shade stays bare. Measured: before the sweep that lands, 180 pixels on 22 of
    22 ticks; before the caught sweep, still 0; before the owl's hit, 174 or more on 22 of 22;
    with it switched off, 3 and 3. `seen-check` now stages both hits behind the outcrop and
    fails with the switch off.
@@ -1008,7 +1008,14 @@ for good before the sidestep was added.
    rock where the character stands"); the same frame without it, "cannot tell" (4); the
    caught sweep, "outside" (6, would not move).
 
-Open. A hero who keeps the stone between them is never swept at: staged for 900 ticks, the
+Open, and made visible by the show-through: the centipede's lane is drawn straight through
+cover (D-44), though its body stops at the stone. Behind the basalt that lane used to be
+hidden at the hero's feet (2 to 5 pixels); now it shows there (122 to 237) while the lunge
+cannot land, and the hero keeps 100. A warning with nothing behind it is not an unfair hit,
+and it is still wrong: the lane should stop at stone as the sweep does. That is the
+centipede's own pass and I did not start it here.
+
+Also open. A hero who keeps the stone between them is never swept at: staged for 900 ticks, the
 scorpion wound up once (the caught sweep) and never had a clear line again while the hero
 walked 351 px round the rock. It is slow and the hero is not; alone it is a standoff the
 player chooses, and I left it. The centipede still lunges at stone (D-44).
