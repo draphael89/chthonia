@@ -100,20 +100,28 @@ function runPose(f) {
 // Toward and away from the viewer the camera halves the feet's forward-and-back travel while the
 // body crosses the screen at full speed, so the side view's stride slides on the floor (D-46).
 // These two views get a stride of their own, feet only (the body, the arms and the head are the
-// run's). A foot carries the weight for four drawings: set down far out on the side the viewer
-// can see (contact), then on one spot of floor while the body passes over it (weight over the
-// boot), to a toe-off; then it is lifted and carried to the next contact while the other foot
-// does the same. On the floor it moves back by exactly what the body moves forward per drawing
+// run's). A foot carries the weight for three drawings: set down on the side the viewer can see
+// (contact), on the same spot of floor while the body passes over it (weight over the boot), and
+// a toe-off; then it is lifted and carried to the next contact, and for one drawing in between
+// neither foot is down, as in any run. Three drawings, not four or five, because the longer the
+// support the further the foot must reach, and a reach that plants a five-drawing support turns
+// the leg into a stilt (D-46). On the floor it moves back by exactly what the body moves forward per drawing
 // (STEP, in the rig's units: the camera halves it to the body's pixels). Seen from in front the
 // reach is ahead of the body; seen from behind it trails, because that is the half the coat
 // does not hide, and the boot sits back on the ankle so its heel shows past the calf.
 // Per drawing, for the right foot (the left is four drawings on): how far forward, how high.
-const STEP = (25.6 / 1.25 / 8) / 0.5;   // px of travel per drawing at the front and back views' cadence, over the camera's half scale
-const support = (from) => [0, 1, 2, 3].map((k) => from - k * STEP);
+// Not the default: two blind rounds preferred the side view's legs here, slide and all (D-46). It is
+// drawn when a bake asks for `stride: 'planted'` (the game: `?stride=planted`), with MOVE.plantedCadence.
+const STEP = (25.6 / 1.25 / 8) / 0.5;   // px of travel per drawing at the planted cadence, over the camera's half scale
+const support = (from) => [0, 1, 2].map((k) => from - k * STEP);
+const [B0, B1, B2] = support(2.9);
 const STRIDE = {
-  //                       contact, weight over, weight over, toe-off | lift, carry, carry, reach
-  front: { fwd: [...support(12.6), -4.2, -1.0, 5.0, 10.2], up: [0, 0, 0, 0, 2.2, 3.6, 3.2, 1.6], toe: 0.9, shadow: 2.8 },
-  back: { fwd: [...support(2.2), -11.0, -6.0, 0.5, 3.0], up: [0, 0, 0, 0, 2.2, 3.6, 3.2, 1.6], toe: -0.7, shadow: -2.8 },
+  // seen from in front the far reach is the contact, so the contact falls on the drawings where the
+  // body is lowest (0 and 4): contact, weight over, toe-off | lift, carry, carry, carry, reach
+  front: { fwd: [...support(7.4), -4.6, -2.6, 1.4, 5.2, 7.6], up: [0, 0, 0, 1.8, 3.4, 3.6, 2.8, 1.3], toe: 0.9, shadow: 3 },
+  // seen from behind the far reach is the toe-off, so it is the toe-off that falls on the low
+  // drawings: toe-off | lift, carry, carry, carry, reach | contact, weight over
+  back: { fwd: [B2, -8.4, -5.4, -1.6, 1.6, 3.2, B0, B1], up: [0, 1.8, 3.4, 3.6, 2.8, 1.3, 0, 0], toe: -0.7, shadow: -2.2 },
 };
 /** a foot this low is carrying the weight */
 export const PLANTED = 1.0;
@@ -256,14 +264,15 @@ export const ANIMS = {
 /**
  * @param {string} anim @param {number} frame @param {number} [facing] with a facing, that
  *   facing's correction (if any) is applied
+ * @param {string} [stride] 'planted': the front and back views run on the planted stride (STRIDE)
  * @returns {Pose}
  */
-export function poseFor(anim, frame, facing) {
+export function poseFor(anim, frame, facing, stride) {
   const a = ANIMS[anim] ?? ANIMS.idle, k = ((frame % a.frames) + a.frames) % a.frames;
   let pose = a.pose(k);
   if (facing !== undefined) {
     const f = ((Math.round(facing) % 8) + 8) % 8;
-    if (anim === 'run' && (f === 0 || f === 4)) pose = { ...pose, ...strideFeet(f === 0 ? 'front' : 'back', k) };
+    if (anim === 'run' && stride === 'planted' && (f === 0 || f === 4)) pose = { ...pose, ...strideFeet(f === 0 ? 'front' : 'back', k) };
     for (const fix of [...(FACING_FIX[anim]?.['*'] ?? []), ...(FACING_FIX[anim]?.[k] ?? [])]) {
       if (!fix.facings.includes(f)) continue;
       const { facings, turn, ...o } = fix;
@@ -275,6 +284,16 @@ export function poseFor(anim, frame, facing) {
     if (anim === 'run' && (f === 0 || f === 4) && k % 4 === 0) pose = { ...pose, bob: pose.bob - 1 };
   }
   return pose;
+}
+
+/** the run drawings on which a foot comes down, for a facing: where the footfall is heard */
+export function runContacts(facing, stride) {
+  const out = [];
+  for (let k = 0; k < 8; k++) {
+    const now = poseFor('run', k, facing, stride), was = poseFor('run', (k + 7) % 8, facing, stride);
+    if ((now.footR[2] < PLANTED && was.footR[2] >= PLANTED) || (now.footL[2] < PLANTED && was.footL[2] >= PLANTED)) out.push(k);
+  }
+  return out;
 }
 
 // ---- the figure -----------------------------------------------------------------------------
@@ -561,10 +580,11 @@ export function bakeHero(p) { return bakeHeroDetail(p).buf; }
  * The bake, with what the checks measure: the cast (which part owns each pixel) and the figure.
  * p.pose overrides the animation's pose; p.noSword leaves the sword out (for the facing read);
  * p.noNotch leaves the north-west shoulder whole (the checks' control); p.face: 'front' paints the
- * side-on face the other way (see buildFigure).
+ * side-on face the other way (see buildFigure); p.stride: 'planted' runs the front and back views
+ * on the planted stride (see STRIDE).
  */
 export function bakeHeroDetail(p) {
-  const pose = p.pose ?? poseFor(p.anim, p.frame, p.facing);
+  const pose = p.pose ?? poseFor(p.anim, p.frame, p.facing, p.stride);
   const fig = buildFigure(pose, p.facing, p.face);
   if (p.noSword) fig.solids = fig.solids.filter((s) => s.part !== 'hilt');
   const cast = castFigure(HERO.w, HERO.h, HERO.ox, HERO.oy, fig.solids, fig.fr);

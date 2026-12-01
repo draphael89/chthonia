@@ -76,7 +76,9 @@ export function createPlayer() {
     /** the other painting of the side-on face, for comparing in play (`?face=front`, D-45); null: the default */
     face: null,
     /** a drawing's bake parameters with the two switches above applied */
-    variant(a) { return p.bare || p.face ? { ...a, ...(p.bare ? { noSword: true } : {}), ...(p.face ? { face: p.face } : {}) } : a; },
+    variant(a) { return p.bare || p.face || p.planted ? { ...a, ...(p.bare ? { noSword: true } : {}), ...(p.face ? { face: p.face } : {}), ...(p.planted ? { stride: 'planted' } : {}) } : a; },
+    /** the planted stride for the front and back views, and its cadence, for comparing in play (`?stride=planted`, D-46) */
+    planted: false,
 
     place(x, y) { p.x = p.px = x; p.y = p.py = y; p.vx = p.vy = 0; p.state = 'idle'; p.t = 0; },
 
@@ -192,8 +194,8 @@ export function createPlayer() {
         if (sp > 14) {
           if (moving) p.facing = facingOf(axis.x, axis.y);
           if (p.state !== 'run') { p.state = 'run'; p.walked = 0; }
-          // (counted in strides, not pixels: a facing with a quicker cadence gets through its drawings sooner)
-          p.walked += Math.hypot(p.x - p.px, p.y - p.py) * MOVE.cadence[p.facing];
+          // (counted in strides, not pixels: with the planted stride some facings get through their drawings sooner)
+          p.walked += Math.hypot(p.x - p.px, p.y - p.py) * (p.planted ? MOVE.plantedCadence[p.facing] : 1);
         } else { if (p.state !== 'idle') p.idleTicks = 0; p.state = 'idle'; p.idleTicks++; }
       }
     },
@@ -211,7 +213,7 @@ export function createPlayer() {
 
     /** baked figure for the current drawing (cached) */
     pose() {
-      const a = p.anim(), key = `${a.anim}:${a.frame}:${a.facing}${p.bare ? ':bare' : ''}${p.face ? ':' + p.face : ''}`;
+      const a = p.anim(), key = `${a.anim}:${a.frame}:${a.facing}${p.bare ? ':bare' : ''}${p.face ? ':' + p.face : ''}${p.planted ? ':planted' : ''}`;
       let buf = cache.get(key);
       if (!buf) { buf = bakeArt(p.art, p.variant(a), 1); cache.set(key, buf); }
       return { key, buf, anchor: getArt(p.art).anchor, ...a };
@@ -227,7 +229,7 @@ export function createPlayer() {
       if (!queue) { queue = []; for (const name of Object.keys(anims)) for (let f = 0; f < (anims[name]?.frames ?? 0); f++) for (let facing = 0; facing < 8; facing++) queue.push({ anim: name, frame: f, facing }); }
       const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
       while (queue.length) {
-        const a = queue.shift(), key = `${a.anim}:${a.frame}:${a.facing}${p.bare ? ':bare' : ''}${p.face ? ':' + p.face : ''}`;
+        const a = queue.shift(), key = `${a.anim}:${a.frame}:${a.facing}${p.bare ? ':bare' : ''}${p.face ? ':' + p.face : ''}${p.planted ? ':planted' : ''}`;
         if (!cache.has(key)) cache.set(key, bakeArt(p.art, p.variant(a), 1));
         if (typeof performance !== 'undefined' && performance.now() - t0 > budgetMs) break;
       }

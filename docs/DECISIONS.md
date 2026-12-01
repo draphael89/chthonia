@@ -803,3 +803,47 @@ floor is 5.12 px, less than the old stride's whole 5.8, so the reach need not gr
   both facings (Neon, 4 of 4 in each). The candidate is judged against the old stride the
   same way, by a fresh worker and Neon. A facing where it fails goes back to the old feet
   and cadence, and `plant` reports that facing as a miss. The round stops there.
+
+*The fix round: the numbers were met, and the legs lost again.* The candidate carries the
+weight for three drawings with one drawing of flight between the feet. Seen from in front
+the contact (the far reach, 7.4 units) falls on the drawings where the body is lowest; seen
+from behind it is the toe-off (7.3 units back) that falls there, and the boot sits back on
+the ankle so its heel shows past the calf. The cadence stays 1.25.
+- The numbers, old stride then candidate. The plant: south 6.0 and 6.1 px to 3.0 and 2.0;
+  north 7.0 and 6.0 to 3.0 and 2.0 (on open floor 3.0 for every foot), the boot shown on
+  every tick of the support, 4 px of it or more on the last drawing. Leg stretched to 0.90
+  of its length, then 1.06 in front and 1.10 behind. Boot past the shadow's lower edge, 1
+  row and 0, then 1 and 1. Leg showing below the coat, 9 rows and 5, then 10 and 6. Every
+  target met together, in both facings. Nothing else moved: 16 drawings, the same head.
+- The judges (a fresh worker told not to hash; Neon in one call with a longer timeout; two
+  different identical pairs, called the same by both in both orders).
+  - *The marks,* Claude: candidate "stays, 2 px" south and "stays, 1 px" north; old "slides,
+    5 px" and "creeps, 3 px".
+  - *Candidate against old.* Neon: old in 8 of 8 answers, confidence 8 and 9: the old leg
+    is "a proportional ~5 px" with "a flat 2 px-wide sole planted squarely on the ground
+    shadow", the candidate's "stretches" and "tapers to a point". Claude: old on the south
+    strip ("two separated legs alternating"; the candidate "blends the legs into one with a
+    foot flicked back"), candidate on the south contact, the north strip and the north last
+    support.
+  - *Candidate against round 1:* candidate, with both judges, on the south strip; on the
+    north strip with Neon, and Claude split by side.
+- By the rule: Neon prefers the old legs in every answer of both facings, so both go back
+  to the old feet and the old cadence. The default drawings are byte for byte what they
+  were at `e381e45`, and the same drawing shows on every tick of every run. `hero-check
+  plant` now reports the slide as a miss (south 7.0 and 6.1 px, north 7.0 and 6.0 on open
+  floor) and still holds the planted stride to its numbers, behind `?stride=planted`
+  (`poseFor`'s fourth argument; `MOVE.plantedCadence`), where it can be seen in play.
+
+What the two rounds say, with confidence:
+- A plant within 3 px at the game's speed is possible in these two views without a stilt:
+  three drawings of support and one of flight. By measure, high.
+- It reads as planted: one judge, both rounds, with the old stride as the control. Medium.
+- The legs it takes are not preferred to the old ones in stills and strips: one judge
+  unanimous twice (16 of 16 answers, controls right), the other on the south strip twice.
+  Medium to high. Neither judge saw it move: the question of whether a planted foot is
+  worth a less compact leg at 60 ticks a second is one for a person watching the clip.
+- Open: the boot's pale wrap dithers in dim light (a judge called it "checkered"); it does
+  the same in the old frames at that spot, and shows more on a longer leg. With the planted
+  stride the footfalls come a quarter quicker heading south and north than east and west.
+  East and west (4 px by this measure) and the diagonals (6 to 7) were not touched.
+The round stops here.

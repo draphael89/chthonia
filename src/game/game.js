@@ -17,7 +17,7 @@ import { RAMPS, DANGER } from '../engine/palette.js';
 import { buildRoom } from '../world/room.js';
 import { bakeRoom } from '../world/bake.js';
 import { bakeArt, getArt } from '../art/registry.js';
-import { ANIMS } from '../art/pieces/hero/wayfarer.js';
+import { ANIMS, runContacts } from '../art/pieces/hero/wayfarer.js';
 import { CREATURE_ANIMS, CREATURE_SIZE } from '../art/pieces/mictlan/creatures.js';
 import { facingVec, smearHidden, SMEAR_OVER } from './player.js';
 import { VERBS, HITS, FEEDBACK } from './tuning.js';
@@ -95,7 +95,7 @@ export function createGame(o) {
   let toBake = 1;
   /** the dog on the far bank: waits, and rises and comes to the water when you reach the landing */
   let dog = { state: 'wait', t: 0, ox: 0, oy: 0, greeted: false, away: 0 };
-  let lastStepFrame = -1;
+  let lastStepFrame = -1; const stepFrames = [];
   // ---- how a blow is felt: all of it decoration, on its own random stream ----
   /** shake level 0..1; the view's push along the last blow, in px; ticks the lost flame shows white */
   let trauma = 0, kick = { x: 0, y: 0 }, hurtFlash = 0;
@@ -136,7 +136,7 @@ export function createGame(o) {
   /** a new fight in the same room: full health, the first wave a breath away */
   function startFight() {
     sim = createSim({ seed: hashInts(runSeed, 0xf19, attempt), room: world.room, waves: !o.calm, holds: motion === 'reduced' ? 0.5 : 1 });
-    player = sim.player; player.bare = o.sword === false; player.face = o.face === 'front' ? 'front' : null;
+    player = sim.player; player.bare = o.sword === false; player.face = o.face === 'front' ? 'front' : null; player.planted = o.stride === 'planted';
     advanced = true; over = 0; trauma = 0; kick = { x: 0, y: 0 }; hurtFlash = 0;
     ghosts = []; bursts = []; motes = []; flashes = []; deaths = []; decals = []; flinch.clear(); hudJolt = 0;
     snapCamera();
@@ -254,8 +254,9 @@ export function createGame(o) {
       const v = player.verb, sw = SWING[player.state];
       if (v && sw && player.t === v.startup + 1) audio.play(sw[0], { pan: panOf(player.x), rate: sw[1], gain: sw[2] });
       if (player.state === 'run') {
-        const f = player.anim().frame;
-        if ((f === 0 || f === 4) && f !== lastStepFrame) audio.play('step', { gain: 0.8, pan: panOf(player.x), wet: Math.max(0, 1 - (player.y - world.room.shore[Math.max(0, Math.min(world.room.w - 1, Math.round(player.x)))]) / 26) });
+        // a footfall is heard on the drawing where a foot comes down, which is not the same drawing in every facing
+        const f = player.anim().frame, down = (stepFrames[player.facing] ??= runContacts(player.facing, player.planted ? 'planted' : undefined));
+        if (down.includes(f) && f !== lastStepFrame) audio.play('step', { gain: 0.8, pan: panOf(player.x), wet: Math.max(0, 1 - (player.y - world.room.shore[Math.max(0, Math.min(world.room.w - 1, Math.round(player.x)))]) / 26) });
         lastStepFrame = f;
       } else lastStepFrame = -1;
       // afterimages while the dodge travels
