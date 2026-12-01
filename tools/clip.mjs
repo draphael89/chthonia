@@ -7,7 +7,8 @@
 //
 // --from     ticks to run before filming (unfilmed)
 // --slow N   play back N times slower (for looking at single frames of a blow)
-// --strip N  also write <name>-strip.png: every Nth frame side by side at 1x (for judges who read stills)
+// --strip N  also write <name>-strip.png: every Nth frame side by side (for judges who read stills)
+// --crop WxH with --strip: each strip frame is that many native pixels around the hero, enlarged --zoom times (default 2)
 // Frames are captured as the player sees them: shake and kick included.
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -23,6 +24,8 @@ const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? proces
 const SEED = Number(arg('--seed', '7')), FROM = Number(arg('--from', '0')), TICKS = Number(arg('--ticks', '600')), EVERY = Number(arg('--every', '1'));
 const AUTO = arg('--autoplay', 'skilled'), EVAL = arg('--eval', ''), QUERY = arg('--query', ''), NAME = arg('--name', 'clip');
 const OUT = arg('--out', join(ROOT, 'out', 'clips')), SLOW = Number(arg('--slow', '1')), SCALE = Number(arg('--scale', '3')), STRIP = Number(arg('--strip', '0'));
+const CROP = /^(\d+)x(\d+)$/.exec(arg('--crop', '')), ZOOM = Number(arg('--zoom', '2')), COLS = Number(arg('--cols', '6'));
+const track = [];
 
 function findBrowser() {
   if (process.env.CHROME_HEADLESS) return process.env.CHROME_HEADLESS;
@@ -94,7 +97,8 @@ async function main() {
     for (let left = FROM; left > 0; left -= 600) await evaluate(`(__game.step(${Math.min(600, left)}), true)`);
     let n = 0; const events = [];
     for (let k = 0; k < TICKS; k++) {
-      const info = await evaluate('(__game.step(1), { hit: __game.sim.events.filter((e) => e.type === "hit" || e.type === "hurt" || e.type === "kill").map((e) => e.type + (e.verb ? ":" + e.verb : "")), hitstop: __game.sim.hitstop })');
+      const info = await evaluate('(__game.step(1), { hit: __game.sim.events.filter((e) => e.type === "hit" || e.type === "hurt" || e.type === "kill").map((e) => e.type + (e.verb ? ":" + e.verb : "")), hitstop: __game.sim.hitstop, hx: Math.round(__game.player.x - __game.info().cam.x), hy: Math.round(__game.player.y - __game.info().cam.y) })');
+      if (k % EVERY === 0) track.push([info.hx, info.hy]);
       if (info.hit.length) events.push(`frame ${Math.floor(k / EVERY) + 1}: ${info.hit.join(', ')}`);
       if (k % EVERY === 0) saveDataUrl(await evaluate('__game.capture("final", true)'), join(frames, `f-${String(++n).padStart(5, '0')}.png`));
     }
@@ -115,12 +119,21 @@ async function main() {
   const r = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-framerate', String(fps), '-i', join(frames, 'f-%05d.png'), '-vf', `scale=iw*${SCALE}:ih*${SCALE}:flags=neighbor`, '-r', '60', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '12', mp4]);
   console.log(r.status === 0 ? `-> ${mp4}` : `frames are in ${frames}; ffmpeg was not run (${r.error?.message ?? r.stderr})`);
   if (STRIP > 0) {
-    const files = readdirSync(frames).filter((f) => f.endsWith('.png')).sort().filter((_, i) => i % STRIP === 0), imgs = files.map((f) => decodePng(readFileSync(join(frames, f))));
-    const cols = Math.min(imgs.length, 6), rows = Math.ceil(imgs.length / cols), w = imgs[0].w, h = imgs[0].h, G = 2, W = cols * (w + G) - G, H = rows * (h + G) - G, out = new Uint8Array(W * H * 4).fill(255);
+    const files = readdirSync(frames).filter((f) => f.endsWith('.png')).sort(), pick = files.map((f, i) => i).filter((i) => i % STRIP === 0), imgs = pick.map((i) => decodePng(readFileSync(join(frames, files[i]))));
+    // whole frames at 1x, or a window around the hero enlarged, so a small figure can be read
+    const w = CROP ? Number(CROP[1]) : imgs[0].w, h = CROP ? Number(CROP[2]) : imgs[0].h, z = CROP ? ZOOM : 1;
+    const cols = Math.min(imgs.length, COLS), rows = Math.ceil(imgs.length / cols), G = 2, W = cols * (w * z + G) - G, H = rows * (h * z + G) - G, out = new Uint8Array(W * H * 4).fill(255);
     for (let i = 0; i < W * H; i++) { out[i * 4] = 16; out[i * 4 + 1] = 16; out[i * 4 + 2] = 20; }
-    imgs.forEach((im, i) => { const ox = (i % cols) * (w + G), oy = Math.floor(i / cols) * (h + G); for (let y = 0; y < h; y++) out.set(im.rgba.subarray(y * w * 4, (y + 1) * w * 4), ((oy + y) * W + ox) * 4); });
+    // the window follows the hero smoothly, so the camera of the strip does not jump with every dodge
+    let cx = track[pick[0]]?.[0] ?? imgs[0].w / 2, cy = (track[pick[0]]?.[1] ?? imgs[0].h / 2) - 8;
+    imgs.forEach((im, n) => {
+      const t = track[pick[n]]; if (t) { cx += (t[0] - cx) * 0.5; cy += (t[1] - 8 - cy) * 0.5; }
+      const x0 = CROP ? Math.max(0, Math.min(im.w - w, Math.round(cx - w / 2))) : 0, y0 = CROP ? Math.max(0, Math.min(im.h - h, Math.round(cy - h / 2))) : 0;
+      const ox = (n % cols) * (w * z + G), oy = Math.floor(n / cols) * (h * z + G);
+      for (let y = 0; y < h * z; y++) for (let x = 0; x < w * z; x++) { const s4 = ((y0 + Math.floor(y / z)) * im.w + x0 + Math.floor(x / z)) * 4, t4 = ((oy + y) * W + ox + x) * 4; out[t4] = im.rgba[s4]; out[t4 + 1] = im.rgba[s4 + 1]; out[t4 + 2] = im.rgba[s4 + 2]; }
+    });
     writeFileSync(join(OUT, `${NAME}-strip.png`), encodePng(W, H, out));
-    console.log(`-> ${join(OUT, `${NAME}-strip.png`)} (${imgs.length} frames, every ${STRIP * EVERY} ticks, left to right then down)`);
+    console.log(`-> ${join(OUT, `${NAME}-strip.png`)} (${imgs.length} frames, every ${STRIP * EVERY} ticks, left to right then down${CROP ? `, ${w}x${h} around the hero at ${z}x` : ''})`);
   }
 }
 

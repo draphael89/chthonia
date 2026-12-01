@@ -331,3 +331,74 @@ the light a blow throws, the shake) runs on a clock that counts every update, so
 through the hold, and on its own random stream, so it cannot change the fight. Reduced motion
 (N, the URL, or the system setting; remembered) removes shake and push, softens flashes and
 halves the holds. White on a body means struck; the blink of protection dims instead.
+
+**D-33. The room was reworked from the judges' notes, and this time it won.** D-25's two
+judges described the same answer, so it was built as they described it: the shelf removed;
+plate lighting removed and the ground lit per pixel again; the bank painted with real relief
+(clods, low ridges, flat stones, a path lip, each with a lit face and a shaded back) so the
+low firelight rakes across it; a calm golden hearth with no dotted ash ring; three to five
+stepping stones at the edge of the light on every seed; a continuous line of reeds behind the
+fire again; the pyre's reach cut from 172 to 124 px and the far ground dropped two tones, so
+the fire has a dark surround; the far bank, crisp reflections and haze-free torches of the
+plate build kept. Judged the same way as D-25 (three matched frames against the old build
+e81136d, both orders, two model families, target 5 of 6 with each): the reworked room won 6 of
+6 with the Claude judge and 6 of 6 with Gemini Neon. Confidence: high. One confound, stated:
+the old frames carry the old hero and the new frames the new one; the figure is about 20 px of
+a 384 px frame and neither judge's reasons rest on it. Both judges then named what is still
+wrong with it (too many small light flecks in the middle of the pool, reeds rimmed like a
+wireframe, rocks that stay cold and cast no shadow inside the light, a dead dark quarter at
+the lower right); a second pass on exactly those is D-38. Orphan pixels are 1.3 to 1.4%
+against a 1% target: still missed.
+
+**D-34. The hero carries a small cool light. Provisional.** A cold reader of the fight said
+the hero was lost whenever the fight left the firelight. One-variable blind A/B on three
+fight frames, one judge (Claude family), both orders: with the light won 4 of 6, but only
+the pair where the hero stands far from the fire agreed across both orders; the other two
+split by side. Low confidence. Kept, smaller and cooler than the version judged at that
+judge's word (28 px, pale blue, intensity 0.9; `?herolight=0` removes it), and it is OURS in
+the sense of docs/LORE.md: the sources give Mictlan no light, and the traveller's is the
+game's.
+
+**D-35. What two judges said of the fight, cold, and what changed.** A Claude judge read
+still strips of five moments; Gemini Neon watched five clips (its viewer sampled one frame a
+second, so its timing remarks are weak and were not used). They agreed on most of it. Being
+struck was the faintest event on screen: now a star on the body, shards thrown along the
+blow, the picture dips, the lost flame shows white and the flames jump. Enemies did not react
+to blows: now each is shoved along the blow and shudders while the world holds, and a blow
+that does not break a wind-up rings thin off the shell. The dying were a white freeze, then
+gone: now white for three ticks, then the shape breaks into ash in clusters and is thrown
+along the cut, on the game's own clock so it plays through the hold, and an ash heap stays on
+the ground for fifteen seconds; the heavy leaves a gouge. Telegraphs gave no countdown and no
+lock: now a dotted outline while the shape follows, a white flash and a solid double outline
+when it locks, a line filling outward and a circle closing inward, and the strike is a weave,
+not a slab, so what stands in it is still seen; nothing is drawn over standing stones. White
+meant struck, charging and protected all at once: the blink of protection now dims instead.
+The open window after an attack could not be seen: open enemies sink a pixel, breathe dust
+and flicker before they wake, and their collapsed drawings were redrawn (D-36). Light hits
+shook the view 0.08 px, by my own arithmetic once Neon asked for numbers: now about 1 px for
+a quick cut, 2 for the chop, 4 for the heavy, gone in a quarter of a second. Both judges took
+the owl for scenery and one took its mark for the player's own: it now waits closer, its
+landing shakes the ground and throws dust. Both read the wave marks under the flames as
+something the hero spends: they moved to the far corner and the enemy count went. Fights
+drifted into the dark corner: enemies now rise within 150 px of the fire while there is room.
+The hero vanished behind tall stones: the swing is drawn over what stands just in front, and
+the hero shows through cover as a plain shape. The heavy's wind-up and arc were weaker than
+the chop's: redrawn, with checks (D-37). A swing aimed at something just out of reach now
+steps up to 12 px further in.
+
+**D-36. The creatures, second pass.** The judges could not read wind-up, strike or the open
+window from the bodies, took one scorpion for two creatures, and found player and enemies the
+same pale blue-grey. Now each creature has its own colour family (centipede warm umber with a
+bone fringe, scorpion dark obsidian with an ember sting, owl ash with indigo wing-tips; the
+hero is the only bone-white, turquoise thing on screen), the wind-up has a gathering drawing
+and a locked one, and the open drawing is a collapse with the eyes dark. Measured worst
+cases: wind-up silhouette differs from waiting by at least 54% of its area in every facing,
+collapse by at least 37%. Still weak, by the artist's own note: the centipede seen end-on is
+an oval, and the scorpion's shell is low in contrast on the darkest ground.
+
+**D-37. The hero, rounds 2 and 3.** After D-26's cleanliness pass the Claude judge again
+preferred the new hero 6 of 6 over the old one; Neon's verdict on the cleaned hero is recorded
+below when it arrives. The heavy's wind-up now pulls the blade 5 units further behind a
+side-on body with a glint at the tip, and its arc has a bone-white core: silhouette of the
+wind-up differs from every light and idle drawing by at least 68 px in every facing, and the
+arc is at least 1.64 times the chop's area. `tools/hero-check.mjs` holds both.
