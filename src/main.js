@@ -5,7 +5,7 @@ const q = new URLSearchParams(location.search);
 const num = (k) => { const v = q.get(k); const n = v === null || v === '' ? NaN : Number(v); return Number.isFinite(n) ? n : undefined; };
 const flag = (k) => { const v = q.get(k); return v !== null && v !== '0' && v !== 'false'; };
 
-// look options, for one-variable blind A/Bs (the defaults are whatever won; see docs/DECISIONS.md)
+// Look options for one-variable blind A/Bs (defaults are whatever won; see docs/DECISIONS.md)
 if (q.get('ditherpartner') === 'nearest' || q.get('ditherpartner') === 'ramp') DITHER_PARTNER.mode = q.get('ditherpartner');
 if (num('deadzone') !== undefined) DITHER_PARTNER.deadZone = Math.max(0, Math.min(0.49, num('deadzone')));
 if (q.get('tone') === 'hue' || q.get('tone') === 'channel') LIGHTING.TONE = q.get('tone');
@@ -25,9 +25,17 @@ const fx = (() => {
 })();
 const seed = num('seed') ?? (crypto.getRandomValues(new Uint32Array(1))[0] >>> 0);
 const hud = document.getElementById('hud');
-// reduced motion: asked for in the URL, else remembered from last time, else what the system prefers
+// Reduced motion: asked for in URL, else remembered from last time, else system preference
 const stored = (() => { try { return localStorage.getItem('chthonia.motion'); } catch { return null; } })();
-const motion = q.get('motion') === 'reduced' || q.get('motion') === 'full' ? q.get('motion') : stored === 'reduced' || stored === 'full' ? stored : (matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'full');
+const motion = q.get('motion') === 'reduced' || q.get('motion') === 'full'
+  ? q.get('motion')
+  : stored === 'reduced' || stored === 'full'
+    ? stored
+    : (matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'full');
+
+const mode = q.get('mode') ?? undefined;
+const room = q.get('room') ?? undefined;
+const weapon = q.get('weapon') ?? undefined;
 
 function fail(err) {
   console.error(err);
@@ -40,13 +48,30 @@ function fail(err) {
 try {
   const game = createGame({
     canvas: /** @type {HTMLCanvasElement} */ (document.getElementById('game')),
-    seed, view: q.get('view') ?? undefined, paused: flag('paused'), scale: num('scale'), res,
-    lightGain: num('lightgain'), lightRadius: num('lightradius'), dither: num('dither'), fx, mute: flag('mute'),
+    seed, mode, room, weapon,
+    view: q.get('view') ?? undefined,
+    paused: flag('paused'),
+    scale: num('scale'),
+    res,
+    lightGain: num('lightgain'),
+    lightRadius: num('lightradius'),
+    dither: num('dither'),
+    fx,
+    mute: flag('mute'),
     ambient: (() => { const a = (q.get('ambient') ?? '').split(',').map(Number); return a.length === 3 && a.every((v) => Number.isFinite(v) && v >= 0) ? a : undefined; })(),
-    calm: flag('calm'), demo: flag('demo'), telegraphs: q.get('telegraphs') !== '0', motion, hud: q.get('hud') !== '0', sword: q.get('sword') !== '0', face: q.get('face'), stride: q.get('stride'), through: q.get('through') !== '0', heroLight: num('herolight'),
+    calm: flag('calm'),
+    demo: flag('demo'),
+    telegraphs: q.get('telegraphs') !== '0',
+    motion,
+    hud: q.get('hud') !== '0',
+    sword: q.get('sword') !== '0',
+    face: q.get('face'),
+    stride: q.get('stride'),
+    through: q.get('through') !== '0',
+    heroLight: num('herolight'),
     onStatus: (s) => {
-      if (hud) hud.textContent = [s.text || `seed ${s.seed}`, s.motion === 'reduced' ? 'reduced motion' : ''].filter(Boolean).join('  ·  ');
-      try { localStorage.setItem('chthonia.motion', s.motion); } catch { /* private window: nothing to remember */ }
+      if (hud) hud.textContent = [s.text || '', s.motion === 'reduced' ? 'reduced motion' : ''].filter(Boolean).join('  ·  ');
+      try { localStorage.setItem('chthonia.motion', s.motion); } catch { /* private window */ }
     },
   });
   /** @type {any} */ (window).__game = game;
