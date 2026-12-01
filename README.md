@@ -1,14 +1,17 @@
 # Chthonia
 
-**Play:** https://draphael89.github.io/chthonia/ (WASD or arrows move, J or X swings, Space dodges)
+**Play:** https://draphael89.github.io/chthonia/ (the public build is step 2: the room and the
+hero. The fight below is in this repository and not yet published.)
 
 A browser action roguelite. You are one of the dead: you wait in the Bardo and walk down into
 the lands of the dead of other peoples, starting with Mictlan. All art is painted in code, lit
 by fires that cast shadows, and snapped to one palette. No sprite sheets, no build step.
 
-**Status: step 2 of 5.** One room (the near bank of Apanohuayan, the water passage) and the
-hero, who idles, runs, dodges and swings a three-hit sword string in eight facings. No
-enemies yet. The art has not yet cleared its own bar: see D-16 in `docs/DECISIONS.md`.
+**Status: step 3 of 5.** One room (the near bank of Apanohuayan, the water passage), the hero,
+and a fight: twelve waves of centipedes, owls and scorpions. Quick cuts chain into a chop or a
+heavy; the dodge turns into a dash strike; every enemy attack is drawn on the ground in one
+reserved colour before it lands. The art has not cleared its own bar: see D-16 and D-25 in
+`docs/DECISIONS.md`.
 
 ## Run it
 
@@ -18,27 +21,43 @@ Needs Node 22 or later. No install.
 node tools/serve.mjs
 ```
 
-Then open http://127.0.0.1:5173/. WASD or arrows move, J or X swings, Space dodges, V cycles
-debug views, P pauses. `?seed=7` fixes the room; `?paused=1` starts paused; `?fx=-shadows`
-switches an effect off (shadows, ao, fill, spec, water, mist, glow, vignette, rim);
-`?res=480x270` tries the other frame.
+Then open http://127.0.0.1:5173/.
+
+| Key | Does |
+|---|---|
+| WASD or arrows | move |
+| J or X | cut. Three presses: cut, cut, chop |
+| K or C | the heavy. It commits. Pressed during a cut, it comes out sooner |
+| Space, L or Shift | dodge (13 ticks that cannot be hit). J as it lands: the dash strike |
+| N | reduced motion: no shake, softer flashes, shorter holds |
+| M, P, V | mute, pause, cycle debug views |
+
+`?seed=7` fixes the room and the fight; `?calm=1` gives the room with nothing in it;
+`?paused=1` starts paused; `?motion=reduced`; `?fx=-shadows` switches an effect off (shadows,
+ao, fill, spec, water, mist, glow, vignette, rim); `?res=480x270` tries the other frame.
 
 ## Read first
 
 - `docs/DESIGN.md`: the game on one page.
 - `docs/LORE.md`: what the sources say about Mictlan, what the game uses, and what is ours.
 - `docs/DECISIONS.md`: every decision, with the blind verdicts behind the look.
-- `docs/FRAMEDATA.md`: the hero's frame data, generated from `src/game/tuning.js`.
+- `docs/FRAMEDATA.md`: every number of the fight (the hero's verbs, what each swing hits, how
+  a hit is felt, the enemies, the waves), generated from `src/game/tuning.js` and
+  `src/game/fight-tuning.js`.
 
 ## Tools
 
 | Command | What it does |
 |---|---|
-| `node tools/check.mjs` | Ten browser-free checks, each with a control that must fail. Run before calling anything done. |
+| `node tools/check.mjs` | Sixteen browser-free checks, each with a control that must fail, the hero's played through the fight itself. Run before calling anything done. |
+| `node tools/bots.mjs --seeds 200 --gate` | The challenge bar: a skilled bot and four mashers play 200 seeds. Skilled must clear at least 90%, the best masher at most 10%, with no fairness violation. |
+| `node tools/fight-check.mjs` | Nine checks on the fight's rules (only hurt inside the drawn shape, turns, protection after a hit, replay). |
+| `node tools/hero-check.mjs` | The hero's drawings: blade visible, hands in reach, smear on the blade, blade tip inside the sector each swing hits, no isolated pixels. |
+| `node tools/clip.mjs --from 3900 --ticks 720` | A film of a real fight, stepped tick by tick with a bot at the controls. `--slow 4` to study a blow, `--strip 4` for stills. |
 | `node tools/capture.mjs --seed 7 --views final,shadow` | Real WebGL frames from headless Chromium, stepped to an exact tick. `--eval`, `--script`, `--query`, `--name`. |
-| `node tools/tour.mjs` | The 30-second capture: every verb in all eight facings, to `out/chthonia-tour.mp4`. |
+| `node tools/tour.mjs` | The hero alone: every verb in all eight facings, to `out/chthonia-tour.mp4`. |
 | `node tools/tour-script.mjs` | Plans that capture by simulation and fails unless every verb shows in every facing. |
-| `node tools/play-check.mjs --gl metal` | Plays unpaused with real key events on the GPU: boot time, ticks per second, keys, console. |
+| `node tools/play-check.mjs --gl metal` | Plays unpaused with real key events on the GPU: boot time, every verb's key, then fifteen seconds of a real fight at full speed. |
 | `node tools/audit.mjs frame.png --gate` | Pixel audit: on-palette share, orphan pixels, danger hue, value bands. `--notan` writes a 4-value thumbnail. |
 | `node tools/snap-error.mjs lit.png final.png` | Where the palette fails the lit scene, and which colours it is missing. |
 | `node tools/sheet.mjs --only mictlan` | Contact sheets of pieces at 1x and 4x with normals and silhouettes. |
@@ -55,7 +74,8 @@ chromium-headless-shell`), never the system Chrome.
 src/engine/   rng, pixel buffers, palette + lookup table, loop, input, WebGL2 renderer
 src/art/      registry, paint kit (sculpt, strokes, grids), the figure rig, the pieces
 src/world/    the room and its bake (ground layer, sprites, lights, light blockers)
-src/game/     tuning (frame data), the hero's state machine, the game
+src/game/     tuning (the hero's numbers), fight-tuning (enemies, waves), the hero's state
+              machine, the enemies, the fight as a pure simulation, the bots, the game
 tools/        serve, capture, tour, check, audit, sheets, blind A/B
 docs/         design, lore sheet, decision log, frame data
 ```

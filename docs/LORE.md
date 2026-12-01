@@ -134,6 +134,12 @@ white cotton and chili-red thread; a water jar for the road; shields, baskets an
 tools half-burned; greenstone and obsidian; spiny *tzihuactli* and thornbrush; owls,
 centipedes, scorpions, spiders and bats as the creatures of the death lord.
 
+**The three that fight in Apanohuayan.** Centipede, owl and scorpion come from the list
+above (LL&M 1996). What each does in the fight is the game's: the centipede lunges along a
+line, the owl stoops on a mark, the scorpion sweeps its tail all the way round. Their size
+against the hero is the game's too. They are creatures of the death lord, not the dead: when
+one breaks it goes to ash, and nothing in the game fights, mocks or loots a dead person.
+
 **Left out, and why:**
 - Marigolds, sugar skulls, papel picado, Catrina: these belong to Día de Muertos, a living
   festival that fuses pre-Hispanic and Catholic rites, not to the Mictlan of the sources.
