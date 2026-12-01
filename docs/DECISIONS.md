@@ -134,7 +134,7 @@ Targets set in D-10, and what happened:
   consistently fault: firelight on open ground reads as rings; boulders are too alike and too
   evenly spread; the far bank's rocks, fires and dog read as sitting on water; the foreground
   is a uniform dark band. What they credit to Emberwick: layered depth from near to far, and
-  dense structure everywhere. The 4-value thumbnail test was not run.
+  dense structure everywhere.
 - **Rung 3, zero unfixed remarks on the hero: missed.** Gemini read the first hero correctly
   cold (what it is, all eight facings, all five animations) and listed ten faults; those were
   addressed. A fresh Claude read of the revision scored it 4/10, then 5/10 after one more
@@ -148,14 +148,41 @@ Targets set in D-10, and what happened:
   is waiting on the far side to guide them across"; and yes, it would stop them scrolling.
   It found the hero at 75% confidence and called it small and low in contrast.
 
-**D-17. What I would do next, before combat.** The misses share a cause: in a top-down view
-the lit floor is most of the frame, and light computed per pixel on a flat floor does not
-read as painted. Emberwick, side-on, has almost no flat lit floor. The fix is more painted
-structure in the ground itself (banks, ledges and drift at different heights, so light has
-edges to catch and cast on) and fewer, larger, grouped stones; a taller far bank with a
-visible shore; and for the hero, a head with a darker face inside a brighter hood and
-asymmetric shoulders so the back facings differ. That is an art pass on this same room, not
-new systems.
+- **The 4-value thumbnail test (set in D-10): failed on two of three.** A fresh observer given
+  the 96×54 four-value thumbnail found the focal point (the fire) but put the hero at 30%
+  confidence on the torch mound and guessed "onward" was a far fire at the top edge. Its
+  summary: "the main light pool reads clearly … the rest muddled". So the fault is not only
+  surface finish: in four values the hero does not separate and the dark is scattered.
+- **Who judged what.** The final build was judged only by Claude (blind A/B round 5, the
+  cold observer, the hero re-read, the thumbnail). Gemini's last look was round 3.
+- **Played unpaused, with real key events, on this Mac's GPU** (`node tools/play-check.mjs
+  --gl metal`): boots in 0.6 s, 59 ticks a second, D moves, J chains all three swings, Space
+  dodges 62 px, console clean. The first run of this check found a 22-second boot under
+  software rendering (232 hero drawings baked before the first frame). Hero bakes now test
+  only the solids near each pixel (1.6 ms each, frames byte-identical) and fill the cache a
+  few milliseconds per drawn frame.
+- **The 30-second capture is checked, not assumed.** `node tools/tour-script.mjs` plans each
+  facing's leg by simulation and fails unless idle, run, dodge and all three swings are seen
+  in all eight facings with the hero never blocked. The film cuts between legs.
+
+**D-17. Why it missed, and what would unlock the next pass.**
+
+The cause in the art: in a top-down view the lit floor is most of the frame, and light
+computed per pixel on a flat floor does not read as painted. Emberwick, side-on, has almost
+no flat lit floor. The fix is more painted structure in the ground itself (banks, ledges and
+drift at different heights, so light has edges to catch and cast on), fewer and larger
+grouped stones, a taller far bank with a visible shore, and for the hero a darker face inside
+a brighter hood and asymmetric shoulders so the back facings differ.
+
+The cause in the process, which is mine: the room never had a scene target at its own
+camera. The only comparison was a side-on game, which is a fair bar and a poor steering
+target, so each round chased whichever remark was loudest (rings, then stipple, then
+blotches) and the verdict did not move in five rounds. D-10 flagged the missing mood shot as
+a need and I carried on without it. What would unlock the next pass is a lit, top-down
+reference at this framing to compare whole frames against: generated through PixelLab on the
+user's credits, or stills the user picks from top-down games they admire. Without one, more
+rounds of the same loop are unlikely to cross the bar.
 
 Outside-model calls this step (bestiary `look`, Gemini 4 Neon, trigger: judged by eye): five.
-Frame choice; blind A/B rounds 1, 2 and 3; the first hero read.
+Frame choice (78 s); blind A/B round 1 (187 s); the first hero read (223 s); blind A/B round
+2 (183 s); blind A/B round 3 (239 s). Quota reported 55% left after each.

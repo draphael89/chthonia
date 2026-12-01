@@ -3,7 +3,8 @@
 // not recorded: every frame is the simulation at an exact tick, so the same seed gives the
 // same film. Frames go to out/tour/, then ffmpeg (if present) makes an mp4 at 4x.
 //
-//   node tools/tour.mjs [--seed 7] [--out out/tour] [--every 2] [--query k=v] [--start 236,150]
+//   node tools/tour.mjs [--seed 7] [--out out/tour] [--every 2] [--query k=v]
+// The script it plays is planned and checked by tools/tour-script.mjs.
 
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
@@ -11,28 +12,12 @@ import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './serve.mjs';
+import { planTour } from './tour-script.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const SEED = Number(arg('--seed', '7')), EVERY = Number(arg('--every', '2'));
-const OUT = arg('--out', join(ROOT, 'out', 'tour')), QUERY = arg('--query', ''), START = arg('--start', '236,150');
-
-// facing -> the direction keys that produce it. Opposites alternate so the hero stays put.
-const DIRS = { 0: ['down'], 1: ['down', 'right'], 2: ['right'], 3: ['up', 'right'], 4: ['up'], 5: ['up', 'left'], 6: ['left'], 7: ['down', 'left'] };
-const ORDER = [2, 6, 0, 4, 1, 5, 3, 7];
-/** the script, as [ticks, held actions, tapped action] */
-function script() {
-  const s = [];
-  for (const f of ORDER) {
-    const d = DIRS[f];
-    s.push([2, d, null], [26, [], null]);                 // turn to face, stand
-    s.push([44, d, null]);                                 // run
-    s.push([1, d, 'dodge'], [26, [], null]);               // dodge, brake
-    s.push([1, d, 'attack'], [16, [], null], [1, [], 'attack'], [16, [], null], [1, [], 'attack'], [40, [], null]);   // the string
-    s.push([1, [DIRS[(f + 4) % 8]].flat(), 'dodge'], [50, [], null]);   // dodge back toward where it began
-  }
-  return s;
-}
+const OUT = arg('--out', join(ROOT, 'out', 'tour')), QUERY = arg('--query', '');
 
 function findBrowser() {
   if (process.env.CHROME_HEADLESS) return process.env.CHROME_HEADLESS;
@@ -97,12 +82,12 @@ async function main() {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: `${server.url}index.html?seed=${SEED}&paused=1${QUERY ? `&${QUERY}` : ''}` });
     await waitFor('window.__game && window.__game.ready', 'the game to boot', 60000);
-    await evaluate(`(__game.teleport(${START}, 2), true)`);
     let tick = 0, n = 0;
     const snap = async () => saveDataUrl(await evaluate('__game.capture("final")'), join(OUT, `frame-${String(++n).padStart(4, '0')}.png`));
-    for (const [ticks, held, tap] of script()) {
-      await evaluate(`(__game.input.releaseAll(), ${JSON.stringify(held)}.forEach((a) => __game.input.hold(a)), ${tap ? `__game.input.tap(${JSON.stringify(tap)}, 1)` : '0'}, true)`);
-      for (let k = 0; k < ticks; k++) { await evaluate('(__game.step(1), true)'); if (++tick % EVERY === 0) await snap(); }
+    for (const s of planTour(SEED).steps) {
+      if (s.teleport) { await evaluate(`(__game.input.releaseAll(), __game.teleport(${s.teleport.x}, ${s.teleport.y}, ${s.teleport.facing}), true)`); continue; }
+      await evaluate(`(__game.input.releaseAll(), ${JSON.stringify(s.held)}.forEach((a) => __game.input.hold(a)), ${s.tap ? `__game.input.tap(${JSON.stringify(s.tap)}, 1)` : '0'}, true)`);
+      for (let k = 0; k < s.ticks; k++) { await evaluate('(__game.step(1), true)'); if (++tick % EVERY === 0) await snap(); }
     }
     await evaluate('(__game.input.releaseAll(), true)');
     while (tick < 1800) { await evaluate('(__game.step(1), true)'); if (++tick % EVERY === 0) await snap(); }

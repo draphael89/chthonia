@@ -147,11 +147,27 @@ export function castFigure(w, h, ox, oy, solids, fr) {
   /** how near each pixel's surface is to the viewer (world y: larger is nearer); -Infinity where empty */
   const near = new Float32Array(w * h).fill(-Infinity);
   const names = [...new Set(solids.map((s) => s.part))];
-  for (let sy = 0; sy < h; sy++) for (let sx = 0; sx < w; sx++) {
+  // each solid's box on screen, so a pixel only tests the few solids that could cover it
+  const ball = (c, r) => [ox + c[0] - r - 1, ox + c[0] + r + 1, oy + c[1] * KY - c[2] - r * 1.5 - 1, oy + c[1] * KY - c[2] + r * 1.5 + 1];
+  const boxes = solids.map((s) => {
+    if (s.kind === 'capsule') { const a = ball(s.a, s.r), b = ball(s.b, s.r); return [Math.min(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.max(a[3], b[3])]; }
+    if (s.kind === 'ellipsoid') return ball(s.c, Math.max(s.r[0], s.r[1], s.r[2]));
+    if (s.kind === 'box') return ball(s.c, Math.hypot(s.h[0], s.h[1], s.h[2]));
+    let R = 0, O = 0;
+    for (const z of [s.z0, (s.z0 + s.z1) / 2, s.z1]) { R = Math.max(R, s.a(z), s.b(z)); const o = s.off ? s.off(z) : [0, 0]; O = Math.max(O, Math.hypot(o[0], o[1])); }
+    R += O + 1;
+    return [ox + s.c[0] - R, ox + s.c[0] + R, oy + (s.c[1] - R) * KY - s.z1 - 1, oy + (s.c[1] + R) * KY - s.z0 + 1];
+  });
+  let bx0 = w, bx1 = 0, by0 = h, by1 = 0;
+  for (const b of boxes) { bx0 = Math.min(bx0, b[0]); bx1 = Math.max(bx1, b[1]); by0 = Math.min(by0, b[2]); by1 = Math.max(by1, b[3]); }
+  for (let sy = Math.max(0, Math.floor(by0)); sy <= Math.min(h - 1, Math.ceil(by1)); sy++) for (let sx = Math.max(0, Math.floor(bx0)); sx <= Math.min(w - 1, Math.ceil(bx1)); sx++) {
     // the ray through this pixel: start well in front of the figure
     const Y0 = 40, ro = [sx + 0.5 - ox, Y0, KY * Y0 + (oy - (sy + 0.5))];
     let best = null, who = null;
-    for (const s of solids) {
+    for (let si = 0; si < solids.length; si++) {
+      const bb = boxes[si];
+      if (sx + 1 < bb[0] || sx > bb[1] || sy + 1 < bb[2] || sy > bb[3]) continue;
+      const s = solids[si];
       const k = HIT[s.kind](ro, s);
       if (k && (!best || k.t < best.t)) { best = k; who = s; }
     }

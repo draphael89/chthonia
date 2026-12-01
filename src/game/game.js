@@ -51,6 +51,7 @@ export function createGame(o) {
   const sprite = (key, make) => { let s = spriteCache.get(key); if (!s) { s = renderer.createSprite(make()); spriteCache.set(key, s); } return s; };
   /** dodge afterimages: where the hero was, and which drawing */
   let ghosts = [];
+  let toBake = 1;
   // embers: light only, so they have their own random stream and never touch the simulation's
   let embers = [], emberRng = createRng(1);
   const fxBuf = new PixelBuf(VIEW_W, VIEW_H);
@@ -117,6 +118,7 @@ export function createGame(o) {
   // ---- drawing -------------------------------------------------------------------
   function render(alpha) {
     if (!world) return;
+    if (toBake > 0 && !loop.paused) toBake = player.prebake(ANIMS, 4);   // fill the drawing cache between frames
     const t = cameraTarget(alpha); cam.x = t.x; cam.y = t.y;
     const pose = player.pose();
     const hx = player.px + (player.x - player.px) * alpha, hy = player.py + (player.y - player.py) * alpha;
@@ -188,7 +190,6 @@ export function createGame(o) {
     async boot() {
       state = 'loading';
       enterRoom(runSeed);
-      player.prebake(ANIMS);
       if (o.paused) loop.pause(true);
       loop.start();
       render(1);
@@ -200,7 +201,7 @@ export function createGame(o) {
         state, runSeed, tick: ticks, view, room: world?.room.id,
         x: Math.round(player.x * 100) / 100, y: Math.round(player.y * 100) / 100, facing: player.facing,
         hero: { state: player.state, t: player.t, anim: a.anim, frame: a.frame, invulnerable: player.invulnerable },
-        sprites: world?.sprites.length ?? 0, lights: world?.lights.length ?? 0, embers: embers.length, bakeMs: Math.round(world?.ms ?? 0),
+        sprites: world?.sprites.length ?? 0, lights: world?.lights.length ?? 0, embers: embers.length, bakeMs: Math.round(world?.ms ?? 0), toBake,
         cam: { ...cam }, viewSize: { w: VIEW_W, h: VIEW_H },
         render: { ...renderer.stats }, fx: { ...renderer.fx },
       };

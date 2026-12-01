@@ -123,13 +123,21 @@ export function createPlayer() {
       return { key, buf, anchor: getArt(p.art).anchor, ...a };
     },
 
-    /** bake every drawing now, so play never hitches on a first use */
-    prebake(anims) {
-      for (const [name, def] of Object.entries(anims)) for (let f = 0; f < def.frames; f++) for (let facing = 0; facing < 8; facing++) {
-        const key = `${name}:${f}:${facing}`;
-        if (!cache.has(key)) cache.set(key, bakeArt(p.art, { anim: name, frame: f, facing }, 1));
+    /**
+     * Bake drawings ahead of need, a few milliseconds at a time, so the game is on screen at
+     * once and play never hitches on a first use. Call once per drawn frame with a budget;
+     * returns how many drawings are still to bake. Baking only fills a cache, so it cannot
+     * change the simulation.
+     */
+    prebake(anims, budgetMs = 4) {
+      if (!p._queue) { p._queue = []; for (const name of ['idle', 'run', 'dodge', 'light1', 'light2', 'light3']) for (let f = 0; f < (anims[name]?.frames ?? 0); f++) for (let facing = 0; facing < 8; facing++) p._queue.push({ anim: name, frame: f, facing }); }
+      const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+      while (p._queue.length) {
+        const a = p._queue.shift(), key = `${a.anim}:${a.frame}:${a.facing}`;
+        if (!cache.has(key)) cache.set(key, bakeArt(p.art, a, 1));
+        if (typeof performance !== 'undefined' && performance.now() - t0 > budgetMs) break;
       }
-      return cache.size;
+      return p._queue.length;
     },
   };
   return p;

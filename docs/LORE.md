@@ -10,7 +10,7 @@ Every claim carries its source and a tag:
 
 Research was done on 2026-11-30 by a research agent that read the sources below. I then opened
 Florentine Codex folios 24r, 26r, 26v and 28r myself in a browser and confirmed the passages
-marked ✔. Everything else is as the agent reported it, with its tags kept.
+marked ✔ by reading the page text. Everything else is as the agent reported it, with its tags kept.
 
 ## Sources
 
@@ -32,11 +32,13 @@ go follows how they died, not how they lived: the drowned and lightning-struck g
 those killed in war to the House of the Sun. Mictlan is not a punishment. (FC 3 App. ch. 1–3,
 fols. 23v–29r. PRIMARY.)
 
-**What Mictlan is like.** The funeral speech calls it *ximoayan*, the place of the unfleshed;
-*apochquiyahuayocan*, the place with no smoke hole ✔; *atlecalocan*, the place with no
-fireplace; *tocenchan*, "our common home". The Spanish: "lugar oscurísimo que no tiene luz ni
-ventanas". It is dark, cold, shared by everyone, and there is no return. (FC 3 App. ch. 1,
-fol. 24r. PRIMARY.)
+**What Mictlan is like.** The funeral speech tells the dead: "the place of the unfleshed
+[*ximoayan*] … the place with no smoke hole [*apochquiyahuayocan*], the place with no
+fireplace. No longer wilt thou make thy way back" ✔ (Anderson & Dibble). The Spanish column:
+"lugar oscurísimo que no tiene luz ni ventanas" ✔, and "aquel lugar es para todos" ✔, that
+place is for everyone. It is dark, shared by all, and there is no return. The research agent
+also reports the Nahuatl *tocenchan*, "our common home", on this folio; I did not check that
+word myself. (FC 3 App. ch. 1, fol. 24r. PRIMARY.)
 
 **The road, in Sahagún.** The dead are handed bundles of paper, one for each passage, in this
 order: where the mountains come together; the road the serpent watches; the blue-green lizard

@@ -35,6 +35,8 @@ switches an effect off (shadows, ao, fill, spec, water, mist, glow, vignette, ri
 | `node tools/check.mjs` | Ten browser-free checks, each with a control that must fail. Run before calling anything done. |
 | `node tools/capture.mjs --seed 7 --views final,shadow` | Real WebGL frames from headless Chromium, stepped to an exact tick. `--eval`, `--script`, `--query`, `--name`. |
 | `node tools/tour.mjs` | The 30-second capture: every verb in all eight facings, to `out/chthonia-tour.mp4`. |
+| `node tools/tour-script.mjs` | Plans that capture by simulation and fails unless every verb shows in every facing. |
+| `node tools/play-check.mjs --gl metal` | Plays unpaused with real key events on the GPU: boot time, ticks per second, keys, console. |
 | `node tools/audit.mjs frame.png --gate` | Pixel audit: on-palette share, orphan pixels, danger hue, value bands. `--notan` writes a 4-value thumbnail. |
 | `node tools/snap-error.mjs lit.png final.png` | Where the palette fails the lit scene, and which colours it is missing. |
 | `node tools/sheet.mjs --only mictlan` | Contact sheets of pieces at 1x and 4x with normals and silhouettes. |
