@@ -22,12 +22,12 @@ import { CREATURE_ANIMS, CREATURE_SIZE, CREATURE_WALLS } from '../art/pieces/mic
 import { enemyDrawing as drawingOf } from './foe-drawing.js';
 import { facingVec, smearHidden, SMEAR_OVER } from './player.js';
 import { VERBS, HITS, FEEDBACK } from './tuning.js';
-import { ENEMIES, WAVES } from './fight-tuning.js';
+import { ENEMIES, WAVES, DESCENT } from './fight-tuning.js';
 import { createSim } from './sim.js';
 import { spawnEnemy } from './enemies.js';
 import { paintTelegraphs } from './telegraph.js';
 import { paintHud, reticleBuf, RETICLE } from './hud.js';
-import { createDog, updateDog, dogDrawing } from './dog.js';
+import { dogDrawing, approaching } from './dog.js';
 import { skilled, MASHERS } from './bots.js';
 
 /**
@@ -57,9 +57,10 @@ const TELE_RATE = { centipede: 1, owl: 1.3, scorpion: 0.7 };
 /**
  * @param {{ canvas: HTMLCanvasElement, seed: number, view?: string, paused?: boolean, scale?: number, res?: { w: number, h: number },
  *   lightGain?: number, lightRadius?: number, ambient?: number[], dither?: number, fx?: Record<string, boolean>, mute?: boolean,
- *   calm?: boolean, motion?: 'full' | 'reduced', hud?: boolean, heroLight?: number, demo?: boolean, telegraphs?: boolean,
+ *   calm?: boolean, motion?: 'full' | 'reduced', hud?: boolean, heroLight?: number, demo?: boolean, telegraphs?: boolean, arrival?: { x: number, y: number },
  *   onStatus?: (s: { seed: number, state: string, text: string }) => void }} o
- *   calm: the room with nothing in it (for looking at the art). demo: a rule-made player fights
+ *   calm: the room with nothing in it (for looking at the art), the hero beside the fire. Otherwise
+ *   each fight is a descent from the room's arrival (D-51); `arrival` moves that socket (captures). demo: a rule-made player fights
  *   until a key is pressed, then a fresh fight is the player's. heroLight: scales the light the
  *   hero carries (0 switches it off). telegraphs false: enemy attacks are not drawn (only for
  *   the control of tools/seen-check.mjs, which must then fail). motion 'reduced': no shake, no
@@ -106,8 +107,6 @@ export function createGame(o) {
   /** dodge afterimages: where the hero was, and which drawing */
   let ghosts = [];
   let toBake = 1;
-  /** the dog on the far bank: glances at a passer-by, rises and comes to the water for whoever walks onto the landing (dog.js) */
-  let dog = createDog();
   let lastStepFrame = -1; const stepFrames = [];
   // ---- how a blow is felt: all of it decoration, on its own random stream ----
   /** shake level 0..1; the view's push along the last blow, in px; ticks the lost flame shows white */
@@ -138,19 +137,20 @@ export function createGame(o) {
 
   function enterRoom(seed) {
     world = bakeRoom(buildRoom(seed));
+    // where a descent begins is the room's own socket; moved here only when asked (?arrival=x,y)
+    if (o.arrival) world.room.sockets.arrival = { x: o.arrival.x, y: o.arrival.y };
     renderer.disposeSprites(); spriteCache.clear(); fxSprite = teleSprite = hudSprite = cutSprite = reticleSprite = null; hudKey = cutKey = '';
     renderer.setLayer(world.layer);
     renderer.setOccluders(world.occ);
     propSprites = world.sprites.map((s) => ({ ...s, sprite: renderer.createSprite(s.buf), frameSprites: s.frames?.map((f) => renderer.createSprite(f)) }));
     for (const s of propSprites) if (s.art === 'mictlan.dog') s.dogSprites = [0, 1, 2, 3, 4].map((pose) => renderer.createSprite(bakeArt('mictlan.dog', { pose }, 1)));
     embers = []; fxRng = createRng(hashInts(seed, 0xe3be));
-    dog = createDog();
     startFight();
     state = 'play';
     status(true);
   }
 
-  /** a new fight in the same room: full health, the first wave a breath away */
+  /** a new descent in the same room: full health, from the arrival (or, calm, beside the fire). The dog is the fight's, and starts again with it */
   function startFight() {
     sim = createSim({ seed: hashInts(runSeed, 0xf19, attempt), room: world.room, waves: !o.calm, holds: motion === 'reduced' ? 0.5 : 1 });
     player = sim.player; player.bare = o.sword === false; player.face = o.face === 'front' ? 'front' : null; player.side = o.stride === 'side';
@@ -248,6 +248,8 @@ export function createGame(o) {
         throwMotes(12, ev.x, ev.y, 10, ev.dir, SHARD);
         break;
       case 'cleared': audio.play('wave'); break;
+      // the dog lives in the fight (dog.js, sim.js); here it is only heard
+      case 'dog': audio.play(ev.sound, ev.sound === 'dogStir' ? { pan: 0.3 } : {}); break;
       case 'dead': audio.play('dead'); break;
     }
   }
@@ -263,7 +265,7 @@ export function createGame(o) {
 
     const was = sim.tick;
     sim.step(auto && !sim.result ? auto(sim, autoMem) : {
-      axis: input.axis(), attack: input.pressed('attack'), heavy: input.pressed('heavy'), dodge: input.pressed('dodge'),
+      axis: input.axis(), attack: input.pressed('attack'), heavy: input.pressed('heavy'), dodge: input.pressed('dodge'), interact: input.pressed('interact'),
       // a mouse press brings the world pixel it was made on; a key or a pad button brings none, and is aimed as before
       attackPoint: input.point('attack'), heavyPoint: input.point('heavy'),
     });
@@ -286,9 +288,6 @@ export function createGame(o) {
       if (player.state === 'dodge' && player.t <= VERBS.dodge.startup + VERBS.dodge.active && player.t % GHOST_EVERY === 0) ghosts.push({ x: player.x, y: player.y, ...player.anim(), age: 0 });
     }
     ghosts = ghosts.filter((g) => ++g.age < GHOST_LIFE);
-
-    // the dog: it has been waiting for exactly this (dog.js has the rule; here it is only heard)
-    for (const name of updateDog(dog, player, world.room.sockets.crossing)) audio.play(name, name === 'dogStir' ? { pan: 0.3 } : {});
 
     // what a blow leaves behind keeps moving while the world holds still: that is the point of it
     trauma = Math.max(0, trauma - FEEDBACK.decayPerSecond * dt);
@@ -438,6 +437,7 @@ export function createGame(o) {
     const sprites = propSprites.filter(onScreen).map((s) => {
       let d = s;
       if (s.art === 'mictlan.dog') {
+        const dog = sim.dog;
         d = { ...s, sprite: s.dogSprites[dogDrawing(dog, ticks)], x: s.x + dog.ox, y: s.y + dog.oy };
         casters.push({ x: s.px + dog.ox, y: s.py + dog.oy - 1, rx: 7, ry: 2, h: 10, id: 250 }); d.id = 250;
       } else if (s.frameSprites) d = { ...s, sprite: s.frameSprites[Math.floor(ticks / s.frameTicks + s.phase) % s.frameSprites.length] };
@@ -528,8 +528,8 @@ export function createGame(o) {
     renderer.render({
       cam, time, sprites, reflections, casters, lights, ambient, fill: FILL, overlays, shift,
       mist: { ...MIST, waterline: world.room.waterline },
-      // struck: the whole picture dips for a breath
-      view, fade: hurtFlash > 0 && !soft ? 0.2 * (hurtFlash / 16) : 0, dither: o.dither,
+      // struck: the whole picture dips for a breath. Crossing with the dog: it goes out, and stays out
+      view, fade: sim.phase === 'crossing' ? sim.fade / DESCENT.fade : sim.phase === 'won' ? 1 : hurtFlash > 0 && !soft ? 0.2 * (hurtFlash / 16) : 0, dither: o.dither,
     });
   }
 
@@ -556,8 +556,11 @@ export function createGame(o) {
   /** one line for the page to show; sent only when it changes */
   function status(force = false) {
     const text = !sim || o.calm ? '' : demo ? 'a demonstration  ·  click or press any key to play' : sim.result === 'dead' ? (over > 80 ? 'You fell on the bank.  Click or J: rise' : 'You fell on the bank.')
-      : sim.result === 'won' ? (over > 80 ? 'The bank is quiet.  Click or J: call them again' : 'The bank is quiet.')
-        : sim.wave === 0 ? 'Something stirs under the ash' : `wave ${sim.wave} of ${WAVES.length}`;
+      : sim.result === 'won' ? (over > 80 ? 'You crossed with the dog.  Click or J: descend again' : 'You crossed with the dog.')
+        : sim.phase === 'crossing' ? 'You cross with the dog.'
+          : sim.phase === 'quiet' ? (sim.dog.state === 'edge' && approaching(player, world.room.sockets.crossing) ? 'E: cross with the dog' : 'The bank is quiet.  The dog waits across the water')
+            : sim.phase === 'arrive' ? 'A fire burns to the east'
+              : sim.wave === 0 ? 'Something stirs under the ash' : `wave ${sim.wave} of ${WAVES.length}`;
     const key = `${state}|${text}|${motion}`;
     if (!force && key === statusKey) return;
     statusKey = key;
@@ -593,11 +596,12 @@ export function createGame(o) {
         hero: { state: player.state, t: player.t, anim: a.anim, frame: a.frame, invulnerable: sim.heroInvulnerable(), cooldown: player.cooldown },
         fight: {
           attempt, tick: sim.tick, calls: sim.calls, phase: sim.phase, result: sim.result, wave: sim.wave, waves: WAVES.length, hp: sim.hp,
+          cleared: sim.cleared, wokeAt: sim.wokeAt, crossedAt: sim.crossedAt, fade: sim.fade,
           enemies: sim.enemies.filter((e) => e.state !== 'dead').map((e) => ({ kind: e.kind, state: e.state, x: Math.round(e.x), y: Math.round(e.y), hp: e.hp })),
           threats: sim.tokens.held.size, hitstop: sim.hitstop, slow: sim.slow, stats: sim.stats, violations: sim.violations.length, firstViolation: sim.violations[0] ?? null,
         },
         feel: { trauma: Math.round(trauma * 1000) / 1000, kick: { ...kick }, motes: motes.length, bursts: bursts.length, motion },
-        dog: { state: dog.state, t: dog.t, glance: dog.glance, greeted: dog.greeted, drawing: dogDrawing(dog, ticks) }, sound: { ready: audio.ready, muted: audio.muted },
+        dog: { state: sim.dog.state, t: sim.dog.t, glance: sim.dog.glance, greeted: sim.dog.greeted, drawing: dogDrawing(sim.dog, ticks) }, sound: { ready: audio.ready, muted: audio.muted },
         sprites: world?.sprites.length ?? 0, lights: world?.lights.length ?? 0, embers: embers.length, bakeMs: Math.round(world?.ms ?? 0), toBake, creaturesToBake: creatureQueue ? creatureQueue.length : -1,
         cam: { ...cam }, viewSize: { w: VIEW_W, h: VIEW_H },
         render: { ...renderer.stats }, fx: { ...renderer.fx },

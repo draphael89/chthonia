@@ -8,7 +8,9 @@ the lands of the dead of other peoples, starting with Mictlan. All art is painte
 by fires that cast shadows, and snapped to one palette. No sprite sheets, no build step.
 
 **Status: step 3 of 5.** One room (the near bank of Apanohuayan, the water passage), the hero,
-and a fight: twelve waves of centipedes, owls and scorpions. Quick cuts chain into a chop or a
+and a run through it: you arrive at the west edge, the bank wakes when you reach the fire, twelve
+waves of centipedes, owls and scorpions rise, and once the bank is quiet the dog on the far bank
+comes to the water and you cross with it (D-51). Quick cuts chain into a chop or a
 heavy; the dodge turns into a dash strike; every enemy attack is drawn on the ground in one
 reserved colour before it lands. Tall stone is cover: it stops your blade and the scorpion's
 sweep; the owl stoops over it. The art has not cleared its own bar: see D-16 and D-25 in
@@ -30,10 +32,12 @@ Then open http://127.0.0.1:5173/.
 | Left click, J or X | cut. Three presses: cut, cut, chop. A click cuts toward where it was made |
 | Right click, K or C | the heavy. It commits. Pressed during a cut, it comes out sooner. Ctrl+click is a right click |
 | Space, L or Shift | dodge (13 ticks that cannot be hit). A cut as it lands: the dash strike |
+| E or Enter | at the landing, once the bank is quiet and the dog waits at the water: cross with it, which ends the run. After the end, a click or J begins a new descent |
 | N | reduced motion: no shake, softer flashes, shorter holds |
 | M, P, V | mute, pause, cycle debug views |
 
-`?seed=7` fixes the room and the fight; `?calm=1` gives the room with nothing in it;
+`?seed=7` fixes the room and the fight; `?calm=1` gives the room with nothing in it (the hero
+beside the fire, no waves, the dog as it always was); `?arrival=78,148` moves where a descent begins;
 `?paused=1` starts paused; `?motion=reduced`; `?fx=-shadows` switches an effect off (shadows,
 ao, fill, spec, water, mist, glow, vignette, rim); `?res=480x270` tries the other frame. `?sword=0` draws the hero without the sword (for a cold read
 of which way the figure faces); `?face=front` paints the side-on face the other way (D-45);
@@ -53,8 +57,8 @@ whatever hides the hero (D-48). `?hud=0` hides the flames, the wave ticks and th
 
 | Command | What it does |
 |---|---|
-| `node tools/check.mjs` | Seventeen browser-free checks, each with a control that must fail, the hero's played through the fight itself, the mouse's through events made in Node and sent to the input, and through a whole clicked fight played twice. Run before calling anything done. |
-| `node tools/bots.mjs --seeds 200 --gate` | The challenge bar: a skilled bot and four mashers play 200 seeds. Skilled must clear at least 90%, the best masher at most 10%, with no fairness violation. |
+| `node tools/check.mjs` | Nineteen browser-free checks, each with a control that must fail, the hero's played through the fight itself, the mouse's through events made in Node and sent to the input, and through a whole clicked fight played twice. `arrival` and `crossing` hold the shape of a run: nothing rises at the arrival, the bank cannot be walked past without waking it, and a run is won only by the crossing after twelve waves. Run before calling anything done. |
+| `node tools/bots.mjs --seeds 200 --gate` | The challenge bar: a skilled bot and four mashers play 200 whole descents, from the arrival to the crossing. Skilled must cross on at least 90%, the best masher on at most 10%, with no fairness violation and no run won any other way. |
 | `node tools/fight-check.mjs` | Eleven checks on the fight's rules (only hurt inside the drawn shape, turns, protection after a hit, replay, tall stone as cover, the lunge's one path that ends at stone). |
 | `node tools/seen-check.mjs` | Fairness on the picture: every hit on a hero who never dodges had the danger colour drawn where it landed beforehand, read from rendered frames; fails with telegraphs hidden. Also stages the two hits a hero can take behind the tall outcrop (a scorpion that has come round, an owl from above), which must be drawn at the hero's feet through the stone; fails with `?through=0`. |
 | `node tools/hero-check.mjs` | The hero's drawings: blade visible, hands in reach, smear on the blade, blade tip inside the sector each swing hits, no isolated pixels. |
@@ -62,7 +66,7 @@ whatever hides the hero (D-48). `?hud=0` hides the flames, the wave ticks and th
 | `node tools/capture.mjs --seed 7 --views final,shadow` | Real WebGL frames from headless Chromium, stepped to an exact tick. `--eval`, `--script`, `--query`, `--name`. A click from a script: `--eval "__game.input.click('attack', 236, 150)"` (a world pixel); `__game.input.cursor(236, 150)` puts the reticle on a frame pixel. |
 | `node tools/tour.mjs` | The hero alone: every verb in all eight facings, to `out/chthonia-tour.mp4`. |
 | `node tools/tour-script.mjs` | Plans that capture by simulation and fails unless every verb shows in every facing. |
-| `node tools/play-check.mjs --gl metal` | Plays unpaused on the GPU with the browser's own mouse events and real key events: boot time, whether a click reads back as the pixel it was made on (`--dpr 2` for a Retina screen), left and right click aimed either side of the hero, every verb's key, then fifteen seconds of a real fight at full speed. |
+| `node tools/play-check.mjs --gl metal` | Plays unpaused on the GPU with the browser's own mouse events and real key events: boot time, whether a click reads back as the pixel it was made on (`--dpr 2` for a Retina screen), left and right click aimed either side of the hero, every verb's key, then fifteen seconds of a real fight at full speed; last, a whole descent stepped to the crossing, and the press that begins the next. |
 | `node tools/audit.mjs frame.png --gate` | Pixel audit: on-palette share, orphan pixels, danger hue, value bands. `--notan` writes a 4-value thumbnail. |
 | `node tools/snap-error.mjs lit.png final.png` | Where the palette fails the lit scene, and which colours it is missing. |
 | `node tools/sheet.mjs --only mictlan` | Contact sheets of pieces at 1x and 4x with normals and silhouettes. |

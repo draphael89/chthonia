@@ -43,6 +43,13 @@ export const TOKENS = {
   minTelegraph: 40,          // least ticks a shape is drawn at all
 };
 
+/** the shape of a run (D-51): arrive at the room's edge, wake the bank at the fire, fight, cross with the dog */
+export const DESCENT = {
+  wakeReach: 64,             // px from the fire (up-and-down counted 1.3 times, as where things rise) at which the bank wakes; east of the fire wakes it too
+  firstLull: 90,             // ticks from waking to the first wave
+  fade: 45,                  // ticks the picture takes to fade out on the crossing, before the run is won
+};
+
 // Twelve waves, about three minutes for a hand that knows the fight. Each kind arrives alone
 // before it arrives in company; the tenth is a swarm, the last is everything.
 export const WAVES = [
@@ -59,6 +66,11 @@ export const WAVES = [
   ['scorpion', 'scorpion', 'scorpion', 'owl', 'owl'],
   ['scorpion', 'scorpion', 'owl', 'owl', 'centipede', 'centipede', 'centipede', 'centipede'],
 ];
+
+/** how far (x, y) is from the fire, with the up-and-down distance counted 1.3 times: where things rise, and where the bank wakes */
+export const fireReach = (fire, x, y) => Math.hypot(x - fire.x, (y - fire.y) * 1.3);
+/** does a hero standing at (x, y) wake the bank? Within the reach of the fire, or anywhere east of it */
+export const wakes = (fire, x, y) => x >= fire.x || fireReach(fire, x, y) <= DESCENT.wakeReach;
 
 /** how many enemies may be winding up or striking at once in wave n (from 1) */
 export const tokensFor = (n) => TOKENS.atOnce.reduce((k, [from, many]) => (n >= from ? many : k), 1);

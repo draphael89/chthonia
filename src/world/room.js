@@ -52,6 +52,8 @@ export function buildRoom(seed) {
     crossing: { x: 346, y: 0 },    // the tip of the landing; y filled in below
     dog: { x: 316, y: 0 },         // on the far bank; y filled in below
   };
+  // where a descent begins (D-51): the way in at the west edge, unless moved here
+  sockets.arrival = { ...sockets.entrance };
   const F = sockets.fire;
 
   // ---- the shorelines ----------------------------------------------------------------------
@@ -270,6 +272,7 @@ export function validateRoom(room) {
   const { w, h, solid, sockets } = room, problems = [];
   const open = (p) => p.x >= 0 && p.y >= 0 && p.x < w && p.y < h && !solid[Math.round(p.y) * w + Math.round(p.x)];
   if (!open(sockets.entrance)) problems.push('entrance is blocked');
+  if (sockets.arrival && !open(sockets.arrival)) problems.push('the arrival is blocked');
   if (room.cover) { let stray = 0, any = 0; for (let i = 0; i < w * h; i++) if (room.cover[i]) { any++; if (!solid[i]) stray++; } if (stray) problems.push(`${stray} px of cover are not solid ground`); if (!any) problems.push('the room has no cover: the outcrop should be'); }
   if (!open(sockets.crossing)) problems.push('the crossing is blocked');
   // flood from the entrance on a 2 px lattice with a small body radius

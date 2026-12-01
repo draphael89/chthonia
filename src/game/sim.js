@@ -1,5 +1,6 @@
 // The fight, as a pure simulation: hero, enemies, hits, tokens and waves, one fixed tick at a
-// time. No drawing and no sound happen here; the game reads `events` after each step and
+// time, and the shape of a run round them (D-51): arrive at the room's edge, wake the bank at the
+// fire, twelve waves, the quiet, and the crossing with the dog. No drawing and no sound happen here; the game reads `events` after each step and
 // makes them seen and heard, and the bots (tools/bots.mjs) play this same code headlessly.
 // Deterministic: the same seed and the same inputs give the same fight, on any machine.
 
@@ -7,24 +8,30 @@ import { createRng, hashInts } from '../engine/rng.js';
 import { STEP } from '../engine/loop.js';
 import { createPlayer, facingVec, feetBlocked as boxBlocked } from './player.js';
 import { BUFFER, HERO_STATS, HITS, FEEDBACK } from './tuning.js';
-import { ENEMIES, TOKENS, WAVES, tokensFor } from './fight-tuning.js';
+import { ENEMIES, TOKENS, WAVES, DESCENT, tokensFor, fireReach, wakes } from './fight-tuning.js';
 import { spawnEnemy, updateEnemy, strikeEnemy, beginAttack, arcHits, facingOf } from './enemies.js';
 import { telegraphAt } from './telegraph.js';
 import { buildNav } from './nav.js';
+import { createDog, updateDog, approaching } from './dog.js';
 
 /**
  * @param {{ seed: number, room: ReturnType<import('../world/room.js').buildRoom>, waves?: boolean, holds?: number }} o
- *   waves: false gives a quiet room with nothing in it. holds: scales how long the world freezes
+ *   waves: false gives a calm room with nothing in it, the hero beside the fire and the dog as it
+ *   always was (art, the tour, staged checks); otherwise a descent, from the room's arrival. holds: scales how long the world freezes
  *   on a blow and how long it runs slow (1 by default; 0.5 with reduced motion)
  */
 export function createSim(o) {
   const room = o.room, rng = createRng(hashInts(o.seed, 0xc0ba7));
   const player = createPlayer(), hold = (n) => Math.ceil(n * S.holds);
   const solidAt = (x, y) => x < 0 || y < 0 || x >= room.w || y >= room.h || room.solid[y * room.w + x] === 1;
-  // The hero begins beside the fire that was lit for them, in its light and facing out of the
-  // picture, so the first thing seen is who you are. (The first clear spot of a few tried
-  // around the hearth; the way in at the room's edge if none is.)
-  {
+  const calm = o.waves === false;
+  // A descent begins at the room's arrival (the west entrance unless moved), facing east toward
+  // the fire that was lit for them; nothing rises until they reach it (D-51).
+  if (!calm) { const A = room.sockets.arrival ?? room.sockets.entrance; player.place(A.x, A.y); player.facing = 2; }
+  // A calm room shows the hero beside that fire, in its light and facing out of the picture, so
+  // the first thing seen is who you are. (The first clear spot of a few tried around the hearth;
+  // the way in at the room's edge if none is.) Art captures and blind tests depend on this start.
+  else {
     const F = room.sockets.fire, tries = [[0, 26], [26, 18], [-26, 18], [0, 34], [38, 8], [-38, 8]];
     const spot = tries.map(([dx, dy]) => [F.x + dx, F.y + dy]).find(([x, y]) => !boxBlocked(x, y, solidAt)) ?? [room.sockets.entrance.x, room.sockets.entrance.y];
     player.place(spot[0], spot[1]); player.facing = 0;
@@ -110,7 +117,12 @@ export function createSim(o) {
     stun: 0, mercy: 0, shove: null,
     enemies: /** @type {ReturnType<typeof spawnEnemy>[]} */ ([]), nextId: 1,
     tokens: { max: 1, held: new Set(), lastStart: -999, lastImpact: -999 },
-    wave: 0, phase: o.waves === false ? 'calm' : 'lull', lull: 150, result: null,
+    /** phases: 'calm' (no waves), or a descent: 'arrive' > 'lull' > 'fight' (> 'lull' > 'fight' ...) > 'quiet' > 'crossing' > 'won'; or 'dead' */
+    wave: 0, phase: calm ? 'calm' : 'arrive', lull: 0, result: null,
+    /** waves emptied; the tick the bank woke, the crossing began (-1: not yet); ticks into the crossing's fade */
+    cleared: 0, wokeAt: -1, crossedAt: -1, fade: 0,
+    /** the dog on the far bank (dog.js): one dog, in the fight, so a bot meets the dog a player meets */
+    dog: createDog(),
     /** steps left frozen after a blow; steps left at half speed after the blow that ends a wave */
     hitstop: 0, slow: 0, holds: o.holds ?? 1, swing: 0, swingHit: new Set(), swingStone: -1, lastState: 'idle',
     /** a press is remembered here, and the count does not run down while the world is frozen */
@@ -142,7 +154,7 @@ export function createSim(o) {
         x = rng.range(24, room.w - 24); y = ENEMIES[kind].flies ? rng.range(36, 70) : rng.range(100, 190);
         // they rise at the edge of the firelight, so the fight is seen: within reach of the fire
         // while there is room there, anywhere on the bank once there is not
-        if (tries < 120 && Math.hypot(x - room.sockets.fire.x, (y - room.sockets.fire.y) * 1.3) > TOKENS.spawnNearFire) continue;
+        if (tries < 120 && fireReach(room.sockets.fire, x, y) > TOKENS.spawnNearFire) continue;
         const far = Math.hypot(x - player.x, y - player.y) >= TOKENS.spawnDistance - tries * 0.5;
         const clear = ENEMIES[kind].flies || (nav.reaches(reach, x, y, ENEMIES[kind].r) && !solidAt(Math.round(x), Math.round(y)) && !solidAt(Math.round(x + 8), Math.round(y)) && !solidAt(Math.round(x - 8), Math.round(y)) && !solidAt(Math.round(x), Math.round(y - 5)));
         const apart = S.enemies.every((e) => Math.hypot(e.x - x, e.y - y) > 26);
@@ -211,7 +223,8 @@ export function createSim(o) {
   /**
    * One tick. `inp`: axis as a unit-or-zero vector, and whether attack, heavy and dodge were
    * pressed on this tick (edges, not holds). A mouse press also brings its world point.
-   * @param {{ axis: { x: number, y: number }, attack?: boolean, heavy?: boolean, dodge?: boolean, attackPoint?: {x: number, y: number} | null, heavyPoint?: {x: number, y: number} | null }} inp
+   * interact: pressed on this tick; at the landing, with the bank quiet and the dog at the edge, it crosses.
+   * @param {{ axis: { x: number, y: number }, attack?: boolean, heavy?: boolean, dodge?: boolean, interact?: boolean, attackPoint?: {x: number, y: number} | null, heavyPoint?: {x: number, y: number} | null }} inp
    */
   function step(inp) {
     S.events = []; S.calls++;
@@ -238,6 +251,9 @@ export function createSim(o) {
         S.shove.t++;
       }
       if (S.stun === 0) player.interrupt?.('idle');
+    } else if (S.phase === 'crossing' || S.phase === 'won') {
+      // the crossing has begun: the traveller stands at the water while the picture goes
+      player.update(STEP, { axis: { x: 0, y: 0 }, attack: false, heavy: false, dodge: false, consume: () => {} }, solidAt);
     } else {
       player.update(STEP, {
         axis: inp.axis, attack: S.buf.attack > 0, heavy: S.buf.heavy > 0, dodge: S.buf.dodge > 0,
@@ -278,6 +294,16 @@ export function createSim(o) {
         if (last) { S.slow = hold(FEEDBACK.last.slow); emit({ type: 'last', x: player.x, y: player.y }); }
       }
     }
+
+    // ---- the shape of the run ----
+    const F = room.sockets.fire, tip = room.sockets.crossing;
+    // arriving: the bank wakes when the traveller reaches the fire, or passes it
+    if (S.phase === 'arrive' && wakes(F, player.x, player.y)) { S.phase = 'lull'; S.lull = DESCENT.firstLull; S.wokeAt = S.tick; emit({ type: 'wake', x: player.x, y: player.y }); }
+    // the dog: in a calm room as it always was; in a descent it welcomes nobody until the bank is quiet
+    for (const sound of updateDog(S.dog, player, tip, calm || S.phase === 'quiet' || S.phase === 'crossing')) emit({ type: 'dog', sound });
+    // the crossing: at the landing, the bank quiet, the dog at the water's edge, and the press
+    if (S.phase === 'quiet' && inp.interact && S.dog.state === 'edge' && approaching(player, tip)) { S.phase = 'crossing'; S.fade = 0; S.crossedAt = S.tick; emit({ type: 'cross', x: player.x, y: player.y }); }
+    else if (S.phase === 'crossing' && ++S.fade >= DESCENT.fade) { S.phase = 'won'; S.result = 'won'; emit({ type: 'win' }); }
 
     // ---- the others ----
     const hc = nav.cellOf(player.x, player.y);
@@ -320,8 +346,12 @@ export function createSim(o) {
 
     // ---- waves ----
     if (S.phase === 'lull') {
-      if (--S.lull <= 0) { if (S.wave >= WAVES.length) { S.phase = 'won'; S.result = 'won'; emit({ type: 'win' }); } else { S.wave++; S.phase = 'fight'; spawnWave(S.wave); } }
-    } else if (S.phase === 'fight' && S.enemies.every((e) => e.state === 'dead')) { S.phase = 'lull'; S.lull = TOKENS.lull; emit({ type: 'cleared', n: S.wave }); }
+      if (--S.lull <= 0) { S.wave++; S.phase = 'fight'; spawnWave(S.wave); }
+    } else if (S.phase === 'fight' && S.enemies.every((e) => e.state === 'dead')) {
+      S.cleared++; emit({ type: 'cleared', n: S.wave });
+      // after the last wave the fight does not end: the bank is quiet, and the dog may come to the water
+      if (S.wave >= WAVES.length) { S.phase = 'quiet'; emit({ type: 'quiet' }); } else { S.phase = 'lull'; S.lull = TOKENS.lull; }
+    }
     void before;
     return S;
   }
