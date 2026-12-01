@@ -1352,7 +1352,7 @@ are `check.mjs rooms`'s 200 (`hashInts(0xc0ffee, s)`).
 A target missed is reported with its number. It is not leave to retune the waves or the enemies
 in this step.
 
-*D-51, what was built (`60d9aa7`, `c3b835f`, `d2e8ac6`).* All five targets were met; nothing was
+*D-51, what was built (`60d9aa7`, `c3b835f`, `d2e8ac6`, `95d8c32`).* All five targets were met; nothing was
 retuned.
 - *The numbers chosen.* The bank wakes within 64 px of the fire, or anywhere east of it; the first
   wave rises 90 ticks after; the crossing fades the picture for 45 ticks, and it stays dark until
@@ -1386,7 +1386,8 @@ Targets, measured on the final tree:
    bank made quiet on the first tick, the sprinter crossed on all 200 seeds and every one of those
    wins was caught.
 4. Hit. The sprinter (to the landing, interact on every tick) finished 0 of the gate's 200 seeds;
-   it died on all 200, in wave 1, and the dog never left its seat for it while the bank fought. The
+   it died on all 200, in wave 1. On all 200 it stood on the landing's approach while the bank
+   fought, and the dog never left its seat for it (the check fails if it stood there on fewer). The
    bank woke by tick 78 at the latest. Control: as in 3, made quiet it crosses on 200 of 200.
 5. Hit. No route the hero's feet can walk, pixel by pixel, from the arrival to the landing keeps
    clear of what wakes the bank, on 200 of 200 room seeds. Control: with the rule cut to the
@@ -1395,15 +1396,21 @@ Targets, measured on the final tree:
 Broken on purpose, once each, and put back: the wake rule without its east clause fails
 `crossing` (193 routes); a dog that welcomes mid-fight fails `crossing` (200 seeds).
 
-Gates on the final tree: `check.mjs` 19 of 19 (`arrival` and `crossing` are new; `dog` reads the
+Gates, on `95d8c32` for `check.mjs` and both `play-check`s, and on `d2e8ac6` for the rest (the
+one commit between changed only `check.mjs` and `play-check.mjs`, which they do not read):
+`check.mjs` 19 of 19 (`arrival` and `crossing` are new; `dog` reads the
 fight's own dog and gives the same ticks as before, 142 and 141; `click-replay` won at tick
 11,249 with 225 hits and now fails if nothing was fought); `fight-check` 11 of 11 (`replay` now
-fails if nothing was fought: wave 6, 64 hits in its 4,000 ticks); `hero-check` passes; the
+fails if nothing was fought: wave 6, 64 hits in its 4,000 ticks); `hero-check` passes, with its standing miss (the back views' silhouettes, 0.76 and 0.78 against
+0.70); the
 200-seed gate passes; `seen-check` 13 hits on the masher, 13 seen, 0 of 13 with telegraphs off,
 both runs woke the bank and reached wave 7; `play-check --gl metal` and `--dpr 2` pass, with the
 first second at the arrival and nothing risen, and the stepped journey of attempt 1 crossing at
 tick 10,731 after 12 waves, then one press of J beginning attempt 2 at the arrival with no
-enemies; `tour-script` passes.
+enemies; then, from the keys, a real E on the landing after the bank woke does nothing and the
+dog stays seated, and with the bank made quiet the dog comes to the water with `dogStir` and
+`arrive` heard, the page reads "E: cross with the dog", and a real E crosses and wins;
+`tour-script` passes.
 
 The first frame. D-42's cold reader found a hero at the west edge "fourth or fifth". Two
 arrivals were filmed on the real first frame of a descent, seeds 7 and 21, and not judged by me:
