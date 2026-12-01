@@ -1520,25 +1520,35 @@ flame, darker outer walls, a worn ring and kerb, moss at the wall's foot, far ru
 under the haze and none in the south. Round 8. Claude judge: lost all 12. To pass six ("the
 right frame's top half is one dull mid-purple", "the flames throw no light at all at their
 feet") and, for the first time with this judge, to build 2 in 6 of 6 ("everything sits at one
-purple value", "reads like a monochrome tileset"). Neon: not back at the time of writing; this line is amended when it is. Cold reader: hero 70%, the
+purple value", "reads like a monochrome tileset"). Neon: won all 12, the exact opposite: over pass six ("the right frame washes out the upper stone floor into glaring
+lavender, stamps flat salmon ovals under the south brazier") and over build 2, for the first
+time under this brief ("dark slate sanctuary anchors the eye squarely on the central hearth",
+"quiet ancient mystery"). Cold reader: hero 70%, the
 stair 70%, mood "calm, safe and a little melancholy, like a sanctuary".
 
-*What is kept: pass six.* Every pass after it was put against it and none won: seven no
-verdict, eight lost with both judges, nine and ten lost with the Claude judge (Neon's verdict on ten is the one still out, and it can overturn this sentence). Pass ten's third view was captured with the hero 24 px from where pass six's stands, on the stair's centre line, because in pass six's the hero overlaps a brazier. Passes
-seven to ten each changed several things at once, so nothing in them is shown good or bad on
-its own, and none of it is kept. Pass six was not committed when it was judged; it was rebuilt
-by replaying this session's edits onto `d84dc53`, and its three frames match the judged ones
-pixel for pixel (0 of 82,944 differ in each). It is what `bardo` now holds (`d7f959a`, tag
-`hub-t6`). The lesson of seven to ten is the bundles: each changed five to eight things at
-once, so a loss could not be traced to any one of them. The next changes are tested one at a
-time against `hub-t6`.
+*What the branch holds, and the split.* The two judges disagree, and each agrees with itself.
+The Claude judge has pass six over every later pass it was shown (eight, nine and ten, 6 of 6
+each; seven no verdict) and over both other builds (round 9). Neon has pass ten over pass six
+and over build 2, 6 of 6 each, and pass six over pass eight. So there are two candidates:
+pass six (`d7f959a`, tag `hub-t6`; paler sky, a floor you can see across, pools under the small
+flames) and pass ten (`e6c6504`, tag `hub-t10`; one dark envelope, a quiet floor, no pools).
+`bardo` holds pass six because the revert was made on the Claude judge's verdict before Neon's
+came back; that is an accident of timing and not a decision. By this project's own rule the
+outside judge is the stronger one, and its pick is pass ten. The choice is the user's. Pass
+ten's third view was captured with the hero 24 px from where pass six's stands, on the stair's
+centre line, because in pass six's the hero overlaps a brazier. Pass six was not committed when
+it was judged; it was rebuilt by replaying this session's edits onto `d84dc53`, and its three
+frames match the judged ones pixel for pixel (0 of 82,944 differ in each). The lesson of seven
+to ten is the bundles: each changed five to eight things at once, so a verdict could not be
+traced to any one of them. The next changes are tested one at a time against the chosen tag.
 Against the target: with the Claude judge the terrace has beaten build 1 (6 of 6, pass four) and
-build 2 (6 of 6 with passes five, eight and nine). Pass six itself against both builds is
-round 9, below. With Neon it beat both with pass four under a brief that said "clean", and lost to
+build 2 (6 of 6 with passes five, eight, nine and six), and lost to build 2 once, with pass ten. With Neon it beat both with pass four under a brief that said "clean", and lost to
 build 2 with passes five and eight under a brief I had reworded to say "awe and mystery" and
-"wants to come back to", which are the user's later words. Under that brief the target is
-missed: one outside judge prefers build 2's camp, each time 6 of 6, for its darker, painterly,
-single-envelope night. I changed the brief between the rounds, so the flip between pass four
+"wants to come back to", which are the user's later words. Under that brief Neon
+preferred build 2's camp to passes five and eight, 6 of 6 each, for its darker, painterly,
+single-envelope night, and then preferred pass ten to it. So the target as written is missed:
+no one pass has both judges. Pass six has the Claude judge against both builds; pass ten has
+Neon against build 2 and has not been put against build 1 by anyone. I changed the brief between the rounds, so the flip between pass four
 and pass five is confounded; the two later rounds are not.
 
 *The descent's first frame (D-51's open question).* Cold reads of where the hero is: `main`'s
@@ -1558,8 +1568,9 @@ table.
 *What this does not prove.* Every verdict is on stills at 2x or 3x; no person has walked the
 hub, and the "does" gate (a fresh agent walking from the wake to the stair) was not run. The
 cold reads are one reader each: 60% and 70% are the same number. The two judges disagree about
-build 2 and each is consistent with itself, so neither count settles it. Pass six was never
-run against build 1, whose frames the user called closer to the right vibe. No reader has used
+pass six against pass ten and each is consistent with itself, so neither count settles it.
+Build 1, whose frames the user called closer to the right vibe, lost to the terrace with both
+judges; the user's own eye is the judge that has not been asked. No reader has used
 the word awe: they say calm, safe, melancholy, dreamlike, curious. Three readers could not
 name the pots. Only the hearth terrace is painted, and the hub is not yet part of the game.
 
@@ -1579,8 +1590,12 @@ blind round on both places. The bridges cut by the frame read as wall to two rea
 moves yet but the motes and the flames: no flicker in the pools, no sway judged. The other five
 terraces. Wiring the hub into the game, and what a returned traveller changes.
 
-*Round 9, the kept pass against both builds, one judge (Claude), the round-3 brief.* Not back at
-the time of writing; amended when it is.
+*Round 9, pass six against both builds, one judge (Claude), the round-3 brief.* Over build 1 in
+6 of 6 and over build 2 in 6 of 6, both orders agreeing. Its faults for the terrace: "sky, back
+wall, floor and void sit in one mid-lavender band"; crops that put the hearth far off centre
+leave "35 to 50% of the frame as empty sky and a ruler-straight bridge"; the player stands on a
+brazier in the third view and is "barely" separate from the stone elsewhere; "pleasant but not
+awe-inspiring".
 
 Evidence (keys, answers and judged frames for rounds 1 to 9):
 `~/Outbox/2026-12-01-chthonia-bardo-hub/evidence/`.
