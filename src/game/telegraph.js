@@ -26,7 +26,9 @@ const LOCK_FLASH = 4;
  * @property {'line' | 'circle' | 'cone'} shape
  * @property {number} x @property {number} y   origin in world px (a circle's centre)
  * @property {number[]} [dir]   unit vector, for line and cone
- * @property {number} [reach]   length of a line, reach of a cone
+ * @property {number} [reach]   length of a line (a lunge's lane ends where its body would: enemies.js, laneOf), reach of a cone
+ * @property {number} [run]     for a lunge: how far the body's middle travels along the line
+ * @property {boolean} [stone]  for a lunge: something solid, or the room's edge, cut the lane short
  * @property {number} [width]   of a line
  * @property {number} [half]    half-angle of a cone, radians
  * @property {number} [r]       radius of a circle
@@ -52,7 +54,8 @@ export function telegraphAt(t, px, py) {
   // (the shade is asked by whole pixel, so the ink and the hurt end on the same pixel)
   if (t.shape === 'circle') { const d = Math.hypot(dx, dy); return d <= t.r && !shadedAt(t, px, py) ? d / t.r : -1; }
   const a = dx * t.dir[0] + dy * t.dir[1], b = -dx * t.dir[1] + dy * t.dir[0];
-  if (t.shape === 'line') return a >= 0 && a <= t.reach && Math.abs(b) <= t.width / 2 ? a / t.reach : -1;
+  // (a lane cut short at the animal's own nose has no length: nothing is in it, and nothing is divided by it)
+  if (t.shape === 'line') return t.reach > 0 && a >= 0 && a <= t.reach && Math.abs(b) <= t.width / 2 ? a / t.reach : -1;
   const d = Math.hypot(dx, dy);
   if (d > t.reach || d < 0.001) return d < 0.001 ? 0 : -1;
   return Math.acos(Math.max(-1, Math.min(1, a / d))) <= t.half ? d / t.reach : -1;

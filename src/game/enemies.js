@@ -24,7 +24,34 @@ export function spawnEnemy(id, kind, x, y, rng) {
     tele: null, landed: false, dead: 0,
     /** its last sweep was caught by tall stone (the hero in reach, and in the stone's shade): it comes round before it sweeps again */
     wary: false, caught: false, side: 0,
+    /** where its lunge met something solid, and the way it was going: set as it strikes, kept until it is up again (the drawing bunches against it) */
+    stop: null,
   };
+}
+
+/**
+ * The lunge's one path: from (x, y) along `dir`, how far the body can go before it meets anything solid or the room's
+ * edge. The front that is marched is the one contact uses (the body's radius ahead of its middle), as wide as the body
+ * walks (0.4 r to either side of the nose), a pixel at a time. A side already against stone where the animal stands does
+ * not stop it, since it is running along that wall, until that side has once come clear.
+ * @returns {{ reach: number, run: number, stone: boolean }} the lane's length, how far the middle travels, and whether
+ *   the path was cut short. Uncut, both are the attack's reach, as they always were on open ground.
+ */
+export function laneOf(x, y, dir, d, w) {
+  const a = d.attack, h = d.r * 0.4, far = a.reach + d.r;
+  const solid = (f, k) => w.solidAt(Math.round(x + dir[0] * f - dir[1] * k), Math.round(y + dir[1] * f + dir[0] * k));
+  const rub = [solid(0, -h), solid(0, h)];
+  let face = far + 1;                                                // the first distance at which the front is in something solid
+  for (let f = 1; f <= far && face > far; f++) {
+    let hit = solid(f, 0);
+    for (let i = 0; i < 2; i++) { const s = solid(f, i ? h : -h); if (!s) rub[i] = false; else if (!rub[i]) hit = true; }
+    if (hit) face = f;
+  }
+  let edge = 0;                                                      // how far the middle can go inside the room
+  while (edge < a.reach) { const cx = x + dir[0] * (edge + 1), cy = y + dir[1] * (edge + 1); if (cx < 8 || cy < 4 || cx > w.bounds.w - 8 || cy > w.bounds.h - 6) break; edge++; }
+  const run = Math.min(a.reach, Math.max(0, face - 1 - d.r), edge);
+  // (`stone`: something solid cut it short, so there is a face to be drawn against; the room's edge alone is not one)
+  return { run, reach: Math.min(a.reach, face - 1, edge + d.r), stone: run < a.reach && face - 1 - d.r <= edge };
 }
 
 /** the shape an enemy's attack will hit, from where it stands toward a direction or point */
@@ -38,7 +65,8 @@ function shapeFor(e, d, dir, at, w) {
     return { shape: 'circle', self: true, x: e.x, y: e.y, r: a.r, shade };
   }
   if (a.shape === 'circle') return { shape: 'circle', self: false, x: at[0], y: at[1], r: a.r };
-  if (a.shape === 'line') return { shape: 'line', x: e.x, y: e.y, dir, reach: a.reach, width: a.width };
+  // a lunge's lane ends where its body would: it is clipped while it still follows, so it does not shorten on the lock tick
+  if (a.shape === 'line') return { shape: 'line', x: e.x, y: e.y, dir, width: a.width, ...laneOf(e.x, e.y, dir, d, w) };
   return { shape: 'cone', x: e.x, y: e.y, dir, reach: a.reach, half: (a.half * Math.PI) / 180 };
 }
 
@@ -65,8 +93,14 @@ export function updateEnemy(e, w) {
       if (!blocked) { e.x = nx; e.y = ny; }
     }
   };
-  // whatever else is happening, a shove carries through and dies away
-  if (e.vx || e.vy) { move(e.vx, e.vy); e.vx *= 0.78; e.vy *= 0.78; if (Math.abs(e.vx) + Math.abs(e.vy) < 0.15) e.vx = e.vy = 0; }
+  // whatever else is happening, a shove carries through and dies away. A body in its lunge is committed to
+  // its lane: a blow moves it along that lane, never off it
+  const lunging = e.state === 'active' && a.shape === 'line' && !!e.tele;
+  let shove = 0;
+  if (e.vx || e.vy) {
+    if (lunging) shove = e.vx * e.tele.dir[0] + e.vy * e.tele.dir[1]; else move(e.vx, e.vy);
+    e.vx *= 0.78; e.vy *= 0.78; if (Math.abs(e.vx) + Math.abs(e.vy) < 0.15) e.vx = e.vy = 0;
+  }
 
   if (e.state === 'dead') { e.dead++; return; }
   if (e.state === 'spawn') { if (e.t >= d.spawn) go('idle'); return; }
@@ -131,20 +165,30 @@ export function updateEnemy(e, w) {
     }
     e.tele.progress = Math.min(1, e.t / a.telegraph);
     // the shape turns pale on exactly the ticks it can hurt, never before: what is seen and what is true are one tick
-    if (e.t >= a.telegraph) { go('active'); e.tele.flash = true; w.emit({ type: 'strike', id: e.id, kind: e.kind, x: e.x, y: e.y }); }
+    if (e.t >= a.telegraph) {
+      go('active'); e.tele.flash = true; w.emit({ type: 'strike', id: e.id, kind: e.kind, x: e.x, y: e.y });
+      const T = e.tele; e.stop = T.shape === 'line' && T.stone ? { x: T.x + T.dir[0] * T.reach, y: T.y + T.dir[1] * T.reach, dir: T.dir } : null;
+    }
     return;
   }
 
   if (e.state === 'active') {
     const T = e.tele;
     let reached = true;
-    if (a.shape === 'line') {                                        // the lunge: the body travels the drawn line
-      const step = a.reach / a.active, was = e.along;
-      move(T.dir[0] * step, T.dir[1] * step);
-      e.along = (e.x - T.x) * T.dir[0] + (e.y - T.y) * T.dir[1];
+    if (a.shape === 'line') {
+      // the lunge: the body travels the drawn lane and nothing else. One straight path, set when the shape
+      // locked: it ends where the lane ends, with the body's front against whatever cut it short. It is
+      // placed by how far along it is, never stepped axis by axis, so it cannot slide off its own line
+      const step = a.reach / a.active, run = T.run ?? T.reach;
+      // (a shove or a neighbour may have moved it since the lock: it starts from the nearest point of its lane)
+      if (e.t === 1) e.along = Math.max(0, Math.min(run, (e.x - T.x) * T.dir[0] + (e.y - T.y) * T.dir[1]));
+      const was = e.along;
+      e.along = Math.max(0, Math.min(run, was + step + shove));
+      e.x = T.x + T.dir[0] * e.along; e.y = T.y + T.dir[1] * e.along;
+      if (T.stone && !T.met && e.along >= run) { T.met = true; w.emit({ type: 'stopped', id: e.id, kind: e.kind, x: e.stop.x, y: e.stop.y, dir: T.dir }); }
       // swept, not sampled: whatever the body passed over this tick, even if neither end touches it
       const ah = (w.hero.x - T.x) * T.dir[0] + (w.hero.y - T.y) * T.dir[1];
-      reached = ah >= was - d.r && ah <= e.along + d.r;
+      reached = ah >= Math.min(was, e.along) - d.r && ah <= Math.max(was, e.along) + d.r;
     } else if (a.shape === 'circle' && !a.self) {
       e.x = T.x; e.y = T.y; e.z = Math.max(0, e.z - (d.hover ?? 0) * 1.5 / Math.max(1, a.active - 2));
       reached = e.t >= a.active - 2;                                 // it lands at the end of the stoop
@@ -165,7 +209,7 @@ export function updateEnemy(e, w) {
   }
 
   if (e.state === 'recover') {                                       // open: it cannot move, turn or attack
-    if (e.t >= a.recovery) { go('idle'); e.cooldown = w.rng.int(40, 90); }
+    if (e.t >= a.recovery) { go('idle'); e.cooldown = w.rng.int(40, 90); e.stop = null; }
   }
 }
 
@@ -174,7 +218,7 @@ export function beginAttack(e, w) {
   const d = ENEMIES[e.kind], hx = w.hero.x - e.x, hy = w.hero.y - e.y, toHero = unit(hx, hy);
   e.token = true; e.wants = false; e.waited = 0; w.tokens.held.add(e.id); w.tokens.lastStart = w.tick;
   e.tele = { ...shapeFor(e, d, toHero, [w.hero.x, w.hero.y], w), progress: 0, locked: false, lockTick: -1, start: w.tick };
-  e.landed = false; e.along = 0; e.state = 'tele'; e.t = 0;
+  e.landed = false; e.along = 0; e.stop = null; e.state = 'tele'; e.t = 0;
   w.emit({ type: 'tele', id: e.id, kind: e.kind, x: e.x, y: e.y });
 }
 

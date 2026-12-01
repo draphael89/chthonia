@@ -165,6 +165,8 @@ export function createSim(o) {
     else {
       if (S.tick - T.lockTick < TOKENS.minWarning) S.violations.push(`tick ${S.tick}: ${e.kind} hit ${S.tick - T.lockTick} ticks after locking (rule: ${TOKENS.minWarning})`);
       if (telegraphAt(T, player.x, player.y) < 0) S.violations.push(`tick ${S.tick}: ${e.kind} hit the hero outside its drawn shape`);
+      // a lunge is its body: it hurts from its lane, not from wherever a wall slid it to
+      if (T.shape === 'line') { const off = Math.abs((e.x - T.x) * T.dir[1] - (e.y - T.y) * T.dir[0]); if (off > 1) S.violations.push(`tick ${S.tick}: ${e.kind} hit with its body ${off.toFixed(1)} px off its lane`); }
     }
     S.hp -= a.damage; S.stats.hurts++; S.stats.damageBy[e.kind] = (S.stats.damageBy[e.kind] ?? 0) + a.damage;
     const [dx, dy] = (() => { const x = player.x - from[0], y = player.y - from[1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; })();

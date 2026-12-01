@@ -31,6 +31,12 @@ export const CREATURE_ANIMS = {
   scorpion: { move: 4, tele: 2, strike: 2, recover: 2 },
 };
 /** buffer size and anchor (the ground point under the body's centre) */
+/**
+ * Drawn against a wall: how many px of ground ahead of its middle, the way it faces, the wall stands; tightest last
+ * (the `wall` param; 0 or absent is the plain drawing). Only the centipede has these: its lunge ends where its body meets stone (D-49), and
+ * the game picks the loosest one that fits the ground it has (game/foe-drawing.js).
+ */
+export const CREATURE_WALLS = { centipede: [20, 14, 10, 7, 4] };
 export const CREATURE_SIZE = {
   centipede: { w: 64, h: 48, ox: 32, oy: 30 },
   owl: { w: 52, h: 46, ox: 26, oy: 36 },
@@ -166,9 +172,49 @@ function centipedePose(anim, k) {
   return k === 1 ? down : { ...mix(centipedePose('move', 0), down, 0.5), eyes: false };
 }
 
+/** what the head carries ahead of the neck (units), and half its width */
+const C_HEAD = 5.5, C_HEAD_HALF = 2.3;
+
+/**
+ * The same pose with a wall `c` px of ground ahead of its middle, the stone its lunge met: nothing of it stands past
+ * that. `kf` and `ks` are the ground px, toward the wall, of one unit forward and one unit to its right (they differ
+ * by facing: the view is foreshortened north to south).
+ * Struck flat out, the front plates telescope. From the head back they close up, ride up over one another and
+ * buckle from side to side, so the bands of the plates crowd together at the stone while the rear stays as long
+ * as it was. Lying spent, the front of the slack body is turned aside and lies along the wall, the way its curl
+ * was already going.
+ */
+function againstWall(P, c, anim, kf, ks) {
+  const sp = P.spine, g = Math.hypot(kf, ks), toWall = (q) => kf * q[1] + ks * q[0];
+  if (anim === 'strike') {
+    const neckY = sp[CN][1], N = (c - C_HEAD * kf - C_HEAD_HALF * Math.abs(ks) - 0.5) / kf;   // where the neck may be, in its own units
+    if (neckY <= N) return { ...P, wall: c };
+    const Z = 6 + 0.25 * (neckY - N), y0 = N - Z, rho = Z / (neckY - y0), d0 = (neckY - sp[0][1]) / CN, amp = 0.45 * d0 * Math.sqrt(1 - rho * rho);
+    const spine = sp.map((q, i) => {
+      if (q[1] <= y0) return q;
+      const u = (q[1] - y0) / (neckY - y0), env = Math.sin(u * Math.PI) ** 0.7;
+      return [q[0] + amp * (i % 2 ? 1 : -1) * env, y0 + (q[1] - y0) * rho, q[2] + 1.5 * (1 - rho) * Math.sin(u * Math.PI)];
+    });
+    // the legs that were swept back are flung forward by the stop, the fangs are forced wide, the feelers thrown back
+    return { ...P, wall: c, spine, hd: 'facing', tilt: -0.2, sweep: P.sweep + 2.4 * (1 - rho), fang: 1.5, fangFwd: 0.3, ant: 1.0, antFwd: -0.7 };
+  }
+  // what would lie past the line is laid along it (toward the figure's left, where the slack C already curls) and a little back
+  const N = c - C_HEAD_HALF * g - 1.8;
+  return { ...P, wall: c, antFwd: 0.5, spine: sp.map((q) => {
+    const ex = (toWall(q) - N) / g; if (ex <= 0) return q;
+    return [q[0] - (ks / g) * ex * 1.12 - (kf / g) * ex * 0.95, q[1] - (kf / g) * ex * 1.12 + (ks / g) * ex * 0.95, q[2]];
+  }) };
+}
+
 function bakeCentipede(p) {
   const S = CREATURE_SIZE.centipede, anim = CREATURE_ANIMS.centipede[p.anim] ? p.anim : 'move';
-  const k = clampFrame(CREATURE_ANIMS.centipede[anim], p.frame), P = centipedePose(anim, k), K = kit(p.facing, 1, P.pull);
+  const k = clampFrame(CREATURE_ANIMS.centipede[anim], p.frame), walled = p.wall > 0 && (anim === 'strike' || anim === 'recover');
+  // the ground px, along the way it faces, of a unit forward and a unit to its right
+  const fr0 = frameFor(p.facing), fw = fr0.w([0, 1, 0]), sw = fr0.w([1, 0, 0]), dl = Math.hypot(fw[0], fw[1]) || 1, dx = fw[0] / dl, dy = fw[1] / dl;
+  const kf = fw[0] * dx + fw[1] * KY * dy, ks = sw[0] * dx + sw[1] * KY * dy;
+  const P = walled ? againstWall(centipedePose(anim, k), p.wall, anim, kf, ks) : centipedePose(anim, k), K = kit(p.facing, 1, P.pull);
+  /** against a wall, what is drawn as a line (a leg, a feeler, a fang) is pressed flat to it and never through it */
+  const lim = (q) => { const over = walled ? kf * q[1] + ks * q[0] - (P.wall - 0.5) : 0; return over > 0 ? [q[0], q[1] - over / kf, q[2]] : q; };
   const sp = P.spine, zc = P.zc;
   const legs = [];
   // segments: tail (0) to neck (CN), each its own part so the rig draws the joins
@@ -189,7 +235,7 @@ function bakeCentipede(p) {
       const foot = lifted
         ? V.add(c, V.add(V.mul(side, s * (across + 3.4)), V.add(V.mul(fwd, 0.4 - P.sweep), [0, 0, -1.6])))
         : [c[0] + side[0] * s * (across + reach) + fwd[0] * (1.6 * ripple + P.sweep), c[1] + side[1] * s * (across + reach) + fwd[1] * (1.6 * ripple + P.sweep), 0];
-      if (i >= 1) legs.push([root, knee, foot]);
+      if (i >= 1) legs.push([lim(root), lim(knee), lim(foot)]);
     }
   }
   // head: a dark warm shield with pale fangs, pointing along the neck or along the facing
@@ -203,7 +249,7 @@ function bakeCentipede(p) {
   // fangs: two pale hooks; they open outward and lift as the wind-up builds
   for (const s of [-1, 1]) {
     const f0 = V.add(hc, V.add(V.mul(hax[0], s * 1.3), V.mul(hd, 1.5)));
-    const f1 = V.add(f0, V.add(V.mul(hax[0], s * (P.fang * 1.3 - 0.6)), V.add(V.mul(hd, 1.7), V.mul(hax[2], P.fang * 0.9 - 0.5))));
+    const f1 = lim(V.add(f0, V.add(V.mul(hax[0], s * (P.fang * 1.3 - 0.6)), V.add(V.mul(hd, P.fangFwd ?? 1.7), V.mul(hax[2], P.fang * 0.9 - 0.5)))));
     K.cap('fang', f0, f1, 0.6, () => ({ c: C.cFang }));
   }
   const cast = castFigure(S.w, S.h, S.ox, S.oy, K.solids, K.fr);
@@ -212,9 +258,10 @@ function bakeCentipede(p) {
   const tailDir = V.unit(V.sub(sp[0], sp[1])), tailC = [sp[0][0], sp[0][1], sp[0][2] + zc];
   for (const s of [-1, 1]) {
     const a0 = V.add(hc, V.add(V.mul(hax[0], s * 0.9), V.add(V.mul(hd, 1.2), [0, 0, 0.6])));
-    const a1 = V.add(a0, V.add(V.mul(hax[0], s * 1.8), V.add(V.mul(hd, 2.6), [0, 0, P.ant])));
-    const a2 = V.add(a1, V.add(V.mul(hax[0], s * 2.0), V.add(V.mul(hd, 1.6), [0, 0, anim === 'recover' ? -1.2 : P.ant * 0.3])));
-    inkStroke(cast, [K.w(a0), K.w(a1), K.w(a2)], { name: 'antenna', width: 1, paint: () => ({ c: C.cLeg, n: [0, 0] }) });
+    const af = P.antFwd ?? 1;
+    const a1 = V.add(a0, V.add(V.mul(hax[0], s * 1.8), V.add(V.mul(hd, 2.6 * af), [0, 0, P.ant])));
+    const a2 = V.add(a1, V.add(V.mul(hax[0], s * 2.0), V.add(V.mul(hd, 1.6 * af), [0, 0, anim === 'recover' ? -1.2 : P.ant * 0.3])));
+    inkStroke(cast, [K.w(lim(a0)), K.w(lim(a1)), K.w(lim(a2))], { name: 'antenna', width: 1, paint: () => ({ c: C.cLeg, n: [0, 0] }) });
     const tax = axesAlong(tailDir);
     const c0 = V.add(tailC, V.add(V.mul(tax[0], s * 0.9), V.mul(tailDir, 0.9)));
     const c1 = V.add(c0, V.add(V.mul(tax[0], s * 1.7), V.add(V.mul(tailDir, 2.6), [0, 0, 0.3])));
@@ -223,7 +270,7 @@ function bakeCentipede(p) {
   const buf = finish(cast);
   if (P.eyes) for (const s of [-1, 1]) accent(cast, buf, S, K.w(V.add(hc, V.add(V.mul(hax[0], s * 1.15), V.add(V.mul(hd, 1.4), V.mul(hax[2], 0.9))))), ['head'], { c: C.eye, e: EYE_E });
   floorGlow(buf);
-  groundShadow(buf, S, sp.map((q) => [K.w([q[0], q[1], 0]), 3.0 * P.wide, 1.7]));
+  groundShadow(buf, S, sp.filter((q) => !walled || kf * q[1] + ks * q[0] + Math.hypot(3.0 * P.wide * dx, 1.7 * dy) <= P.wall).map((q) => [K.w([q[0], q[1], 0]), 3.0 * P.wide, 1.7]));
   return buf;
 }
 
@@ -428,10 +475,12 @@ const creatureVariants = (name) => {
   const v = [];
   for (const anim of Object.keys(CREATURE_ANIMS[name])) v.push({ facing: [0, 2, 3, 5][v.length % 4], anim, frame: 0 });
   v.push({ facing: 1, anim: 'move', frame: 1 }, { facing: 6, anim: 'move', frame: 3 }, { facing: 4, anim: 'tele', frame: 1 }, { facing: 7, anim: 'recover', frame: 1 });
+  // against a wall (the centipede only): bunched as it struck, and lying spent along it
+  for (const wall of CREATURE_WALLS[name] ?? []) v.push({ facing: [2, 4, 1, 6][v.length % 4], anim: 'strike', frame: 1, wall }, { facing: [3, 0, 6, 2][v.length % 4], anim: 'recover', frame: 1, wall });
   return v;
 };
 for (const [name, bake, notes] of [
-  ['centipede', bakeCentipede, 'The chaser. A dark warm chain of plates with a pale bone fringe of legs; tele gathers then coils back and rears, fangs spread; strike stretches flat; recover collapses flat and wide in a slack C, head down, eyes dark.'],
+  ['centipede', bakeCentipede, 'The chaser. A dark warm chain of plates with a pale bone fringe of legs; tele gathers then coils back and rears, fangs spread; strike stretches flat; recover collapses flat and wide in a slack C, head down, eyes dark. With `wall` (px of clear ground ahead of its middle) the strike is bunched against it, front plates closed up and buckled, and the recover lies with its front turned along it; nothing is drawn past the wall.'],
   ['owl', bakeOwl, 'The diver. Ash greys, a pale disc with a dark rim and ember eyes, ear tufts, dark wing-tips; tele 0 spread wide overhead, tele 1 folding into the stoop with talons thrust at the viewer; strike folded; recover face down, wings flung out.'],
   ['scorpion', bakeScorpion, 'The bruiser. Dark cold shell with one stone ridge, two heavy claws, a segmented tail curled to one side with an ember sting; tele 1 tail whipped out sideways and low, claws planted wide; strike sweeps the tail round; recover flat, sting on the ground, eyes dark.'],
 ]) {
@@ -441,7 +490,7 @@ for (const [name, bake, notes] of [
     kind: 'actor',
     size: { w: S.w, h: S.h },
     anchor: { x: S.ox, y: S.oy },
-    params: { facing: 0, anim: 'move', frame: 0 },
+    params: { facing: 0, anim: 'move', frame: 0, wall: 0 },
     variants: creatureVariants(name),
     notes,
     bake: (p) => bake({ ...p, facing: ((Math.round(p.facing) % FACINGS) + FACINGS) % FACINGS }),

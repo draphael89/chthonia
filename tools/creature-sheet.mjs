@@ -5,6 +5,9 @@
 //                   the 8 facings; albedo at 2x on dark clay, on firelit clay, then silhouettes
 //     <name>-all.png  every drawing of every animation, 8 facings, at 1x on dark clay and on
 //                   firelit clay, then at 2x snapped (the read the player gets)
+//     <name>-wall.png  for a creature drawn against a wall (the centipede, whose lunge ends at stone): rows =
+//                   strike (last), recover0, recover1 for the plain drawing and then each wall, columns =
+//                   the 8 facings, at 2x snapped; a pale line marks where the wall stands
 //     scale.png     the three creatures and the hero (idle, facing 0) side by side, 1x and 4x,
 //                   on dark clay and on firelit clay
 //     fx.png        fx.spawn's four frames and fx.shadow, at 1x and 4x
@@ -16,7 +19,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import '../src/art/index.js';
 import { bakeArt, getArt } from '../src/art/registry.js';
-import { CREATURE_ANIMS, CREATURE_SIZE } from '../src/art/pieces/mictlan/creatures.js';
+import { CREATURE_ANIMS, CREATURE_SIZE, CREATURE_WALLS } from '../src/art/pieces/mictlan/creatures.js';
 import { renderPreview } from '../src/art/preview.js';
 import { encodePng } from './png.mjs';
 import { Img } from './image.mjs';
@@ -44,6 +47,15 @@ for (const name of Object.keys(CREATURE_ANIMS)) {
     let edge = 0; for (let x = 0; x < b.w; x++) edge += b.covered(x, 0) + b.covered(x, b.h - 1); for (let y = 0; y < b.h; y++) edge += b.covered(0, y) + b.covered(b.w - 1, y);
     if (edge) clipped.push(`${anim}[${fr}]@${f}`);
   }
+  // against a wall: none may touch its buffer's edge either, and none may stand past the wall (2 px is the game's own allowance)
+  let wallWorst = -99;
+  for (const wall of CREATURE_WALLS[name] ?? []) for (const [anim, fr] of [['strike', CREATURE_ANIMS[name].strike - 1], ['recover', 0], ['recover', 1]]) for (let f = 0; f < 8; f++) {
+    const b = bakeArt(id, { facing: f, anim, frame: fr, wall }, 1), a = (f * Math.PI) / 4, d = [Math.sin(a), Math.cos(a)];
+    let edge = 0; for (let x = 0; x < b.w; x++) edge += b.covered(x, 0) + b.covered(x, b.h - 1); for (let y = 0; y < b.h; y++) edge += b.covered(0, y) + b.covered(b.w - 1, y);
+    if (edge) clipped.push(`${anim}[${fr}]@${f} wall ${wall}`);
+    for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.covered(x, y)) wallWorst = Math.max(wallWorst, (x + 0.5 - S.ox) * d[0] + (y + 0.5 + b.heightAt(x, y) - S.oy) * d[1] - wall);
+  }
+  if (CREATURE_WALLS[name]) console.log(`${name}: against a wall (${CREATURE_WALLS[name].join(', ')} px), the furthest ground point under any pixel is ${wallWorst.toFixed(1)} px past it${wallWorst > 2 ? '  PAST THE WALL' : ''}`);
   if (clipped.length) console.log(`${name}: CLIPPED ${clipped.join(' ')}`);
   for (const anim of anims) for (let fr = 0; fr < CREATURE_ANIMS[name][anim]; fr++) for (let f = 0; f < 8; f++) {
     const t0 = performance.now(); bakeArt(id, { facing: f, anim, frame: fr }, 1); const dt = performance.now() - t0;
@@ -80,6 +92,21 @@ for (const name of Object.keys(CREATURE_ANIMS)) {
       }
     }));
     save(img, `${name}-states.png`);
+  }
+  // against a wall
+  if (CREATURE_WALLS[name]) {
+    const cells = [['strike', CREATURE_ANIMS[name].strike - 1], ['recover', 0], ['recover', 1]], walls = [0, ...CREATURE_WALLS[name]], sc = 2, pad = 2, cw = S.w * sc, ch = S.h * sc;
+    const img = new Img(pad + 8 * (cw + pad), pad + cells.length * walls.length * (ch + pad) + cells.length * 6, BG);
+    cells.forEach(([anim, fr], ci) => walls.forEach((wall, r) => {
+      const y = pad + (ci * walls.length + r) * (ch + pad) + ci * 6;
+      for (let f = 0; f < 8; f++) {
+        const buf = bakeArt(id, { facing: f, anim, frame: fr, wall }, 1), x = pad + f * (cw + pad), a = (f * Math.PI) / 4, d = [Math.sin(a), Math.cos(a)];
+        img.fill(x, y, cw, ch, MID);
+        if (wall) for (let k = -12; k <= 12; k += 0.25) { const wx = Math.floor(S.ox + d[0] * (wall + 1) - d[1] * k), wy = Math.floor(S.oy + d[1] * (wall + 1) + d[0] * k); if (wx >= 0 && wy >= 0 && wx < S.w && wy < S.h) img.fill(x + wx * sc, y + wy * sc, sc, sc, 0x6f8fa8); }
+        img.blit(view(buf, 'snapped'), S.w, S.h, x, y, sc);
+      }
+    }));
+    save(img, `${name}-wall.png`);
   }
   // every drawing at 1x on both grounds, then at 2x snapped
   {

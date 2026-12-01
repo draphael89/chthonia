@@ -18,7 +18,8 @@ import { buildRoom } from '../world/room.js';
 import { bakeRoom } from '../world/bake.js';
 import { bakeArt, getArt } from '../art/registry.js';
 import { ANIMS, runContacts } from '../art/pieces/hero/wayfarer.js';
-import { CREATURE_ANIMS, CREATURE_SIZE } from '../art/pieces/mictlan/creatures.js';
+import { CREATURE_ANIMS, CREATURE_SIZE, CREATURE_WALLS } from '../art/pieces/mictlan/creatures.js';
+import { enemyDrawing as drawingOf } from './foe-drawing.js';
 import { facingVec, smearHidden, SMEAR_OVER } from './player.js';
 import { VERBS, HITS, FEEDBACK } from './tuning.js';
 import { ENEMIES, WAVES } from './fight-tuning.js';
@@ -94,7 +95,7 @@ export function createGame(o) {
   const sprite = (key, make) => { let s = spriteCache.get(key); if (!s) { s = renderer.createSprite(make()); spriteCache.set(key, s); } return s; };
   /** baked creature drawings, kept for the life of the page, and the list still to bake ahead of need */
   const creatureBufs = new Map();
-  const creatureBuf = (kind, anim, frame, facing) => { const k = `${kind}:${anim}:${frame}:${facing}`; let b = creatureBufs.get(k); if (!b) { b = bakeArt(`mictlan.${kind}`, { anim, frame, facing }, 1); creatureBufs.set(k, b); } return b; };
+  const creatureBuf = (kind, anim, frame, facing, wall = 0) => { const k = `${kind}:${anim}:${frame}:${facing}:${wall}`; let b = creatureBufs.get(k); if (!b) { b = bakeArt(`mictlan.${kind}`, { anim, frame, facing, wall }, 1); creatureBufs.set(k, b); } return b; };
   let creatureQueue = null;
   /** dodge afterimages: where the hero was, and which drawing */
   let ghosts = [];
@@ -192,6 +193,8 @@ export function createGame(o) {
         if (ev.kind === 'scorpion') { shakeBy(FEEDBACK.strike.trauma); for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; throwMotes(1, ev.x + Math.cos(a) * 30, ev.y + Math.sin(a) * 18, 1, [Math.cos(a), Math.sin(a)], DUST); } }
         else if (ev.kind === 'centipede') throwMotes(6, ev.x, ev.y, 1, null, DUST);
         break;
+      // a lunge that met stone: grit off the face, thrown back the way it came
+      case 'stopped': throwMotes(5, ev.x - ev.dir[0] * 2, ev.y - ev.dir[1] * 2, 3, [-ev.dir[0], -ev.dir[1]], DUST); break;
       // the diver hits the ground, whether or not anyone was under it
       case 'land': shakeBy(FEEDBACK.strike.trauma); audio.play('hit2', { pan, rate: 0.7, gain: 0.6 }); for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; throwMotes(1, ev.x + Math.cos(a) * 6, ev.y + Math.sin(a) * 4, 1, [Math.cos(a), Math.sin(a)], DUST); } break;
       case 'dodge': audio.play('dodge', { pan }); throwMotes(5, ev.x, ev.y, 0, null, DUST); break;
@@ -215,7 +218,7 @@ export function createGame(o) {
       case 'kill': {
         shakeBy(FEEDBACK.kill.trauma); audio.play('kill', { pan });
         const e = sim.enemies.find((q) => q.id === ev.id);
-        deaths.push({ kind: ev.kind, x: ev.x, y: ev.y, z: ev.z, facing: e?.facing ?? 0, dir: ev.dir, age: 0 });
+        deaths.push({ kind: ev.kind, x: ev.x, y: ev.y, z: ev.z, facing: e?.facing ?? 0, wall: e ? enemyDrawing(e)[2] : 0, dir: ev.dir, age: 0 });
         bursts.push({ art: 'fx.ash', x: ev.x, y: ev.y - ev.z, frames: 5, per: 5, age: -6, params: {} });
         decals.push({ art: 'fx.pile', x: ev.x + ev.dir[0] * 9, y: ev.y + ev.dir[1] * 5, params: { size: ev.kind === 'scorpion' ? 2 : ev.kind === 'owl' ? 0 : 1 }, age: -12, life: 900 });
         throwMotes(16, ev.x, ev.y, 4 + ev.z, null, ASH); throwMotes(ev.kind === 'scorpion' ? 16 : 8, ev.x, ev.y, 6 + ev.z, ev.dir, CHIP);
@@ -304,21 +307,16 @@ export function createGame(o) {
 
   /** bake creature drawings ahead of need, a few milliseconds at a time; returns how many are left */
   function prebakeCreatures(budgetMs) {
-    if (!creatureQueue) { creatureQueue = []; for (const [kind, A] of Object.entries(CREATURE_ANIMS)) for (const [anim, n] of Object.entries(A)) for (let f = 0; f < n; f++) for (let facing = 0; facing < 8; facing++) creatureQueue.push([kind, anim, f, facing]); }
+    if (!creatureQueue) { creatureQueue = []; for (const [kind, A] of Object.entries(CREATURE_ANIMS)) for (const [anim, n] of Object.entries(A)) for (let f = 0; f < n; f++) for (let facing = 0; facing < 8; facing++) creatureQueue.push([kind, anim, f, facing]);
+      // then the ones drawn against stone: the strike as it is held there, and both drawings of the recovery
+      for (const [kind, walls] of Object.entries(CREATURE_WALLS)) for (const wall of walls) for (let facing = 0; facing < 8; facing++) { creatureQueue.push([kind, 'strike', CREATURE_ANIMS[kind].strike - 1, facing, wall]); for (let f = 0; f < CREATURE_ANIMS[kind].recover; f++) creatureQueue.push([kind, 'recover', f, facing, wall]); } }
     const t0 = performance.now();
     while (creatureQueue.length && performance.now() - t0 < budgetMs) creatureBuf(...creatureQueue.shift());
     return creatureQueue.length;
   }
 
-  /** which drawing an enemy shows: the wind-up changes pose the moment its shape locks, so the promise is seen on the body too */
-  function enemyDrawing(e) {
-    const A = CREATURE_ANIMS[e.kind], a = ENEMIES[e.kind].attack;
-    if (e.state === 'tele') return ['tele', Math.min(A.tele - 1, e.tele?.locked ? 1 : 0)];
-    if (e.state === 'active') return ['strike', Math.min(A.strike - 1, Math.floor((e.t * A.strike) / Math.max(1, a.active)))];
-    if (e.state === 'recover') return ['recover', e.t < 8 || a.recovery - e.t < 10 ? 0 : Math.min(A.recover - 1, 1)];
-    if (e.state === 'stagger' || e.state === 'dead') return ['recover', 0];
-    return ['move', Math.floor(e.age / (ENEMIES[e.kind].flies ? 4 : 6)) % A.move];
-  }
+  /** which drawing an enemy shows, and how tightly against stone (foe-drawing.js) */
+  const enemyDrawing = (e) => drawingOf(e, creatureBuf);
 
   // ---- drawing -------------------------------------------------------------------
   function render(alpha) {
@@ -379,7 +377,7 @@ export function createGame(o) {
       if (e.state === 'spawn' && e.t < d.spawn - 10) continue;       // still only a mark on the ground
       if (e.state === 'dead') continue;                              // its death is drawn below, on this file's clock
       const ex = e.px + (e.x - e.px) * al, ey = e.py + (e.y - e.py) * al, ez = e.pz + (e.z - e.pz) * al;
-      const [anim, frame] = enemyDrawing(e), buf = creatureBuf(e.kind, anim, frame, e.facing);
+      const [anim, frame, wall] = enemyDrawing(e), buf = creatureBuf(e.kind, anim, frame, e.facing, wall);
       // a struck body is thrown back along the blow and eases home, whatever its weight, and shudders
       // for as long as the world holds; it is white for two ticks and half white for two more, on this
       // file's clock, so the body under the flash is seen again while the world is still holding
@@ -388,9 +386,9 @@ export function createGame(o) {
       const open = e.state === 'recover' || e.state === 'stagger', waking = e.state === 'recover' && d.attack.recovery - e.t <= 8 && ((ticks >> 1) & 1) === 1;
       const id = 200 + (e.id % 45), bx = Math.round(ex + (fl ? fl.dir[0] * push : 0)) - size.ox + jolt, by = Math.round(ey - ez + (fl ? fl.dir[1] * push * 0.6 : 0)) - size.oy + (open ? 1 : 0);
       // open to be hit: a pale line round the body, the same for every creature, flickering as the window closes
-      if (open && !waking) extra.push({ sprite: sprite(`open:${e.kind}:${anim}:${frame}:${e.facing}`, () => outlineOf(buf)), buf, x: bx, y: by, sortY: ey - 0.05 });
+      if (open && !waking) extra.push({ sprite: sprite(`open:${e.kind}:${anim}:${frame}:${e.facing}:${wall}`, () => outlineOf(buf)), buf, x: bx, y: by, sortY: ey - 0.05 });
       extra.push({
-        sprite: sprite(`foe:${e.kind}:${anim}:${frame}:${e.facing}`, () => buf), buf, x: bx, y: by, sortY: ey, id,
+        sprite: sprite(`foe:${e.kind}:${anim}:${frame}:${e.facing}:${wall}`, () => buf), buf, x: bx, y: by, sortY: ey, id,
         // (white means struck and nothing else; something still rising is dim)
         flash: since < FLASH_FULL ? (soft ? 0.5 : 1) : since < FLASH_FULL + FLASH_HALF ? (soft ? 0.25 : 0.5) : e.state === 'spawn' ? -0.4 : 0,
       });
@@ -402,11 +400,11 @@ export function createGame(o) {
     }
     // the dying: white for a moment where they were struck, then the shape breaks into ash and sinks
     for (const dth of deaths) {
-      const size = CREATURE_SIZE[dth.kind], buf = creatureBuf(dth.kind, 'recover', 0, dth.facing), step = Math.min(2, Math.floor(((dth.age - DEATH_WHITE) * 3) / (DEATH_TICKS - DEATH_WHITE)));
+      const size = CREATURE_SIZE[dth.kind], buf = creatureBuf(dth.kind, 'recover', 0, dth.facing, dth.wall), step = Math.min(2, Math.floor(((dth.age - DEATH_WHITE) * 3) / (DEATH_TICKS - DEATH_WHITE)));
       const slide = 10 * (1 - 0.8 ** dth.age);                       // thrown along the cut, dragging to a stop
       const px = Math.round(dth.x + dth.dir[0] * slide) - size.ox, py = Math.round(dth.y - dth.z + dth.dir[1] * slide * 0.6) - size.oy;
-      if (dth.age < DEATH_WHITE) extra.push({ sprite: sprite(`foe:${dth.kind}:recover:0:${dth.facing}`, () => buf), buf, x: px, y: py, sortY: dth.y, flash: soft ? 0.6 : 1 });
-      else extra.push({ sprite: sprite(`ashes:${dth.kind}:${dth.facing}:${step}`, () => ashOf(buf, step)), buf, x: px, y: py + step, sortY: dth.y });
+      if (dth.age < DEATH_WHITE) extra.push({ sprite: sprite(`foe:${dth.kind}:recover:0:${dth.facing}:${dth.wall}`, () => buf), buf, x: px, y: py, sortY: dth.y, flash: soft ? 0.6 : 1 });
+      else extra.push({ sprite: sprite(`ashes:${dth.kind}:${dth.facing}:${dth.wall}:${step}`, () => ashOf(buf, step)), buf, x: px, y: py + step, sortY: dth.y });
     }
     for (const b of bursts) {
       if (b.age < 0) continue;
@@ -582,7 +580,7 @@ export function createGame(o) {
     /** for each living enemy: the share (0..1) of its drawing that props standing in front of it cover (tools) */
     foesHidden() {
       return sim.enemies.filter((e) => e.state !== 'dead').map((e) => {
-        const size = CREATURE_SIZE[e.kind], [anim, frame] = enemyDrawing(e), buf = creatureBuf(e.kind, anim, frame, e.facing), x = Math.round(e.x) - size.ox, y = Math.round(e.y - e.z) - size.oy;
+        const size = CREATURE_SIZE[e.kind], [anim, frame, wall] = enemyDrawing(e), buf = creatureBuf(e.kind, anim, frame, e.facing, wall), x = Math.round(e.x) - size.ox, y = Math.round(e.y - e.z) - size.oy;
         const front = propSprites.filter((p) => p.sortY > e.y && p.x < x + buf.w && p.x + p.buf.w > x && p.y < y + buf.h && p.y + p.buf.h > y);
         let n = 0, hid = 0;
         for (let v = 0; v < buf.h; v++) for (let u = 0; u < buf.w; u++) { if (!buf.covered(u, v)) continue; n++; if (front.some((p) => p.buf.covered(x + u - Math.round(p.x), y + v - Math.round(p.y)))) hid++; }

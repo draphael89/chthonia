@@ -21,8 +21,6 @@
 //              from the heavy and from the quick cut, on seeds 7 and 21; one behind a low stone
 //              is cut; one showing round the outcrop's edge is cut; on open ground it is cut;
 //              control: with the room's cover taken away the sheltered one is cut too
-//              a centipede's lunge at a hero behind the outcrop strikes and does not hurt (its
-//              body stops at the stone); control: the same lunge on open ground hurts;
 //              a scorpion's sweep goes along the ground and stops at the outcrop: the hero
 //              behind it keeps 100 and the sweep still strikes; on open ground, over a low
 //              stone and one pixel into the ink at the shoulder it takes 24; an owl's stoop
@@ -41,10 +39,26 @@
 //              and the blocked swing's arc is not drawn across the stone: every pixel of the
 //              heavy's arc that the outcrop covers is left out; control: with the outcrop not
 //              marked tall, the arc is drawn across it
+//   path       a centipede's lunge is one straight path that ends where its body meets anything
+//              solid (D-49). The review's case, a ready centipede at (318,185) and the hero at
+//              (279,149) across the basalt, seeds 7 and 21: the hero keeps 100 and the animal
+//              stays on its side; a hero on the attacker's side of the same rock, inside the
+//              lane, takes 14, and one stepped just past the stone on the lock tick keeps 100;
+//              an unobstructed charge strikes and hurts on the ticks it always did; from
+//              sixteen places round every tall stone and one low one, with the hero behind it,
+//              nothing is hurt across the stone; a cut after the lock that shoves the animal
+//              toward stone never puts it in one; nothing is painted past the lane's end; and,
+//              in the drawing, a lunge square into tall stone leaves no pixel standing more
+//              than 2 px past the stone's face on any tick of the strike or the recovery.
+//              controls: with the lane put back to its whole length as it locks, the hero
+//              across the rock and the heroes behind the ring's stones are hurt and the warning
+//              is painted past the stone; with the plain drawings, the head stands in the stone
 
 import { createSim } from '../src/game/sim.js';
 import { buildRoom } from '../src/world/room.js';
-import { spawnEnemy, beginAttack } from '../src/game/enemies.js';
+import { spawnEnemy, beginAttack, laneOf, facingOf } from '../src/game/enemies.js';
+import { enemyDrawing } from '../src/game/foe-drawing.js';
+import { CREATURE_SIZE } from '../src/art/pieces/mictlan/creatures.js';
 import { ENEMIES, TOKENS, WAVES, tokensFor, validateFight } from '../src/game/fight-tuning.js';
 import { VERBS, HERO_STATS } from '../src/game/tuning.js';
 import { createRng } from '../src/engine/rng.js';
@@ -200,17 +214,6 @@ function run(S, e, n = 220, each = () => still) { let k = 0; while (k++ < n && !
     else { const r = swing(seed, ...low, 'heavy'); if (r.hp !== full - 34) problems.push(`seed ${seed}: over a low stone at x ${low[0][0]} the heavy left ${r.hp}`); }
     if (!edge) problems.push(`seed ${seed}: no spot found where an enemy shows round the outcrop's edge, so that case is untested`);
     else { const r = swing(seed, ...edge, 'heavy'); if (r.hp !== full - 34) problems.push(`seed ${seed}: an enemy showing round the edge (hero ${edge[0]}, enemy ${edge[1]}) kept ${r.hp}`); }
-    // the other way round: a centipede's lunge is swept by its body, and its body stops at the stone
-    const lunge = (hero, foe) => {
-      const S = createSim({ seed, room: buildRoom(seed), waves: false }); S.player.place(hero[0], hero[1]); S.phase = 'fight';
-      const e = spawnEnemy(S.nextId++, 'centipede', foe[0], foe[1], createRng(3)); e.age = 999; S.enemies.push(e);
-      let strikes = 0; for (let t = 0; t < 400; t++) { S.step(still); strikes += S.events.filter((x) => x.type === 'strike').length; }
-      return { strikes, hurts: S.stats.hurts };
-    };
-    const lb = lunge(behind[0], [behind[0][0], behind[0][1] + 50]), lo = lunge(open[0], [open[0][0], open[0][1] + 50]);
-    if (!lo.hurts) problems.push(`seed ${seed}: on open ground the centipede's lunge never hurt (${lo.strikes} strikes), so the lunge case proves nothing`);
-    if (!lb.strikes) problems.push(`seed ${seed}: the centipede never lunged at the hero behind the outcrop, so that case is untested`);
-    else if (lb.hurts) problems.push(`seed ${seed}: a centipede's lunge hurt the hero through the outcrop ${lb.hurts} times`);
     // ---- enemies and cover (D-44): the scorpion's sweep goes along the ground, the owl's stoop comes from above
     /** one enemy, ready to act, and a hero standing still; runs until its first attack is over. `at`: move the hero there on the tick the shape locks */
     const attack = (kind, hero, foe, o = {}) => {
@@ -317,9 +320,187 @@ function run(S, e, n = 220, each = () => still) { let k = 0; while (k++ < n && !
     if (leftControl !== crossing) problems.push(`seed ${seed}: with the outcrop not marked tall the arc should be drawn across it whole (${crossing} pixels), but ${leftControl} are, so this check proves nothing`);
     if (far === null) problems.push(`seed ${seed}: no spot far from tall stone found, so the whole arc is untested`);
     else if (smearHidden(arc, far - anchor.x, by - anchor.y, by, props).length) problems.push(`seed ${seed}: at x ${far}, far from any tall stone, part of the arc is left out`);
-    said.push(`seed ${seed}: behind the outcrop ${k.hp} and ${j.hp} of ${full}, in the open ${ko.hp} and ${jo.hp}, all ${crossing} pixels of the arc that cross the outcrop left out, and ${lb.strikes} lunges at the hero behind it hurt ${lb.hurts} times (in the open ${lo.hurts} of ${lo.strikes})`);
+    said.push(`seed ${seed}: behind the outcrop ${k.hp} and ${j.hp} of ${full}, in the open ${ko.hp} and ${jo.hp}, all ${crossing} pixels of the arc that cross the outcrop left out`);
   }
   result('cover', !problems.length, problems.length ? problems.join('; ') : `${said.join('; ')}; over a low stone and round the outcrop's edge the heavy lands; with the cover taken away the sheltered one is cut, and with the outcrop not marked tall the arc is drawn across it, as they should be. ${enemySaid.join('; ')}; with the cover taken away the sheltered hero is hurt, as it should be`);
+}
+
+// path (D-49): the centipede's lunge is one straight path that ends where its body meets anything solid
+{
+  const problems = [], said = [];
+  const A = ENEMIES.centipede.attack, R = ENEMIES.centipede.r, hp0 = HERO_STATS.hp, bite = A.damage, size = CREATURE_SIZE.centipede;
+  const solidOf = (room) => (x, y) => x < 0 || y < 0 || x >= room.w || y >= room.h || room.solid[y * room.w + x] === 1;
+  /** room to stand: nothing solid within 4 px to either side or 3 above and below */
+  const free = (room, x, y) => { const so = solidOf(room); for (let j = -3; j <= 3; j++) for (let i = -4; i <= 4; i++) if (so(Math.round(x) + i, Math.round(y) + j)) return false; return true; };
+  /**
+   * A ready centipede and a hero. `o.through`: the control, the lane put back to its whole length as it locks.
+   * `o.at(T)`: where the hero steps on the lock tick. `o.input(t, S, e)`: what the player does. `o.hold`: keep the hero on a spot.
+   */
+  const charge = (seed, hero, foe, o = {}) => {
+    const room = buildRoom(seed), S = createSim({ seed, room, waves: false }), so = solidOf(room); S.player.place(hero[0], hero[1]); S.phase = 'fight';
+    if (o.facing != null) S.player.facing = o.facing;
+    const e = spawnEnemy(S.nextId++, 'centipede', foe[0], foe[1], createRng(3)); e.state = 'idle'; e.age = 999; e.cooldown = 0; S.enemies.push(e);
+    const g = { strike: -1, hurt: -1, T: null, inSolid: 0, off: 0, shrugged: 0, stopped: 0, gap: 0, between: 0, body: null, frames: [] };
+    for (let t = 1; t <= (o.ticks ?? 200) && !(g.strike > 0 && e.state === 'recover' && e.t >= (o.rest ?? 3)); t++) {
+      if (o.hold) S.player.place(o.hold[0], o.hold[1]);
+      S.step(o.input ? o.input(t, S, e) : still);
+      if (e.tele?.locked && !g.T) { if (o.through) Object.assign(e.tele, { reach: A.reach, run: A.reach, stone: false }); g.T = e.tele; const at = o.at?.(e.tele); if (at) S.player.place(at[0], at[1]); }
+      for (const ev of S.events) {
+        if (ev.type === 'strike') g.strike = t; if (ev.type === 'hit' && ev.shrugged) g.shrugged++; if (ev.type === 'stopped') g.stopped++;
+        if (ev.type === 'hurt' && g.hurt < 0) {
+          g.hurt = t; g.gap = Math.hypot(e.x - S.player.x, e.y - S.player.y); g.body = [Math.round(e.x), Math.round(e.y)];
+          // anything solid on the straight line from its middle to the hero as it bit?
+          for (let k = 1; k < g.gap; k++) if (so(Math.round(e.x + ((S.player.x - e.x) * k) / g.gap), Math.round(e.y + ((S.player.y - e.y) * k) / g.gap))) g.between++;
+        }
+      }
+      if (so(Math.round(e.x), Math.round(e.y))) g.inSolid++;
+      // (from its first tick of travel: on the tick it strikes it has not moved yet, and stands wherever a shove left it)
+      if (g.T && e.state === 'active' && e.t >= 1) g.off = Math.max(g.off, Math.abs((e.x - g.T.x) * g.T.dir[1] - (e.y - g.T.y) * g.T.dir[0]));
+      if (o.each && g.T && (e.state === 'active' || e.state === 'recover')) o.each(e, g.T, so);
+    }
+    return { ...g, hp: S.hp, at: [e.x, e.y], broke: S.violations.length, S, room, e };
+  };
+
+  // an unobstructed charge is what it always was: the first stretch of seed 5 with nothing solid within 100 px either way
+  {
+    const room = buildRoom(5), so = solidOf(room); let O = null;
+    for (let y = 190; y >= 120 && !O; y -= 2) for (let x = 110; x < room.w - 110 && !O; x += 2) { let clear = true; for (let yy = y - 14; yy <= y + 14 && clear; yy++) for (let xx = x - 100; xx <= x + 100; xx++) if (so(xx, yy)) { clear = false; break; } if (clear) O = [x, y]; }
+    if (!O) problems.push('seed 5: no open stretch found, so the unobstructed charge is untested');
+    else {
+      const got = [[-44, 0], [40, 0], [-30, -10]].map(([dx, dy]) => { const r = charge(5, O, [O[0] + dx, O[1] + dy]); return `${r.strike}/${r.hurt}@${r.body}${r.T.stone || r.T.reach !== A.reach ? ' cut' : ''}`; }).join(' ');
+      const want = `45/49@${O[0] - 7},${O[1]} 45/49@${O[0] + 3},${O[1]} 45/48@${O[0] - 3},${O[1] - 1}`;
+      if (got !== want) problems.push(`seed 5, open ground at ${O}: strike/hurt@body was ${got} (as it always was: ${want})`);
+      said.push(`on open ground the charge strikes on 45 and bites on 49, 49 and 48 with its whole lane, as before`);
+    }
+  }
+
+  for (const seed of [7, 21]) {
+    const room = buildRoom(seed), so = solidOf(room), world = { solidAt: so, bounds: { w: room.w, h: room.h } };
+    // ---- the review's case: across the basalt, on the diagonal
+    const hero = [279, 149], foe = [318, 185];
+    const rv = charge(seed, hero, foe), rvThrough = charge(seed, hero, foe, { through: true });
+    const heroAlong = (T, p) => (p[0] - T.x) * T.dir[0] + (p[1] - T.y) * T.dir[1];
+    if (rv.strike < 0) problems.push(`seed ${seed}: the centipede never struck at the hero across the basalt, so the review's case is untested`);
+    else {
+      if (rv.hp !== hp0) problems.push(`seed ${seed}: the hero across the basalt was taken to ${rv.hp} on tick ${rv.hurt}, the animal ${rv.gap.toFixed(0)} px away`);
+      if (!rv.T.stone || rv.T.reach >= heroAlong(rv.T, hero)) problems.push(`seed ${seed}: the lane at the hero across the basalt is ${rv.T.reach} px long and the hero is ${heroAlong(rv.T, hero).toFixed(0)} px along it`);
+      if (Math.hypot(rv.at[0] - (rv.T.x + rv.T.dir[0] * rv.T.run), rv.at[1] - (rv.T.y + rv.T.dir[1] * rv.T.run)) > 0.01) problems.push(`seed ${seed}: the animal came to rest at ${rv.at.map((v) => v.toFixed(1))}, not at the end of its lane`);
+      if (rv.stopped !== 1) problems.push(`seed ${seed}: the animal's meeting the basalt was told ${rv.stopped} times (once: the grit comes off the stone on that tick)`);
+      if (rv.inSolid || rv.off > 0.01 || rv.broke) problems.push(`seed ${seed}: across the basalt the body was in a solid on ${rv.inSolid} ticks, up to ${rv.off.toFixed(1)} px off its lane, ${rv.broke} rules broken`);
+    }
+    if (rvThrough.hp !== hp0 - bite) problems.push(`seed ${seed}: with the lane put back to its whole length the hero across the basalt is on ${rvThrough.hp}, so the review's case proves nothing`);
+
+    // ---- the near face: a hero between the animal and the stone, inside the lane
+    let near = null;
+    for (let fy = 130; fy <= 194 && !near; fy += 2) for (let fx = 250; fx <= 360 && !near; fx += 2) {
+      if (!free(room, fx, fy)) continue;
+      const dx = 300 - fx, dy = 172 - fy, l = Math.hypot(dx, dy); if (l < 30) continue;
+      const dir = [dx / l, dy / l], L = laneOf(fx, fy, dir, ENEMIES.centipede, world);
+      if (!L.stone || L.reach < 30 || L.reach > 56 || !room.cover[Math.round(fy + dir[1] * (L.reach + 1)) * room.w + Math.round(fx + dir[0] * (L.reach + 1))]) continue;
+      const h = [Math.round(fx + dir[0] * (L.reach - 5)), Math.round(fy + dir[1] * (L.reach - 5))]; if (!free(room, h[0], h[1])) continue;
+      // and somewhere to stand just past the stone, still inside the lane's old length
+      let past = null; for (let k = L.reach + 8; k <= A.reach - 2 && !past; k++) { const q = [Math.round(fx + dir[0] * k), Math.round(fy + dir[1] * k)]; if (free(room, q[0], q[1])) past = q; }
+      if (past) near = { foe: [fx, fy], hero: h, past, reach: L.reach };
+    }
+    if (!near) problems.push(`seed ${seed}: no place found by the outcrop with room for a hero between the animal and the stone and a spot just past it, so the near face is untested`);
+    else {
+      const nf = charge(seed, near.hero, near.foe), pf = charge(seed, near.hero, near.foe, { at: () => near.past }), pfThrough = charge(seed, near.hero, near.foe, { at: () => near.past, through: true });
+      if (nf.hp !== hp0 - bite || nf.broke) problems.push(`seed ${seed}: a hero at ${near.hero} on the attacker's side of the stone, ${near.reach - 5} px along a lane ${nf.T.reach} px long, is on ${nf.hp} (${nf.broke} rules broken)`);
+      if (pf.hp !== hp0) problems.push(`seed ${seed}: a hero stepped to ${near.past}, just past the stone, on the lock tick was taken to ${pf.hp}`);
+      if (pfThrough.hp !== hp0 - bite) problems.push(`seed ${seed}: with the lane put back to its whole length the hero just past the stone is on ${pfThrough.hp}, so that case proves nothing`);
+      // painted: the warning ends where the lane does
+      const paint = (T) => { const layer = new PixelBuf(room.w, room.h); paintTelegraphs(layer, { x: 0, y: 0 }, [{ ...T, progress: 1 }], 999); let inside = 0, beyond = 0; for (let y = 0; y < room.h; y++) for (let x = 0; x < room.w; x++) if (layer.covered(x, y)) { if ((x + 0.5 - T.x) * T.dir[0] + (y + 0.5 - T.y) * T.dir[1] > nf.T.reach + 0.5) beyond++; else inside++; } return { inside, beyond }; };
+      const ink = paint(nf.T), inkThrough = paint({ ...nf.T, reach: A.reach });
+      if (ink.beyond || ink.inside < 100) problems.push(`seed ${seed}: the cut lane paints ${ink.inside} pixels and ${ink.beyond} past its end`);
+      if (!inkThrough.beyond) problems.push(`seed ${seed}: with the lane put back to its whole length nothing is painted past the stone, so the painted case proves nothing`);
+      said.push(`seed ${seed}: across the basalt the hero keeps ${rv.hp} and the lane is ${rv.T.reach} px long (whole, it takes ${hp0 - rvThrough.hp}); at ${near.hero}, between the animal and the stone, it takes ${hp0 - nf.hp}; stepped past the stone on the lock, ${hp0 - pf.hp}; the warning is ${ink.inside} pixels and none past its end (${inkThrough.beyond} when whole)`);
+    }
+
+    // ---- a ring round every tall stone and one low one: sixteen places, the hero on the far side of its middle
+    const blobs = (want) => {
+      const seen = new Uint8Array(room.w * room.h), out = [];
+      for (let y0 = 8; y0 < room.h - 8; y0++) for (let x0 = 8; x0 < room.w - 8; x0++) {
+        if (seen[y0 * room.w + x0] || !want(x0, y0)) continue;
+        const stack = [[x0, y0]], px = []; seen[y0 * room.w + x0] = 1; let edge = false;
+        while (stack.length) { const [x, y] = stack.pop(); px.push([x, y]); for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + i, ny = y + j; if (nx < 2 || ny < 2 || nx >= room.w - 2 || ny >= room.h - 2) { edge = true; continue; } if (!seen[ny * room.w + nx] && want(nx, ny)) { seen[ny * room.w + nx] = 1; stack.push([nx, ny]); } } }
+        if (edge || px.length < 24) continue;
+        const cx = px.reduce((a, q) => a + q[0], 0) / px.length, cy = px.reduce((a, q) => a + q[1], 0) / px.length;
+        out.push({ cx, cy, r: Math.max(...px.map((q) => Math.hypot(q[0] - cx, q[1] - cy))), n: px.length });
+      }
+      return out;
+    };
+    // (a solid's blob: the whole thing a stone stands on; tall ones are those with cover in them)
+    const all = blobs((x, y) => room.solid[y * room.w + x] === 1).filter((b) => b.r <= 48);
+    const isTall = (b) => { for (let y = Math.floor(b.cy - b.r); y <= b.cy + b.r; y++) for (let x = Math.floor(b.cx - b.r); x <= b.cx + b.r; x++) if (room.cover[y * room.w + x]) return true; return false; };
+    const stones = [...all.filter(isTall), ...all.filter((b) => !isTall(b)).slice(0, 1)];
+    let tested = 0, cut = 0, hurtAcross = 0, bad = 0, throughHurt = 0, lowTested = 0, tallTested = 0;
+    for (const b of stones) for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2, u = [Math.cos(a), Math.sin(a)], f = [Math.round(b.cx + u[0] * (b.r + 24)), Math.round(b.cy + u[1] * (b.r + 24))], h = [Math.round(b.cx - u[0] * (b.r + 12)), Math.round(b.cy - u[1] * (b.r + 12))];
+      if (!free(room, f[0], f[1]) || !free(room, h[0], h[1])) continue;
+      const r = charge(seed, h, f); if (r.strike < 0) continue;
+      tested++; if (isTall(b)) tallTested++; else lowTested++; if (r.T.stone) cut++;
+      if (r.hurt > 0 && (r.between || r.gap > 20)) hurtAcross++;
+      if (r.inSolid || r.off > 0.01 || r.broke) bad++;
+      // the control: the same charge with its lane whole goes through the stone and bites the hero the cut lane spared
+      const t = charge(seed, h, f, { through: true }); if (t.hp < hp0 && r.hp === hp0) throughHurt++;
+    }
+    if (tested < 12 || !lowTested || tallTested < 6) problems.push(`seed ${seed}: only ${tested} places round ${stones.length} stones could be stood on (${tallTested} by tall ones, ${lowTested} by a low one), so the ring is untested`);
+    if (hurtAcross) problems.push(`seed ${seed}: from ${hurtAcross} of ${tested} places round the stones the hero was bitten with something solid between them, or from more than 20 px`);
+    if (bad) problems.push(`seed ${seed}: from ${bad} of ${tested} places the body was in a solid, off its lane, or a rule was broken`);
+    if (!throughHurt) problems.push(`seed ${seed}: with the lanes put back to their whole length no hero behind a stone was bitten, so the ring proves nothing`);
+
+    // ---- a cut after the lock shoves the body: toward stone, it is never put in one
+    let shoved = null;
+    for (let fy = 70; fy <= 190 && !shoved; fy += 4) for (let fx = 40; fx <= room.w - 40 && !shoved; fx += 4) {
+      if (!free(room, fx, fy)) continue;
+      for (let k = 0; k < 16 && !shoved; k++) {
+        // p: the way the cut pushes, from the hero through the animal, with stone 3 to 8 px behind it
+        const a = (k / 16) * Math.PI * 2, p = [Math.cos(a), Math.sin(a)], h = [Math.round(fx - p[0] * 22), Math.round(fy - p[1] * 22)];
+        let stone = false; for (let d = 3; d <= 8; d++) if (so(Math.round(fx + p[0] * d), Math.round(fy + p[1] * d))) stone = true;
+        if (!stone || !free(room, h[0], h[1])) continue;
+        const r = charge(seed, h, [fx, fy], { facing: facingOf(p[0], p[1]), input: (t, S, e) => ({ axis: { x: 0, y: 0 }, attack: e.state === 'tele' && e.t === A.lock + 2 }) });
+        if (r.shrugged) shoved = { h, f: [fx, fy], r };
+      }
+    }
+    if (!shoved) problems.push(`seed ${seed}: no place found from which a cut after the lock shoves the animal toward stone, so that case is untested`);
+    else if (shoved.r.inSolid || shoved.r.off > 0.01 || shoved.r.broke || shoved.r.hp !== hp0 - bite) problems.push(`seed ${seed}: cut from ${shoved.h} after its lock, the animal at ${shoved.f} was in a solid on ${shoved.r.inSolid} ticks and up to ${shoved.r.off.toFixed(1)} px off its lane; ${shoved.r.broke} rules broken; the hero in its lane is on ${shoved.r.hp}`);
+
+    // ---- where the head stops, in the drawing: square into tall stone, each facing that has such a stone
+    const bufs = new Map(), bufOf = (kind, anim, frame, facing, wall = 0) => { const key = `${anim}:${frame}:${facing}:${wall}`; let buf = bufs.get(key); if (!buf) { buf = bakeArt('mictlan.centipede', { anim, frame, facing, wall }, 1); bufs.set(key, buf); } return buf; };
+    let faces = 0, worst = -99, worstPlain = 99, where = '', held = 0, lay = 0;
+    for (let f = 0; f < 8; f++) {
+      const a = (f * Math.PI) / 4, d = [Math.sin(a), Math.cos(a)]; let from = null;
+      for (let y = 60; y < room.h - 12 && !from; y += 2) for (let x = 24; x < room.w - 24 && !from; x += 2) {
+        if (!free(room, x, y)) continue;
+        let face = -1; for (let k = 1; k <= 56; k++) { const px = Math.round(x + d[0] * k), py = Math.round(y + d[1] * k); if (so(px, py)) { face = room.cover[py * room.w + px] ? k : -1; break; } }
+        if (face < 20 || face > 50) continue;
+        if ([-4, 4].every((side) => { for (let k = face - 3; k <= face + 3; k++) if (so(Math.round(x + d[0] * k - d[1] * side), Math.round(y + d[1] * k + d[0] * side))) return true; return false; })) from = [x, y];
+      }
+      if (!from) continue;
+      faces++;
+      let past = -99, pastPlain = -99;
+      const each = (e, T, so2) => {
+        let face = 0; while (face < 120 && !so2(Math.round(T.x + T.dir[0] * (face + 1)), Math.round(T.y + T.dir[1] * (face + 1)))) face++;
+        const reach = (anim, frame, wall) => { const buf = bufOf('centipede', anim, frame, e.facing, wall), x0 = Math.round(e.x) - size.ox, y0 = Math.round(e.y) - size.oy; let m = -99; for (let v = 0; v < buf.h; v++) for (let w = 0; w < buf.w; w++) if (buf.covered(w, v)) m = Math.max(m, (x0 + w + 0.5 - T.x) * T.dir[0] + (y0 + v + 0.5 + buf.heightAt(w, v) - T.y) * T.dir[1] - face); return m; };
+        const [anim, frame, wall] = enemyDrawing(e, bufOf), [pa, pf] = enemyDrawing(e);
+        const got = reach(anim, frame, wall); if (got > past) { past = got; if (got > worst) where = `seed ${seed} facing ${f} from ${from}, ${e.state} tick ${e.t}, ${anim}[${frame}] wall ${wall}`; }
+        pastPlain = Math.max(pastPlain, reach(pa, pf, 0));
+        if (e.state === 'recover' && e.t < 8 && anim === 'strike' && wall > 0) held++;
+        if (e.state === 'recover' && e.t >= 8 && anim === 'recover' && wall > 0) lay++;
+      };
+      const hold = [from[0] + d[0] * 60, from[1] + d[1] * 60];
+      charge(seed, hold, from, { hold, each, rest: A.recovery - 1, ticks: 240 });
+      worst = Math.max(worst, past); worstPlain = Math.min(worstPlain, pastPlain);
+    }
+    if (faces < 5) problems.push(`seed ${seed}: tall stone to lunge square into was found for only ${faces} of the 8 facings, so the drawing is untested`);
+    else {
+      if (worst > 2) problems.push(`seed ${seed}: a pixel of the animal stands ${worst.toFixed(1)} px past the stone's face (${where})`);
+      if (worstPlain <= 2) problems.push(`seed ${seed}: with the plain drawings the head is at most ${worstPlain.toFixed(1)} px past the face somewhere, so the drawing case proves nothing`);
+      if (held < faces * 7 || lay < faces * 20) problems.push(`seed ${seed}: against the stone the bunched strike was held for ${held} recovery ticks and the body lay along it for ${lay}, over ${faces} lunges`);
+    }
+    said.push(`seed ${seed}: from ${tested} places round ${stones.length} stones (${cut} lanes cut short) nothing is bitten across a stone (whole, ${throughHurt} are); shoved toward stone after its lock it is never in one; square into tall stone from ${faces} facings the furthest pixel is ${worst.toFixed(1)} px past the face (${worstPlain.toFixed(1)} at the least with the plain drawings)`);
+  }
+  result('path', !problems.length, problems.length ? problems.join('; ') : `${said.join('; ')}`);
 }
 
 if (failed) { console.log(`\n${failed} check(s) failed`); process.exit(1); }
