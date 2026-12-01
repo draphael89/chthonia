@@ -34,22 +34,57 @@ void main() {
 
 const FS_GBUFFER = `#version 300 es
 precision highp float; precision highp int;
-uniform sampler2D u_color, u_data, u_aux;
-uniform ivec2 u_origin, u_size, u_cam;
-uniform int u_th, u_id;
+uniform sampler2D u_color, u_data, u_aux, u_extra, u_layerAux;
+uniform ivec2 u_origin, u_size, u_cam, u_layerSize;
+uniform int u_th, u_id, u_baseY, u_reflect;
+uniform bool u_hasExtra;
+uniform float u_sway, u_time, u_flash;
 layout(location = 0) out vec4 o_color;
 layout(location = 1) out vec4 o_data;
 layout(location = 2) out vec4 o_aux;
+layout(location = 3) out vec4 o_extra;
 void main() {
   ivec2 screen = ivec2(int(gl_FragCoord.x), u_th - 1 - int(gl_FragCoord.y));
-  ivec2 local = screen + u_cam - u_origin;
-  if (any(lessThan(local, ivec2(0))) || any(greaterThanEqual(local, u_size))) discard;
+  ivec2 world = screen + u_cam;
+  ivec2 local = world - u_origin;
+  if (local.y < 0 || local.y >= u_size.y || ((u_sway <= 0.0) && (local.x < 0 || local.x >= u_size.x))) discard;
+  if (u_reflect == 1) {
+    // a mirror image in the water: upside down, and each row slipped sideways by the ripples
+    local.y = u_size.y - 1 - local.y;
+    local.x += int(round(sin(float(world.y) * 1.7 + u_time * 2.3) * 1.2));
+    if (local.x < 0 || local.x >= u_size.x) discard;
+  }
+  if (u_sway > 0.0) {
+    // wind: each row leans a whole pixel or two more the higher it stands above the root
+    float hgt = float(u_baseY - local.y);
+    if (hgt > 1.0) {
+      float lean = (sin(u_time * 1.7 + float(u_origin.x) * 0.09) * 0.6 + 0.6) * u_sway * hgt / 11.0;
+      local.x -= int(round(lean));
+      if (local.x < 0 || local.x >= u_size.x) discard;
+    }
+  }
+  if (local.x < 0 || local.x >= u_size.x) discard;
   vec4 c = texelFetch(u_color, local, 0);
   if (c.a < 0.5) discard;
-  o_color = c;
-  o_data = texelFetch(u_data, local, 0);
+  vec4 d = texelFetch(u_data, local, 0);
+  if (u_reflect == 1) {
+    // only where there is water under it, with gaps: a broken reflection, darker and colder
+    if (any(lessThan(world, ivec2(0))) || any(greaterThanEqual(world, u_layerSize))) discard;
+    vec4 la = texelFetch(u_layerAux, world, 0);
+    if (int(la.g * 255.0 + 0.5) != 1) discard;
+    if (((world.y + int(u_time * 2.0)) % 3) == 0) discard;
+    o_color = vec4(c.rgb * vec3(0.4, 0.5, 0.62), 1.0);
+    o_data = vec4(0.0, d.g * 0.45, 0.5, 0.5);
+    o_aux = vec4(la.r, la.g, 0.0, la.a);
+    o_extra = vec4(0.502, 0.502, 0.0, 0.0);
+    return;
+  }
+  // a struck thing goes white for a few ticks: the oldest way to say a hit landed
+  o_color = vec4(mix(c.rgb, vec3(1.0), u_flash), 1.0);
+  o_data = vec4(d.r, max(d.g, u_flash), d.b, d.a);
   vec4 a = texelFetch(u_aux, local, 0);
   o_aux = vec4(a.r, a.g, float(u_id) / 255.0, a.a);
+  o_extra = u_hasExtra ? texelFetch(u_extra, local, 0) : vec4(0.502, 0.502, 0.0, 0.0);
 }`;
 
 // Occluders. Static ones come from the room's baked map (r = height, g = id); a moving actor
@@ -81,7 +116,7 @@ void main() {
 
 const FS_LIGHT = `#version 300 es
 precision highp float; precision highp int;
-uniform sampler2D u_color, u_data, u_aux, u_occ;
+uniform sampler2D u_color, u_data, u_aux, u_occ, u_extra;
 uniform int u_th, u_view, u_n, u_margin;
 uniform ivec2 u_cam, u_occSize;
 uniform vec3 u_ambient, u_void, u_fillDir, u_fillCol, u_mistCol;
@@ -166,6 +201,11 @@ void main() {
   }
   vec3 N = vec3(nxy, sqrt(max(0.0, 1.0 - dot(nxy, nxy))));
   vec3 P = vec3(p.x, p.y + h, h);                              // the surface point: on the ground under the pixel, raised by its height
+  // Open ground is lit in plates: every pixel of a patch takes its light from the patch's
+  // centre, so firelight steps from plate to plate along the ground's own seams, never in rings.
+  bool ground = !empty && floor(a.b * 255.0 + 0.5) == 0.0 && int(a.g * 255.0 + 0.5) != 1;
+  vec2 cell = ground ? texelFetch(u_extra, q, 0).rg * 255.0 - 128.0 : vec2(0.0);
+  vec3 Pl = vec3(P.xy + cell, ground ? 0.0 : P.z);
   vec3 V = normalize(vec3(0.0, 0.62, 0.78));                   // toward the viewer: south and up
 
   // contact shade: ground next to something tall sits in its skirt of shadow
@@ -189,7 +229,7 @@ void main() {
     if (i >= u_n) break;
     vec4 lp = u_lpos[i];
     vec3 Lp = vec3(lp.xy, lp.z);
-    vec3 dv = Lp - P;
+    vec3 dv = Lp - Pl;
     float r2 = lp.w * lp.w, d2 = dot(dv.xy, dv.xy);
     // the flame's own halo, in the air around it: screen distance from where the light is drawn
     if (u_fxGlow && u_lcol[i].a > 0.0) {
@@ -234,15 +274,12 @@ void main() {
       }
     }
   }
-  // the ground's light is ragged, not ruled: a slow world-anchored grain breaks every band edge
-  bool ground = !empty && id == 0.0 && mat != 1;
-  // Firelight on open ground is drawn in flat pools, the way a pixel artist paints it: a few
-  // levels, each one a shape, their edges wandering with the ground instead of ruled as rings.
+  // Three warm levels on the ground, and the brightest stays below the hero's hood: the floor
+  // may glow, but it never outshines the actor standing on it.
   if (ground) {
     float m = max(max(L.r, L.g), L.b);
-    float wob = (vnoise(world * 0.034) - 0.5) * 0.4 + (vnoise(world * 0.15 + 9.0) - 0.5) * 0.1;
-    float lv = m * (1.0 + wob);
-    if (lv >= 0.66) L *= (lv < 1.2 ? 0.95 : lv < 2.15 ? 1.6 : 2.7) / max(m, 1e-3);
+    float lv = m * (0.95 + 0.1 * hash(ivec2(floor(world + cell))));
+    if (lv >= 0.66) L *= (lv < 1.15 ? 0.92 : lv < 1.9 ? 1.38 : 1.9) / max(m, 1e-3);
   }
   if (empty) L = vec3(1.0);
   vec3 col = albedo * shoulder(L) + spec;
@@ -302,9 +339,10 @@ void main() {
 // reserved danger hue reaches the screen.
 const FS_OVERLAY = `#version 300 es
 precision highp float; precision highp int;
-uniform sampler2D u_color;
+uniform sampler2D u_color, u_aux;
 uniform ivec2 u_origin, u_size, u_cam;
 uniform int u_th;
+uniform bool u_groundOnly;
 out vec4 o;
 void main() {
   ivec2 screen = ivec2(int(gl_FragCoord.x), u_th - 1 - int(gl_FragCoord.y));
@@ -312,6 +350,8 @@ void main() {
   if (any(lessThan(local, ivec2(0))) || any(greaterThanEqual(local, u_size))) discard;
   vec4 c = texelFetch(u_color, local, 0);
   if (c.a < 0.5) discard;
+  // a telegraph is painted on the ground: anything standing there stays in front of it
+  if (u_groundOnly && floor(texelFetch(u_aux, ivec2(gl_FragCoord.xy), 0).b * 255.0 + 0.5) != 0.0) discard;
   o = vec4(c.rgb, 1.0);
 }`;
 
@@ -386,8 +426,8 @@ export function createRenderer(canvas, opts = {}) {
   }
   const rgba8 = (w, h, data = null) => tex2d(w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, data);
 
-  const gAlbedo = rgba8(VIEW_W, VIEW_H), gData = rgba8(VIEW_W, VIEW_H), gAux = rgba8(VIEW_W, VIEW_H);
-  const fbG = target([gAlbedo, gData, gAux]);
+  const gAlbedo = rgba8(VIEW_W, VIEW_H), gData = rgba8(VIEW_W, VIEW_H), gAux = rgba8(VIEW_W, VIEW_H), gExtra = rgba8(VIEW_W, VIEW_H);
+  const fbG = target([gAlbedo, gData, gAux, gExtra]);
   const occTex = rgba8(OCC_W, OCC_H);
   const fbOcc = target([occTex]);
   // lit colour can exceed 1 (the shoulder reaches 1.6); without float targets store it halved
@@ -408,12 +448,13 @@ export function createRenderer(canvas, opts = {}) {
 
   /** texture set for a PixelBuf */
   function upload(buf, prev) {
-    if (prev && prev.w === buf.w && prev.h === buf.h) {
-      for (const [t, d] of [[prev.color, buf.color], [prev.data, buf.data], [prev.aux, buf.aux]]) { gl.bindTexture(gl.TEXTURE_2D, t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, buf.w, buf.h, gl.RGBA, gl.UNSIGNED_BYTE, d); }
+    const planes = (t) => [[t.color, buf.color], [t.data, buf.data], [t.aux, buf.aux], ...(buf.extra && t.extra ? [[t.extra, buf.extra]] : [])];
+    if (prev && prev.w === buf.w && prev.h === buf.h && !!prev.extra === !!buf.extra) {
+      for (const [t, d] of planes(prev)) { gl.bindTexture(gl.TEXTURE_2D, t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, buf.w, buf.h, gl.RGBA, gl.UNSIGNED_BYTE, d); }
       return prev;
     }
-    if (prev) { gl.deleteTexture(prev.color); gl.deleteTexture(prev.data); gl.deleteTexture(prev.aux); }
-    return { w: buf.w, h: buf.h, color: rgba8(buf.w, buf.h, buf.color), data: rgba8(buf.w, buf.h, buf.data), aux: rgba8(buf.w, buf.h, buf.aux) };
+    if (prev) for (const k of ['color', 'data', 'aux', 'extra']) if (prev[k]) gl.deleteTexture(prev[k]);
+    return { w: buf.w, h: buf.h, color: rgba8(buf.w, buf.h, buf.color), data: rgba8(buf.w, buf.h, buf.data), aux: rgba8(buf.w, buf.h, buf.aux), extra: buf.extra ? rgba8(buf.w, buf.h, buf.extra) : null };
   }
 
   let layer = null, occLayer = null;
@@ -451,7 +492,7 @@ export function createRenderer(canvas, opts = {}) {
 
     /** a sprite's texture set; call update() when its pixels change */
     createSprite(buf) {
-      const s = { tex: upload(buf, null), update(b) { s.tex = upload(b, s.tex); }, dispose() { gl.deleteTexture(s.tex.color); gl.deleteTexture(s.tex.data); gl.deleteTexture(s.tex.aux); live.delete(s); } };
+      const s = { tex: upload(buf, null), update(b) { s.tex = upload(b, s.tex); }, dispose() { for (const k of ['color', 'data', 'aux', 'extra']) if (s.tex[k]) gl.deleteTexture(s.tex[k]); live.delete(s); } };
       live.add(s);
       return s;
     },
@@ -459,8 +500,9 @@ export function createRenderer(canvas, opts = {}) {
 
     /**
      * @param {{ cam: { x: number, y: number }, time: number,
-     *   sprites: Array<{ sprite: any, x: number, y: number, id?: number }>,
-     *   overlays?: Array<{ sprite: any, x: number, y: number }>,
+     *   sprites: Array<{ sprite: any, x: number, y: number, id?: number, sway?: number, baseY?: number, flash?: number }>,
+     *   reflections?: Array<{ sprite: any, x: number, y: number }>,   mirror images, drawn only onto water
+     *   overlays?: Array<{ sprite: any, x: number, y: number, groundOnly?: boolean }>,
      *   casters?: Array<{ x: number, y: number, rx: number, ry: number, h: number, id: number }>,
      *   lights: Array<{ x: number, y: number, z: number, radius: number, color: number, intensity: number, glow?: number }>,
      *   ambient: number[], fill?: { dir: number[], color: number[] }, mist?: { amount: number, top: number, color: number[], waterline: number },
@@ -480,21 +522,35 @@ export function createRenderer(canvas, opts = {}) {
       gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
       gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0.5, 0.5]);
       gl.clearBufferfv(gl.COLOR, 2, [0, 0, 0, 0]);
+      gl.clearBufferfv(gl.COLOR, 3, [0.502, 0.502, 0, 0]);
       gl.useProgram(P.gbuffer.p);
       gl.uniform2i(P.gbuffer.u.u_cam, cam.x, cam.y);
       gl.uniform1i(P.gbuffer.u.u_th, VIEW_H);
-      const draw = (prog, tex, x, y, id = 0) => {
-        const sx = x - cam.x, sy = y - cam.y;
+      gl.uniform1f(P.gbuffer.u.u_time, f.time ?? 0);
+      if (layer) { bind(P.gbuffer, 4, 'u_layerAux', layer.aux); gl.uniform2i(P.gbuffer.u.u_layerSize, layer.w, layer.h); }
+      /** o: { id, sway (0..1 strength), baseY (sprite-local row of its root), reflect (bool) } */
+      const draw = (prog, tex, x, y, o = {}) => {
+        const sx = x - cam.x, sy = y - cam.y, pad = o.sway ? 4 : 0;
         if (sx >= VIEW_W || sy >= VIEW_H || sx + tex.w <= 0 || sy + tex.h <= 0) return;
         bind(prog, 0, 'u_color', tex.color);
-        if (prog === P.gbuffer) { bind(prog, 1, 'u_data', tex.data); bind(prog, 2, 'u_aux', tex.aux); gl.uniform1i(prog.u.u_id, id); }
+        if (prog === P.gbuffer) {
+          bind(prog, 1, 'u_data', tex.data); bind(prog, 2, 'u_aux', tex.aux); bind(prog, 3, 'u_extra', tex.extra ?? tex.aux);
+          gl.uniform1i(prog.u.u_hasExtra, tex.extra ? 1 : 0);
+          gl.uniform1i(prog.u.u_id, o.id ?? 0);
+          gl.uniform1f(prog.u.u_sway, o.sway ?? 0); gl.uniform1i(prog.u.u_baseY, o.baseY ?? tex.h);
+          gl.uniform1i(prog.u.u_reflect, o.reflect ? 1 : 0);
+          gl.uniform1f(prog.u.u_flash, o.flash ?? 0);
+        }
         gl.uniform2i(prog.u.u_origin, x, y); gl.uniform2i(prog.u.u_size, tex.w, tex.h);
-        setRect(prog, Math.max(0, sx), Math.max(0, sy), Math.min(VIEW_W, sx + tex.w) - Math.max(0, sx), Math.min(VIEW_H, sy + tex.h) - Math.max(0, sy), VIEW_W, VIEW_H);
+        const x0 = Math.max(0, sx - pad), x1 = Math.min(VIEW_W, sx + tex.w + pad);
+        setRect(prog, x0, Math.max(0, sy), x1 - x0, Math.min(VIEW_H, sy + tex.h) - Math.max(0, sy), VIEW_W, VIEW_H);
         gl.drawArrays(gl.TRIANGLES, 0, 6); stats.drawCalls++;
       };
-      if (layer) draw(P.gbuffer, layer, 0, 0, 0);
+      if (layer) draw(P.gbuffer, layer, 0, 0);
+      // reflections go straight onto the water, under everything that stands
+      for (const s of f.reflections ?? []) draw(P.gbuffer, s.sprite.tex, Math.round(s.x), Math.round(s.y), { reflect: true });
       stats.sprites = 0;
-      for (const s of f.sprites) { draw(P.gbuffer, s.sprite.tex, Math.round(s.x), Math.round(s.y), s.id ?? 0); stats.sprites++; }
+      for (const s of f.sprites) { draw(P.gbuffer, s.sprite.tex, Math.round(s.x), Math.round(s.y), s); stats.sprites++; }
 
       // 2. occluders
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbOcc);
@@ -524,7 +580,7 @@ export function createRenderer(canvas, opts = {}) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbLit);
       gl.viewport(0, 0, VIEW_W, VIEW_H);
       gl.useProgram(P.light.p);
-      bind(P.light, 0, 'u_color', gAlbedo); bind(P.light, 1, 'u_data', gData); bind(P.light, 2, 'u_aux', gAux); bind(P.light, 3, 'u_occ', occTex);
+      bind(P.light, 0, 'u_color', gAlbedo); bind(P.light, 1, 'u_data', gData); bind(P.light, 2, 'u_aux', gAux); bind(P.light, 3, 'u_occ', occTex); bind(P.light, 4, 'u_extra', gExtra);
       pos.fill(0); col.fill(0); own.fill(-1);
       const lights = f.lights.slice(0, MAX_LIGHTS);
       lights.forEach((l, i) => {
@@ -579,7 +635,8 @@ export function createRenderer(canvas, opts = {}) {
         gl.useProgram(P.overlay.p);
         gl.uniform2i(P.overlay.u.u_cam, cam.x, cam.y);
         gl.uniform1i(P.overlay.u.u_th, VIEW_H);
-        for (const s of f.overlays) draw(P.overlay, s.sprite.tex, Math.round(s.x), Math.round(s.y));
+        bind(P.overlay, 1, 'u_aux', gAux);
+        for (const s of f.overlays) { gl.uniform1i(P.overlay.u.u_groundOnly, s.groundOnly ? 1 : 0); draw(P.overlay, s.sprite.tex, Math.round(s.x), Math.round(s.y)); }
       }
 
       // 6. present: largest whole-number scale that fits, centred

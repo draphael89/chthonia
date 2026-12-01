@@ -1,0 +1,152 @@
+// The creatures of the death lord, as state machines. Each one is slow to commit and plain
+// about it: it takes a token, shows exactly what it will hit and when (the telegraph), does
+// it, and then stands open for long enough to be punished. Numbers live in tuning.js.
+// DOM-free and deterministic: the page and the bots run the same code.
+
+import { ENEMIES, TOKENS } from './tuning.js';
+import { telegraphAt } from './telegraph.js';
+
+const TAU = Math.PI * 2;
+const unit = (x, y) => { const l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
+/** 8-way facing (0 = south, 2 = east, 4 = north, 6 = west) for a direction on the ground */
+export const facingOf = (x, y) => ((Math.round(Math.atan2(x, y) / (Math.PI / 4)) % 8) + 8) % 8;
+
+/** @returns a new enemy of `kind` at (x, y) */
+export function spawnEnemy(id, kind, x, y, rng) {
+  const d = ENEMIES[kind];
+  return {
+    id, kind, x, y, px: x, py: y, z: d.hover ?? 0, pz: d.hover ?? 0, vx: 0, vy: 0, facing: 0, hp: d.hp,
+    state: 'spawn', t: 0, age: 0, flash: 0, token: false, cooldown: rng.int(20, 70),
+    strafe: rng.chance(0.5) ? 1 : -1, strafeT: rng.int(50, 120),
+    /** the attack in progress: its drawn shape, when it locked, and whether it has landed */
+    tele: null, landed: false, dead: 0,
+  };
+}
+
+/** the shape an enemy's attack will hit, from where it stands toward a direction or point */
+function shapeFor(e, d, dir, at) {
+  const a = d.attack;
+  if (a.shape === 'circle') return { shape: 'circle', x: at[0], y: at[1], r: a.r };
+  if (a.shape === 'line') return { shape: 'line', x: e.x, y: e.y, dir, reach: a.reach, width: a.width };
+  return { shape: 'cone', x: e.x, y: e.y, dir, reach: a.reach, half: (a.half * Math.PI) / 180 };
+}
+
+/**
+ * Advance one enemy by one tick.
+ * @param {ReturnType<typeof spawnEnemy>} e
+ * @param {{ tick: number, hero: { x: number, y: number }, heroOpen: boolean, tokens: { max: number, held: Set<number>, lastStart: number },
+ *   rng: any, solidAt: (x: number, y: number) => boolean, bounds: { w: number, h: number }, emit: (ev: any) => void,
+ *   hitHero: (e: any, from: number[]) => void }} w
+ */
+export function updateEnemy(e, w) {
+  const d = ENEMIES[e.kind], a = d.attack;
+  e.px = e.x; e.py = e.y; e.pz = e.z; e.t++; e.age++;
+  if (e.flash > 0) e.flash--;
+  const hx = w.hero.x - e.x, hy = w.hero.y - e.y, dist = Math.hypot(hx, hy), toHero = unit(hx, hy);
+  const release = () => { if (e.token) { e.token = false; w.tokens.held.delete(e.id); } };
+  const go = (state) => { e.state = state; e.t = 0; };
+  const move = (dx, dy) => {
+    // knockback and walking both stop at anything solid; a flier only stops at the room's edge
+    for (const [mx, my] of [[dx, 0], [0, dy]]) {
+      const nx = e.x + mx, ny = e.y + my;
+      const blocked = nx < 8 || ny < 4 || nx > w.bounds.w - 8 || ny > w.bounds.h - 6 || (!d.flies && (w.solidAt(Math.round(nx + Math.sign(mx) * d.r * 0.6), Math.round(ny)) || w.solidAt(Math.round(nx), Math.round(ny + Math.sign(my) * d.r * 0.4))));
+      if (!blocked) { e.x = nx; e.y = ny; }
+    }
+  };
+  // whatever else is happening, a shove carries through and dies away
+  if (e.vx || e.vy) { move(e.vx, e.vy); e.vx *= 0.78; e.vy *= 0.78; if (Math.abs(e.vx) + Math.abs(e.vy) < 0.15) e.vx = e.vy = 0; }
+
+  if (e.state === 'dead') { e.dead++; return; }
+  if (e.state === 'spawn') { if (e.t >= d.spawn) go('idle'); return; }
+  if (e.state === 'stagger') { if (e.t >= d.stagger) { go('idle'); e.cooldown = 30; } return; }
+
+  if (e.state === 'idle') {
+    if (dist > 1) e.facing = facingOf(toHero[0], toHero[1]);
+    if (e.cooldown > 0) e.cooldown--;
+    // hold a preferred distance and circle, so the ones waiting their turn are still alive on screen
+    const [near, far] = d.band, sp = d.speed / 60;
+    if (--e.strafeT <= 0) { e.strafe = -e.strafe; e.strafeT = w.rng.int(60, 150); }
+    let mx = 0, my = 0;
+    if (dist > far) { mx = toHero[0]; my = toHero[1]; }
+    else if (dist < near) { mx = -toHero[0] * 0.7; my = -toHero[1] * 0.7; }
+    else { mx = -toHero[1] * e.strafe * 0.55; my = toHero[0] * e.strafe * 0.55; }
+    move(mx * sp, my * sp);
+    if (d.hover) e.z += (d.hover - e.z) * 0.12;
+    // take a turn: only with a token, only when in range, never two starts on top of each other
+    const free = w.tokens.held.size < w.tokens.max && w.tick - w.tokens.lastStart >= TOKENS.gap;
+    if (free && w.heroOpen && e.cooldown === 0 && e.age >= TOKENS.fresh && dist <= a.range) {
+      e.token = true; w.tokens.held.add(e.id); w.tokens.lastStart = w.tick;
+      e.tele = { ...shapeFor(e, d, toHero, [w.hero.x, w.hero.y]), progress: 0, locked: false, lockTick: -1, start: w.tick };
+      e.landed = false; go('tele'); w.emit({ type: 'tele', id: e.id, kind: e.kind, x: e.x, y: e.y });
+    }
+    return;
+  }
+
+  if (e.state === 'tele') {
+    // until the lock it follows the hero, so standing still is never safe; after it, the shape is a promise
+    if (e.t <= a.lock) {
+      if (dist > 1) e.facing = facingOf(toHero[0], toHero[1]);
+      Object.assign(e.tele, shapeFor(e, d, toHero, [w.hero.x, w.hero.y]));
+      if (e.t === a.lock) { e.tele.locked = true; e.tele.lockTick = w.tick; }
+    }
+    if (a.shape === 'circle') {                                      // the diver climbs over its mark
+      e.x += (e.tele.x - e.x) * 0.1; e.y += (e.tele.y - e.y) * 0.1; e.z += ((d.hover ?? 0) * 1.5 - e.z) * 0.1;
+    }
+    e.tele.progress = Math.min(1, e.t / a.telegraph);
+    e.tele.flash = a.telegraph - e.t <= 4;
+    if (e.t >= a.telegraph) { go('active'); w.emit({ type: 'strike', id: e.id, kind: e.kind, x: e.x, y: e.y }); }
+    return;
+  }
+
+  if (e.state === 'active') {
+    const T = e.tele;
+    if (a.shape === 'line') {                                        // the lunge: the body travels the drawn line
+      const step = a.reach / a.active;
+      move(T.dir[0] * step, T.dir[1] * step);
+    } else if (a.shape === 'circle') {
+      e.x = T.x; e.y = T.y; e.z = Math.max(0, e.z - (d.hover ?? 0) * 1.5 / Math.max(1, a.active - 2));
+    }
+    // it hurts only inside the shape that was drawn, and only once
+    if (!e.landed && telegraphAt(T, w.hero.x, w.hero.y) >= 0 && (a.shape !== 'line' || Math.hypot(w.hero.x - e.x, w.hero.y - e.y) <= a.width / 2 + 6) && (a.shape !== 'circle' || e.t >= a.active - 2)) {
+      e.landed = true; w.hitHero(e, a.shape === 'circle' ? [T.x, T.y] : [e.px, e.py]);
+    }
+    if (e.t >= a.active) { release(); e.tele = null; go('recover'); if (a.shape === 'circle') e.z = 0; }
+    return;
+  }
+
+  if (e.state === 'recover') {                                       // open: it cannot move, turn or attack
+    if (e.t >= a.recovery) { go('idle'); e.cooldown = w.rng.int(40, 90); }
+  }
+}
+
+/**
+ * A blow from the hero. Returns true if it killed.
+ * @param {ReturnType<typeof spawnEnemy>} e @param {{ damage: number, knockback: number }} hit @param {number[]} dir
+ */
+export function strikeEnemy(e, hit, dir, w) {
+  const d = ENEMIES[e.kind];
+  if (e.state === 'dead' || e.state === 'spawn') return false;
+  const open = e.state === 'recover' || e.state === 'stagger';
+  e.hp -= hit.damage * (open ? d.openBonus ?? 1 : 1);
+  e.flash = 4;
+  const heavy = hit.damage >= d.poise, k = (heavy ? 1 : 0.5) * hit.knockback * 0.24;
+  e.vx += dir[0] * k; e.vy += dir[1] * k;
+  if (e.hp <= 0) {
+    if (e.token) { e.token = false; w.tokens.held.delete(e.id); }
+    e.tele = null; e.state = 'dead'; e.t = 0; e.dead = 0;
+    return true;
+  }
+  // only a blow at least as heavy as its poise breaks an attack it has begun
+  if (heavy && e.state === 'tele') { if (e.token) { e.token = false; w.tokens.held.delete(e.id); } e.tele = null; e.state = 'stagger'; e.t = 0; }
+  return false;
+}
+
+/** does the hero's swing (a sector at their feet) reach this enemy's body? */
+export function arcHits(hero, facingDir, reach, halfDeg, e) {
+  const d = ENEMIES[e.kind], dx = e.x - hero.x, dy = e.y - hero.y, dist = Math.hypot(dx, dy);
+  if (dist - d.r > reach) return false;
+  if (dist < d.r + 2) return true;
+  const ang = Math.acos(Math.max(-1, Math.min(1, (dx * facingDir.x + dy * facingDir.y) / dist)));
+  return ang <= (halfDeg * Math.PI) / 180 + Math.asin(Math.min(1, d.r / dist));
+}
+void TAU;

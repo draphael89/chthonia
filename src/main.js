@@ -38,7 +38,7 @@ try {
   const game = createGame({
     canvas: /** @type {HTMLCanvasElement} */ (document.getElementById('game')),
     seed, view: q.get('view') ?? undefined, paused: flag('paused'), scale: num('scale'), res,
-    lightGain: num('lightgain'), lightRadius: num('lightradius'), dither: num('dither'), fx,
+    lightGain: num('lightgain'), lightRadius: num('lightradius'), dither: num('dither'), fx, mute: flag('mute'),
     ambient: (() => { const a = (q.get('ambient') ?? '').split(',').map(Number); return a.length === 3 && a.every((v) => Number.isFinite(v) && v >= 0) ? a : undefined; })(),
     onStatus: (s) => { if (hud) hud.textContent = `seed ${s.seed}  ·  ${s.state}`; },
   });

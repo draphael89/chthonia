@@ -103,6 +103,7 @@ registerArt({
 registerArt({
   id: 'mictlan.thornbrush',
   kind: 'prop',
+  sway: 0.3,
   size: { w: 44, h: 36 },
   anchor: { x: 22, y: 32 },
   params: { size: 1, dark: false },
@@ -131,6 +132,7 @@ registerArt({
 registerArt({
   id: 'mictlan.reeds',
   kind: 'prop',
+  sway: 1,
   size: { w: 26, h: 34 },
   anchor: { x: 13, y: 31 },
   params: { tall: false },
@@ -159,6 +161,28 @@ registerArt({
   },
 });
 
+// ---- dry tufts ---------------------------------------------------------------------------------
+// Low dry growth for the top of the shelf and the edges of the path: a few short dark blades.
+registerArt({
+  id: 'mictlan.tuft',
+  kind: 'prop',
+  size: { w: 12, h: 12 },
+  anchor: { x: 6, y: 10 },
+  sway: 0.8,
+  params: { size: 0 },
+  variants: [{ size: 0 }, { size: 1 }],
+  notes: 'A tuft of dry grass. Read: three to five short blades from one root, dark, one paler tip.',
+  bake(p, rng) {
+    const b = new PixelBuf(12, 12), n = 3 + p.size * 2;
+    for (let i = 0; i < n; i++) {
+      const lean = (i - (n - 1) / 2) * 1.5 + rng.range(-0.6, 0.6), hh = (4 + p.size * 2) * rng.range(0.7, 1.2), dry = rng.chance(0.35);
+      curve(b, (t) => [6 + lean * t * t, 10 - hh * t], 1.6, 1, (X, Y, t) => ({ c: dry ? R('bone', t > 0.7 ? 2 : 1) : R('reed', t > 0.7 ? 2 : 1), h: hh * t + 1, n: [0, 0.5] }), 5);
+    }
+    selout(b, dark);
+    return b;
+  },
+});
+
 // ---- the offering fire ----------------------------------------------------------------------
 // What the living burned: a stack of split pine on river stones. The flame is its own piece
 // (mictlan.flame) so it can animate without re-baking the pyre.
@@ -169,11 +193,11 @@ registerArt({
   anchor: { x: 20, y: 24 },
   notes: 'A stack of split pine on a ring of stones, burned down in the middle. Read: ring, crossed logs, a bed of embers.',
   cast: { dy: -3, rx: 13, ry: 6, h: 5 },
-  light: () => ({ dx: 0, dy: -3, z: 24, radius: 168, color: 0xffb066, intensity: 2.7, flicker: 0.14, glow: 0.24, embers: 0.22 }),
+  light: () => ({ dx: 0, dy: -3, z: 24, radius: 172, color: 0xffb066, intensity: 2.7, flicker: 0.14, glow: 0.15, embers: 0.22 }),
   bake(p, rng) {
     const b = new PixelBuf(40, 30), cx = 20, cy = 21;
     // ash bed
-    b.ellipse(cx, cy, 13, 6.5, (x, y, u, v) => ({ c: R('stone', (x * 3 + y * 5) % 7 === 0 ? 3 : 2), h: 0.5, n: [0, 0] }));
+    b.ellipse(cx + 1, cy, 10.5, 4.6, (x, y, u, v) => ({ c: R('stone', (x * 3 + y * 5) % 7 === 0 ? 3 : 2), h: 0.5, n: [0, 0] }));
     // ring of stones, back half first
     const ring = [];
     for (let i = 0; i < 11; i++) { const a = (i / 11) * Math.PI * 2 + 0.2; ring.push({ a, x: Math.cos(a) * 12.5, y: Math.sin(a) * 12.5 }); }
@@ -196,7 +220,8 @@ registerArt({
     });
     log(cx - 11, cy - 1, cx + 9, cy - 4); log(cx - 9, cy - 4, cx + 11, cy);
     log(cx - 3, cy + 2, cx + 6, cy - 6);
-    ring.filter((st) => st.y >= 0).forEach(drawStone);
+    // the front of the ring is gone: the fire is open toward whoever comes to it
+    ring.filter((st) => st.y >= 0 && Math.abs(st.x) > 9).forEach(drawStone);
     selout(b, dark);
     return b;
   },
@@ -415,18 +440,39 @@ const DOG_HEAD = [
   [ '..............o.....', '.........ooo.oto....', '.........otoootto...', '.........ottttttoo..', '.........otttettmmo.', '.........ottttmmmno.' ],   // an ear turns
   [ '..........o...o.....', '.........oto.oto....', '.........otoootto...', '.........ottttttoo..', '.........otttdttmmo.', '.........ottttmmmno.' ],   // blink
 ];
+// On its feet, in profile, tail up: what it does when its master reaches the landing.
+const DOG_STAND = (tail) => [
+  '..............o..o..',
+  '.............otootto',
+  tail[0] + '.........ottttto',
+  tail[1] + '.........otettmo',
+  tail[2] + '.........ottmmno',
+  '..otooooooowwwwtooo.',
+  '..otttttttttwwwto...',
+  '..otttttttttttwto...',
+  '..otdttttttttttto...',
+  '..otdooooooootdto...',
+  '..oto.......oto.....',
+  '..oto.......oto.....',
+  '..olo.......olo.....',
+  '..ooo.......ooo.....',
+  '.ssssssssssssssss...',
+];
+const DOG_TAILS = [['.o..', 'oto.', '.oto'], ['..o.', '.oto', '.oto']];
 registerArt({
   id: 'mictlan.dog',
   kind: 'actor',
   size: { w: 22, h: 18 },
   anchor: { x: 10, y: 16 },
   params: { pose: 0 },
-  variants: [{ pose: 0 }, { pose: 1 }, { pose: 2 }],
-  notes: 'The dog that waits on the far bank. Read: a small sitting dog, ears up, the white tuft at its neck, on the ground with its shadow.',
+  // 0-2: sitting (watching, an ear turned, a blink); 3-4: standing, tail one way then the other
+  variants: [{ pose: 0 }, { pose: 1 }, { pose: 2 }, { pose: 3 }, { pose: 4 }],
+  notes: 'The dog that waits on the far bank. Read: a small dog in profile, ears up, the white tuft at its neck; it stands when you reach the landing.',
   cast: { dy: -1, rx: 7, ry: 2, h: 11 },
   bake(p) {
     const b = new PixelBuf(22, 18);
-    grid(b, 1, 1, [...DOG_HEAD[p.pose % DOG_HEAD.length], ...DOG_BODY], DOG_KEY((y) => Math.max(0, 16 - y)));
+    const rows = p.pose >= 3 ? DOG_STAND(DOG_TAILS[(p.pose - 3) % 2]) : [...DOG_HEAD[p.pose % DOG_HEAD.length], ...DOG_BODY];
+    grid(b, 1, 17 - rows.length, rows, DOG_KEY((y) => Math.max(0, 16 - y)));
     return b;
   },
 });

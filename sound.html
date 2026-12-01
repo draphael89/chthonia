@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chthonia sound</title>
+<style>
+  html, body { margin: 0; background: #040306; color: #c7bb9b; font: 13px/1.5 ui-monospace, Menlo, monospace; }
+  main { max-width: 560px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 15px; font-weight: normal; color: #e4dcc0; margin: 0 0 4px; }
+  p { color: #77808d; margin: 0 0 18px; }
+  fieldset { border: 1px solid #2d313d; margin: 0 0 16px; padding: 10px 12px; }
+  legend { color: #9aa2aa; padding: 0 6px; }
+  button { font: inherit; color: #e4dcc0; background: #1f212b; border: 1px solid #404654; padding: 6px 10px; margin: 3px; cursor: pointer; }
+  button:hover { background: #2d313d; }
+  label { display: grid; grid-template-columns: 90px 1fr 40px; align-items: center; gap: 8px; margin: 4px 0; }
+  input[type=range] { width: 100%; }
+  #state { color: #f59a34; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Chthonia: sound check</h1>
+  <p>Everything is synthesised by src/engine/audio.js. Click anything to start the audio. <span id="state">locked</span></p>
+
+  <fieldset><legend>ambience (smoothed every frame)</legend>
+    <label>fire <input id="fire" type="range" min="0" max="1" step="0.01" value="0.6"><output></output></label>
+    <label>river <input id="river" type="range" min="0" max="1" step="0.01" value="0.6"><output></output></label>
+    <label>wind <input id="wind" type="range" min="0" max="1" step="0.01" value="0"><output></output></label>
+  </fieldset>
+
+  <fieldset><legend>one-shots</legend>
+    <div id="shots"></div>
+    <label>gain <input id="gain" type="range" min="0" max="1.5" step="0.05" value="1"><output></output></label>
+    <label>pan <input id="pan" type="range" min="-1" max="1" step="0.05" value="0"><output></output></label>
+    <label>rate <input id="rate" type="range" min="0.5" max="1.5" step="0.05" value="1"><output></output></label>
+    <label>step wet <input id="wet" type="range" min="0" max="1" step="0.05" value="0"><output></output></label>
+    <button id="combo">combo 1-2-3</button>
+  </fieldset>
+
+  <fieldset><legend>master</legend>
+    <label>volume <input id="volume" type="range" min="0" max="1" step="0.01" value="0.8"><output></output></label>
+    <button id="mute">mute</button> <button id="suspend">suspend</button> <button id="resume">resume</button>
+  </fieldset>
+</main>
+<script type="module">
+  import { createAudio } from './src/engine/audio.js';
+
+  const audio = createAudio({ seed: 7, volume: 0.8 });
+  window.__audio = audio;
+  const $ = (id) => document.getElementById(id);
+  const val = (id) => Number($(id).value);
+
+  for (const input of document.querySelectorAll('input[type=range]')) {
+    const out = input.nextElementSibling;
+    const show = () => { out.textContent = Number(input.value).toFixed(2); };
+    input.addEventListener('input', show); show();
+  }
+
+  // Browsers only start audio from a user gesture, exactly as in the game.
+  for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => audio.unlock());
+
+  const names = ['swing1', 'swing2', 'swing3', 'dodge', 'step', 'ember', 'dogStir', 'arrive'];
+  const play = (name) => audio.play(name, { gain: val('gain'), pan: val('pan'), rate: val('rate'), wet: val('wet') });
+  for (const name of names) {
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.addEventListener('click', () => { audio.unlock(); play(name); });
+    $('shots').append(b);
+  }
+  $('combo').addEventListener('click', () => {
+    audio.unlock();
+    [['swing1', 0], ['swing2', 260], ['swing3', 560]].forEach(([n, ms]) => setTimeout(() => play(n), ms));
+  });
+  $('volume').addEventListener('input', () => audio.setVolume(val('volume')));
+  $('mute').addEventListener('click', () => { audio.setMuted(!audio.muted); $('mute').textContent = audio.muted ? 'unmute' : 'mute'; });
+  $('suspend').addEventListener('click', () => audio.suspend());
+  $('resume').addEventListener('click', () => audio.resume());
+  document.addEventListener('visibilitychange', () => (document.hidden ? audio.suspend() : audio.resume()));
+
+  function frame() {
+    audio.ambience({ fire: val('fire'), river: val('river'), wind: val('wind') });
+    $('state').textContent = audio.ready ? 'running' : 'locked: click to start';
+    requestAnimationFrame(frame);
+  }
+  frame();
+</script>
+</body>
+</html>

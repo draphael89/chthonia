@@ -5,6 +5,7 @@
 import { createRenderer, VIEWS, FX } from '../engine/renderer.js';
 import { createInput } from '../engine/input.js';
 import { createLoop, STEP } from '../engine/loop.js';
+import { createAudio } from '../engine/audio.js';
 import { PixelBuf } from '../engine/pixelbuf.js';
 import { createRng, hashInts } from '../engine/rng.js';
 import { RAMPS } from '../engine/palette.js';
@@ -30,13 +31,15 @@ const GHOST_EVERY = 3, GHOST_LIFE = 11;
 
 /**
  * @param {{ canvas: HTMLCanvasElement, seed: number, view?: string, paused?: boolean, scale?: number, res?: { w: number, h: number },
- *   lightGain?: number, lightRadius?: number, ambient?: number[], dither?: number, fx?: Record<string, boolean>,
+ *   lightGain?: number, lightRadius?: number, ambient?: number[], dither?: number, fx?: Record<string, boolean>, mute?: boolean,
  *   onStatus?: (s: { seed: number, state: string }) => void }} o
  */
 export function createGame(o) {
   const renderer = createRenderer(o.canvas, { scale: o.scale, w: o.res?.w, h: o.res?.h, fx: o.fx });
   const VIEW_W = renderer.VIEW_W, VIEW_H = renderer.VIEW_H;
   const input = createInput();
+  // sound is output only: nothing in the simulation ever reads it
+  const audio = createAudio({ seed: o.seed, muted: !!o.mute });
   const player = createPlayer();
   const runSeed = o.seed >>> 0;
   const lightGain = o.lightGain ?? 1, radiusGain = o.lightRadius ?? 1;
@@ -52,6 +55,9 @@ export function createGame(o) {
   /** dodge afterimages: where the hero was, and which drawing */
   let ghosts = [];
   let toBake = 1;
+  /** the dog on the far bank: waits, and rises and comes to the water when you reach the landing */
+  let dog = { state: 'wait', t: 0, ox: 0, oy: 0, greeted: false, away: 0 };
+  let lastStepFrame = -1;
   // embers: light only, so they have their own random stream and never touch the simulation's
   let embers = [], emberRng = createRng(1);
   const fxBuf = new PixelBuf(VIEW_W, VIEW_H);
@@ -63,11 +69,12 @@ export function createGame(o) {
     renderer.setLayer(world.layer);
     renderer.setOccluders(world.occ);
     propSprites = world.sprites.map((s) => ({ ...s, sprite: renderer.createSprite(s.buf), frameSprites: s.frames?.map((f) => renderer.createSprite(f)) }));
-    for (const s of propSprites) if (s.art === 'mictlan.dog') s.dogSprites = [0, 1, 2].map((pose) => renderer.createSprite(bakeArt('mictlan.dog', { pose }, 1)));
+    for (const s of propSprites) if (s.art === 'mictlan.dog') s.dogSprites = [0, 1, 2, 3, 4].map((pose) => renderer.createSprite(bakeArt('mictlan.dog', { pose }, 1)));
     const st = world.room.sockets.entrance;
     player.place(st.x, st.y);
     player.facing = 2;
     ghosts = []; embers = []; emberRng = createRng(hashInts(seed, 0xe3be));
+    dog = { state: 'wait', t: 0, ox: 0, oy: 0, greeted: false, away: 0 };
     snapCamera();
     state = 'play';
     status();
@@ -98,6 +105,25 @@ export function createGame(o) {
       attack: input.buffered('attack', BUFFER.attack), dodge: input.buffered('dodge', BUFFER.dodge),
       consume: (a) => input.consume(a),
     }, solidAt);
+
+    // what the hero just did, for the ear
+    const v = player.verb;
+    if (v && player.t === 1 && player.state === 'dodge') audio.play('dodge', { pan: panOf(player.x) });
+    if (v && player.t === v.startup + 1 && player.state.startsWith('light')) audio.play(`swing${player.state.slice(5)}`, { pan: panOf(player.x) });
+    if (player.state === 'run') {
+      const f = player.anim().frame;
+      if ((f === 0 || f === 4) && f !== lastStepFrame) audio.play('step', { gain: 0.8, pan: panOf(player.x), wet: Math.max(0, 1 - (player.y - world.room.shore[Math.max(0, Math.min(world.room.w - 1, Math.round(player.x)))]) / 26) });
+      lastStepFrame = f;
+    } else lastStepFrame = -1;
+
+    // the dog: it has been waiting for exactly this
+    const C = world.room.sockets.crossing, near = Math.hypot(player.x - C.x, player.y - (C.y + 12)) < 34;
+    dog.t++;
+    if (dog.state === 'wait' && near) { dog.state = 'rise'; dog.t = 0; audio.play('dogStir', { pan: 0.3 }); if (!dog.greeted) { dog.greeted = true; audio.play('arrive'); } }
+    else if (dog.state === 'rise' && dog.t >= 22) { dog.state = 'come'; dog.t = 0; }
+    else if (dog.state === 'come') { const k = Math.min(1, dog.t / 40); dog.ox = Math.round(12 * k); dog.oy = Math.round(4 * k); if (k >= 1) { dog.state = 'edge'; dog.t = 0; } }
+    else if (dog.state === 'edge') { dog.away = near || Math.hypot(player.x - C.x, player.y - C.y) < 110 ? 0 : dog.away + 1; if (dog.away > 300) { dog.state = 'back'; dog.t = 0; } }
+    else if (dog.state === 'back') { const k = 1 - Math.min(1, dog.t / 40); dog.ox = Math.round(12 * k); dog.oy = Math.round(4 * k); if (k <= 0) { dog.state = 'wait'; dog.t = 0; dog.away = 0; } }
 
     // afterimages while the dodge travels
     if (player.state === 'dodge' && player.t <= VERBS.dodge.startup + VERBS.dodge.active && player.t % GHOST_EVERY === 0) {
@@ -140,9 +166,18 @@ export function createGame(o) {
 
     const margin = 48;
     const onScreen = (s) => s.x < cam.x + VIEW_W + margin && s.x + s.buf.w > cam.x - margin && s.y < cam.y + VIEW_H + margin && s.y + s.buf.h > cam.y - margin;
+    const gust = windAt(ticks);
+    const reflections = [];
     const sprites = propSprites.filter(onScreen).map((s) => {
-      if (s.art === 'mictlan.dog') return { ...s, sprite: s.dogSprites[dogPose(ticks)] };
-      return s.frameSprites ? { ...s, sprite: s.frameSprites[Math.floor(ticks / s.frameTicks + s.phase) % s.frameSprites.length] } : s;
+      let d = s;
+      if (s.art === 'mictlan.dog') {
+        d = { ...s, sprite: s.dogSprites[dogDrawing(dog, ticks)], x: s.x + dog.ox, y: s.y + dog.oy };
+        casters.push({ x: s.px + dog.ox, y: s.py + dog.oy - 1, rx: 7, ry: 2, h: 10, id: 250 }); d.id = 250;
+      } else if (s.frameSprites) d = { ...s, sprite: s.frameSprites[Math.floor(ticks / s.frameTicks + s.phase) % s.frameSprites.length] };
+      else if (s.swayAmount) d = { ...s, sway: s.swayAmount * (0.25 + gust * 0.9) };
+      // whatever stands on the far bank shows again, upside down, in the water under it
+      if (s.mirror !== undefined) reflections.push({ sprite: d.sprite, x: d.x, y: Math.round(2 * s.mirror - d.y - s.buf.h + 1) });
+      return d;
     }).concat(extra).sort((a, b) => a.sortY - b.sortY);
 
     // embers: drawn into one screen-sized layer on top
@@ -166,8 +201,12 @@ export function createGame(o) {
     }
     lights.sort((a, b) => dist2(a, cx, cy) - dist2(b, cx, cy));
 
+    // the ear: how near the fire and the water are, and how hard the air is moving
+    const F = world.room.sockets.fire;
+    audio.ambience({ fire: Math.max(0, 1 - Math.hypot(hx - F.x, hy - F.y) / 190) ** 1.2, river: Math.max(0.15, 1 - Math.max(0, hy - world.room.waterline) / 120), wind: gust });
+
     renderer.render({
-      cam, time, sprites, casters, lights, ambient, fill: FILL,
+      cam, time, sprites, reflections, casters, lights, ambient, fill: FILL,
       mist: { ...MIST, waterline: world.room.waterline },
       view, fade: 0, dither: o.dither,
     });
@@ -175,7 +214,15 @@ export function createGame(o) {
 
   const loop = createLoop({ update, render });
   // pause lives outside the tick: a paused loop runs no ticks, so it must hear this directly
-  if (typeof window !== 'undefined') window.addEventListener('keydown', (e) => { if (e.code === 'KeyP' && !e.repeat) loop.pause(!loop.paused); });
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', (e) => {
+      audio.unlock();                                              // browsers allow sound only after a gesture
+      if (e.code === 'KeyP' && !e.repeat) loop.pause(!loop.paused);
+      if (e.code === 'KeyM' && !e.repeat) audio.setMuted(!audio.muted);
+    });
+    window.addEventListener('pointerdown', () => audio.unlock());
+  }
+  const panOf = (x) => Math.max(-1, Math.min(1, (x - cam.x - VIEW_W / 2) / (VIEW_W / 2))) * 0.6;
 
   function status() { o.onStatus?.({ seed: runSeed, state }); }
 
@@ -184,7 +231,7 @@ export function createGame(o) {
     get state() { return state; },
     get view() { return view; },
     views: VIEWS, fxNames: FX,
-    loop, renderer, player,
+    loop, renderer, player, audio,
     get world() { return world; },
 
     async boot() {
@@ -201,6 +248,7 @@ export function createGame(o) {
         state, runSeed, tick: ticks, view, room: world?.room.id,
         x: Math.round(player.x * 100) / 100, y: Math.round(player.y * 100) / 100, facing: player.facing,
         hero: { state: player.state, t: player.t, anim: a.anim, frame: a.frame, invulnerable: player.invulnerable },
+        dog: { state: dog.state, t: dog.t }, sound: { ready: audio.ready, muted: audio.muted },
         sprites: world?.sprites.length ?? 0, lights: world?.lights.length ?? 0, embers: embers.length, bakeMs: Math.round(world?.ms ?? 0), toBake,
         cam: { ...cam }, viewSize: { w: VIEW_W, h: VIEW_H },
         render: { ...renderer.stats }, fx: { ...renderer.fx },
@@ -243,8 +291,14 @@ function ghostOf(buf, tone) {
   return g;
 }
 
-/** the dog mostly watches; now and then an ear turns, or it blinks (all on the tick) */
-function dogPose(t) { const k = t % 430; return k >= 200 && k < 207 ? 2 : k >= 318 && k < 344 ? 1 : 0; }
+/** which drawing of the dog: sitting and watching (an ear turns, a blink), or up on its feet with its tail going */
+function dogDrawing(dog, t) {
+  if (dog.state === 'wait') { const k = t % 430; return k >= 200 && k < 207 ? 2 : k >= 318 && k < 344 ? 1 : 0; }
+  if (dog.state === 'rise') return dog.t < 9 ? 1 : 3;
+  return 3 + (Math.floor(t / (dog.state === 'edge' ? 12 : 6)) % 2);
+}
+/** the air off the river, 0..1: mostly still, with a gust that builds and dies every few seconds (on the tick) */
+function windAt(t) { const s = t / 60; return Math.max(0, Math.sin(s * 0.9) * 0.6 + Math.sin(s * 0.37 + 1.3) * 0.55 - 0.25) ** 1.4; }
 const dist2 = (l, x, y) => (l.x - x) ** 2 + (l.y - y) ** 2;
 /** smooth flicker in -1..1 */
 function flick(t, phase) {

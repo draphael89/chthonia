@@ -186,3 +186,57 @@ rounds of the same loop are unlikely to cross the bar.
 Outside-model calls this step (bestiary `look`, Gemini 4 Neon, trigger: judged by eye): five.
 Frame choice (78 s); blind A/B round 1 (187 s); the first hero read (223 s); blind A/B round
 2 (183 s); blind A/B round 3 (239 s). Quota reported 55% left after each.
+
+## Step 2, second pass: after the outside review (2026-12-01)
+
+**D-18. The outside review was checked before it was followed.** A reviewer scored the room
+and hero 68/100 against Emberwick and made measurable claims. All six reproduce on the code:
+the overhead finisher spends 8.15 of its 9 px before the swing; the dodge forearm stretches
+to 7.5 to 7.7 units against 3.6 (a fault in how the arm solver's result was drawn); the
+north-facing overhead shows zero blade pixels (so does the west-facing return cut, which the
+review missed); the smear's leading end sits 10 to 22 px from the blade tip; seed 7 had 39
+reed clumps and seed 21 had 3; the dog's ears were 2 px from the top of the frame with 3.5 px
+of bank under it. The back views overlap heavily (silhouette IoU 0.75 to 0.82).
+
+**D-19. Steering changed.** Five rounds of fixing whichever remark was loudest moved the
+Emberwick verdict nowhere (D-16, D-17). From here the work is steered by blind new-against-old
+on matched frames and by cold reads (what is it, which way does it face, when did the blade
+land). The Emberwick comparison stays the bar and is run at the end of a pass, not during it.
+
+**D-20. Ground is lit in plates.** The land is divided into irregular patches of about
+17x10 px. Each has one tilt, and the light pass lights the whole patch from its centre, so
+firelight steps from plate to plate along seams that belong to the ground: rings cannot
+form. Light on the ground is three warm levels and the brightest is capped below the hero's
+hood, because the review showed hood, face and blade vanishing into overexposed ground beside
+the fire. Provisional until judged new against old.
+
+**D-21. The land is authored.** A low cut bank ("the shelf") arcs behind the fire with a lit
+lip and a dark foot, so the firelight ends against land. A worn pale path crosses the bank to
+the landing and is kept quiet, so a figure reads on it. A damp hollow with standing water
+lies off the path. Stone is one outcrop south-east of the fire, a mass at the way down, and a
+few singles. Two reed beds are placed at bends in the shore; the seed varies the stems inside
+them (16 or 17 clumps on every seed tested). The foreground is two dark corner masses with
+open ground between.
+
+**D-22. The far bank is a stage and the dog has a moment.** The far bank has a cut face down
+to the water, a lip, and a lower step where the dog sits with headroom and bank under its
+paws; the room check fails without both. Whatever stands on the far bank is mirrored, broken
+and darker, in the water under it. When the hero reaches the landing the dog rises, comes to
+the water's edge and stands with its tail going; if the hero leaves for five seconds it goes
+back and sits. Reeds and tufts lean in gusts. All of it runs on the tick.
+
+**D-23. Sound, synthesised.** `src/engine/audio.js` makes every sound from noise and sines:
+river (two drifting bands), fire (a bed and scheduled crackles), wind, three sword cuts, the
+dodge, footsteps (wetter near the water), the dog stirring, a low swell at the landing. It
+starts on the first key press, M mutes, and it is output only: the simulation never reads it.
+Levels were measured from an offline render (ambience about -24 dBFS); nobody has listened yet.
+
+**D-24. Combat specification, v1 (before tuning).** Light string of three, a heavy that
+commits, a dodge with 13 invulnerable ticks that cancels light recovery, a dash strike out of
+the dodge. Three enemies from the creatures the sources tie to the death lord: centipede
+(lunge along a line), owl (dive onto a circle), scorpion (tail strike in a cone). Each takes a
+token, draws its whole hit shape in the reserved colour from the first tick, locks it, strikes,
+and then stands open for at least 40 ticks. Fairness is checked inside the simulation on every
+hit that lands (shape locked at least 30 ticks, hero inside the drawn shape, not during
+invulnerable ticks, live threats never above the token count). Six waves. Targets written
+before tuning: a skilled bot clears at least 90% of 200 seeds, a masher at most 10%.

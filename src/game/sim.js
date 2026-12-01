@@ -1,0 +1,174 @@
+// The fight, as a pure simulation: hero, enemies, hits, tokens and waves, one fixed tick at a
+// time. No drawing and no sound happen here; the game reads `events` after each step and
+// makes them seen and heard, and the bots (tools/bots.mjs) play this same code headlessly.
+// Deterministic: the same seed and the same inputs give the same fight, on any machine.
+
+import { createRng, hashInts } from '../engine/rng.js';
+import { STEP } from '../engine/loop.js';
+import { createPlayer, facingVec } from './player.js';
+import { VERBS, BUFFER, HERO_STATS, ENEMIES, TOKENS, WAVES, FEEDBACK } from './tuning.js';
+import { spawnEnemy, updateEnemy, strikeEnemy, arcHits, facingOf } from './enemies.js';
+import { telegraphAt } from './telegraph.js';
+
+/**
+ * @param {{ seed: number, room: ReturnType<import('../world/room.js').buildRoom>, waves?: boolean }} o
+ */
+export function createSim(o) {
+  const room = o.room, rng = createRng(hashInts(o.seed, 0xc0ba7));
+  const player = createPlayer();
+  player.place(room.sockets.entrance.x, room.sockets.entrance.y);
+  player.facing = 2;
+  const solidAt = (x, y) => x < 0 || y < 0 || x >= room.w || y >= room.h || room.solid[y * room.w + x] === 1;
+
+  const S = {
+    tick: 0, room, player, solidAt,
+    hp: HERO_STATS.hp, maxHp: HERO_STATS.hp,
+    /** ticks of no control after being hit; ticks left of invulnerability; the shove in progress */
+    stun: 0, mercy: 0, shove: null,
+    enemies: /** @type {ReturnType<typeof spawnEnemy>[]} */ ([]), nextId: 1,
+    tokens: { max: 1, held: new Set(), lastStart: -999 },
+    wave: 0, phase: o.waves === false ? 'calm' : 'lull', lull: 150, result: null,
+    hitstop: 0, swing: 0, swingHit: new Set(), lastState: 'idle',
+    /** a press is remembered here, and the count does not run down while the world is frozen */
+    buf: { attack: 0, heavy: 0, dodge: 0 },
+    events: /** @type {any[]} */ ([]),
+    /** anything that broke a fairness rule, for the checks: this must stay empty */
+    violations: /** @type {string[]} */ ([]),
+    stats: { hits: 0, hurts: 0, kills: 0, damageBy: {}, dodges: 0 },
+    heroInvulnerable() { return S.mercy > 0 || player.invulnerable; },
+  };
+  const emit = (ev) => S.events.push(ev);
+
+  function spawnWave(n) {
+    const list = WAVES[n - 1];
+    S.tokens.max = n <= TOKENS.oneUntilWave ? 1 : TOKENS.max;
+    for (const kind of list) {
+      // rise somewhere open, well away from the hero
+      let x = 0, y = 0;
+      for (let tries = 0; tries < 60; tries++) {
+        x = rng.range(24, room.w - 24); y = ENEMIES[kind].flies ? rng.range(36, 70) : rng.range(100, 190);
+        const far = Math.hypot(x - player.x, y - player.y) >= TOKENS.spawnDistance - tries;
+        const clear = ENEMIES[kind].flies || (!solidAt(Math.round(x), Math.round(y)) && !solidAt(Math.round(x + 8), Math.round(y)) && !solidAt(Math.round(x - 8), Math.round(y)) && !solidAt(Math.round(x), Math.round(y - 5)));
+        const apart = S.enemies.every((e) => Math.hypot(e.x - x, e.y - y) > 26);
+        if (far && clear && apart) break;
+      }
+      const e = spawnEnemy(S.nextId++, kind, x, y, rng);
+      S.enemies.push(e); emit({ type: 'spawn', id: e.id, kind, x, y });
+    }
+    emit({ type: 'wave', n, of: WAVES.length });
+  }
+
+  function hurtHero(e, from) {
+    const a = ENEMIES[e.kind].attack;
+    if (S.heroInvulnerable()) return;
+    // the fairness rules, checked on every hit that lands
+    const T = e.tele;
+    if (!T || !T.locked) S.violations.push(`tick ${S.tick}: ${e.kind} hit before its shape locked`);
+    else {
+      if (S.tick - T.lockTick < TOKENS.minWarning) S.violations.push(`tick ${S.tick}: ${e.kind} hit ${S.tick - T.lockTick} ticks after locking (rule: ${TOKENS.minWarning})`);
+      if (telegraphAt(T, player.x, player.y) < 0) S.violations.push(`tick ${S.tick}: ${e.kind} hit the hero outside its drawn shape`);
+    }
+    S.hp -= a.damage; S.stats.hurts++; S.stats.damageBy[e.kind] = (S.stats.damageBy[e.kind] ?? 0) + a.damage;
+    const [dx, dy] = (() => { const x = player.x - from[0], y = player.y - from[1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; })();
+    S.stun = HERO_STATS.stun; S.mercy = HERO_STATS.stun + HERO_STATS.mercy;
+    S.shove = { dx, dy, t: 0, ticks: HERO_STATS.shoveTicks, px: HERO_STATS.shove };
+    player.interrupt?.('hurt');
+    S.hitstop = Math.max(S.hitstop, FEEDBACK.hurt.hitstop);
+    emit({ type: 'hurt', x: player.x, y: player.y, dir: [dx, dy], by: e.kind, damage: a.damage });
+    if (S.hp <= 0) { S.hp = 0; S.phase = 'dead'; S.result = 'dead'; emit({ type: 'dead' }); }
+  }
+
+  /**
+   * One tick. `inp`: axis as a unit-or-zero vector, and whether attack, heavy and dodge were
+   * pressed on this tick (edges, not holds).
+   * @param {{ axis: { x: number, y: number }, attack?: boolean, heavy?: boolean, dodge?: boolean }} inp
+   */
+  function step(inp) {
+    S.events = [];
+    if (inp.attack) S.buf.attack = BUFFER.attack;
+    if (inp.heavy) S.buf.heavy = BUFFER.heavy ?? BUFFER.attack;
+    if (inp.dodge) S.buf.dodge = BUFFER.dodge;
+    if (S.result === 'dead') { S.tick++; return S; }
+    // hitstop: the world holds its breath. Presses made now are kept; nothing else moves.
+    if (S.hitstop > 0) { S.hitstop--; return S; }
+    S.tick++;
+    for (const k of ['attack', 'heavy', 'dodge']) if (S.buf[k] > 0) S.buf[k]--;
+    if (S.mercy > 0) S.mercy--;
+
+    // ---- the hero ----
+    const before = { x: player.x, y: player.y };
+    if (S.stun > 0) {
+      S.stun--; player.px = player.x; player.py = player.y;
+      if (S.shove && S.shove.t < S.shove.ticks) {
+        const k0 = S.shove.t / S.shove.ticks, k1 = (S.shove.t + 1) / S.shove.ticks, ease = (k) => 1 - (1 - k) * (1 - k), d = S.shove.px * (ease(k1) - ease(k0));
+        for (const [mx, my] of [[S.shove.dx * d, 0], [0, S.shove.dy * d]]) { const nx = player.x + mx, ny = player.y + my; if (!solidAt(Math.round(nx), Math.round(ny))) { player.x = nx; player.y = ny; } }
+        S.shove.t++;
+      }
+      if (S.stun === 0) player.interrupt?.('idle');
+    } else {
+      // aim assist: a swing started with no direction held, or held roughly toward something, turns to face it
+      let aim = null, best = HERO_STATS.aimRange;
+      for (const e of S.enemies) {
+        if (e.state === 'dead' || e.state === 'spawn') continue;
+        const dx = e.x - player.x, dy = e.y - player.y, dist = Math.hypot(dx, dy);
+        if (dist >= best) continue;
+        const held = inp.axis.x || inp.axis.y;
+        if (held && (dx * inp.axis.x + dy * inp.axis.y) / (dist || 1) < Math.cos((HERO_STATS.aimAngle * Math.PI) / 180)) continue;
+        best = dist; aim = facingOf(dx, dy);
+      }
+      player.update(STEP, {
+        axis: inp.axis, attack: S.buf.attack > 0, heavy: S.buf.heavy > 0, dodge: S.buf.dodge > 0, aim,
+        consume: (a) => { S.buf[a] = 0; },
+      }, solidAt);
+    }
+    // a new verb is a new swing: it may hit each enemy once
+    if (player.state !== S.lastState || (player.verb && player.t === 1)) {
+      if (player.verb && player.t === 1) { S.swing++; S.swingHit = new Set(); emit({ type: player.state === 'dodge' ? 'dodge' : 'swing', verb: player.state, x: player.x, y: player.y, facing: player.facing }); if (player.state === 'dodge') S.stats.dodges++; }
+      S.lastState = player.state;
+    }
+    const v = player.verb, hit = v?.hit;
+    if (hit && player.t - 1 >= v.startup && player.t - 1 < v.startup + v.active) {
+      const F = facingVec(player.facing);
+      let landed = false, killed = false;
+      for (const e of S.enemies) {
+        if (S.swingHit.has(e.id) || e.state === 'dead' || e.state === 'spawn' || !arcHits(player, F, hit.reach, hit.half, e)) continue;
+        S.swingHit.add(e.id); landed = true; S.stats.hits++;
+        const dx = e.x - player.x, dy = e.y - player.y, l = Math.hypot(dx, dy) || 1;
+        const dead = strikeEnemy(e, hit, [(dx / l) * 0.6 + F.x * 0.4, (dy / l) * 0.6 + F.y * 0.4], S);
+        emit({ type: 'hit', x: e.x, y: e.y - 6, tier: hit.tier, facing: player.facing, id: e.id, kind: e.kind, dead });
+        if (dead) { killed = true; S.stats.kills++; emit({ type: 'kill', x: e.x, y: e.y, kind: e.kind, id: e.id }); }
+      }
+      if (landed) S.hitstop = Math.max(S.hitstop, FEEDBACK.tier[hit.tier].hitstop + (killed ? FEEDBACK.kill.hitstop : 0));
+    }
+
+    // ---- the others ----
+    const world = {
+      tick: S.tick, hero: player, heroOpen: S.phase === 'fight', tokens: S.tokens, rng, solidAt,
+      bounds: { w: room.w, h: room.h }, emit, hitHero: hurtHero,
+    };
+    for (const e of S.enemies) updateEnemy(e, world);
+    if (S.tokens.held.size > S.tokens.max) S.violations.push(`tick ${S.tick}: ${S.tokens.held.size} live threats with ${S.tokens.max} tokens`);
+    // bodies do not stack: push apart, gently, and never hurt by touching
+    const alive = S.enemies.filter((e) => e.state !== 'dead' && e.state !== 'spawn');
+    for (let i = 0; i < alive.length; i++) {
+      const a = alive[i], ra = ENEMIES[a.kind].r;
+      for (let j = i + 1; j < alive.length; j++) {
+        const b = alive[j], dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy) || 0.01, need = ra + ENEMIES[b.kind].r;
+        if (dist < need && a.state !== 'active' && b.state !== 'active') { const k = (need - dist) * 0.25 / dist; a.x -= dx * k; a.y -= dy * k; b.x += dx * k; b.y += dy * k; }
+      }
+      const dx = a.x - player.x, dy = a.y - player.y, dist = Math.hypot(dx, dy) || 0.01, need = ra + 4;
+      if (dist < need && a.state !== 'active' && !ENEMIES[a.kind].flies) { const k = (need - dist) * 0.5 / dist; a.x += dx * k; a.y += dy * k; }
+    }
+    S.enemies = S.enemies.filter((e) => !(e.state === 'dead' && e.dead > 30));
+
+    // ---- waves ----
+    if (S.phase === 'lull') {
+      if (--S.lull <= 0) { if (S.wave >= WAVES.length) { S.phase = 'won'; S.result = 'won'; emit({ type: 'win' }); } else { S.wave++; S.phase = 'fight'; spawnWave(S.wave); } }
+    } else if (S.phase === 'fight' && S.enemies.every((e) => e.state === 'dead')) { S.phase = 'lull'; S.lull = TOKENS.lull; emit({ type: 'cleared', n: S.wave }); }
+    void before;
+    return S;
+  }
+
+  S.step = step;
+  return S;
+}
