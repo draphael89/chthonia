@@ -137,17 +137,17 @@ registerArt({
   id: 'bardo.tree',
   kind: 'prop',
   sway: 0.2,
-  size: { w: 76, h: 86 },
-  anchor: { x: 38, y: 82 },
+  size: { w: 76, h: 100 },
+  anchor: { x: 38, y: 96 },
   params: { size: 1 },
   variants: [{ size: 1 }, { size: 0 }],
   notes: 'A tree of the Bardo. Read: a leaning trunk that forks, masses of small dark leaves lit from the upper left, pale threads hanging from them with a light at the end of a few.',
-  cast: (p) => ({ dy: -1, rx: 4 + p.size, ry: 2.5, h: 34 + p.size * 10 }),
+  cast: (p) => ({ dy: -1, rx: 4 + p.size, ry: 2.5, h: 44 + p.size * 10 }),
   bake(p, rng) {
-    const b = new PixelBuf(76, 86), cx = 38, base = 82, big = p.size > 0;
+    const b = new PixelBuf(76, 100), cx = 38, base = 96, big = p.size > 0;
     const up = (y) => base - y, side = rng.chance(0.5) ? 1 : -1;
     const limb = (x0, y0, x1, y1, bend, w0, w1) => {
-      const n = 18;
+      const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0)) + 2;   // a dab for every pixel of its length: no rings up the trunk
       for (let i = 0; i <= n; i++) {
         const t = i / n, x = x0 + (x1 - x0) * t + bend * Math.sin(t * Math.PI), y = y0 + (y1 - y0) * t, wd = w0 + (w1 - w0) * t;
         for (let dx = -Math.ceil(wd / 2); dx < Math.ceil(wd / 2); dx++) for (let dy = 0; dy < 2; dy++) {
@@ -162,7 +162,7 @@ registerArt({
     const tips = [];
     const mass = (px, py, rx, ry) => {
       const n = Math.round(rx * 0.85), clumps = [];
-      for (let k = 0; k < n; k++) { const a = rng.range(0, Math.PI * 2), d = Math.sqrt(rng.float()) * 0.86; clumps.push({ x: px + Math.cos(a) * d * rx, y: py + Math.sin(a) * d * ry, r: rng.range(3.2, 4.8) }); }
+      for (let k = 0; k < n; k++) { const a = rng.range(0, Math.PI * 2), d = Math.sqrt(rng.float()) * 0.86; clumps.push({ x: px + Math.cos(a) * d * rx, y: py + Math.sin(a) * d * ry, r: rng.range(2.6, 6), tilt: rng.range(-0.3, 0.3) }); }
       clumps.sort((c1, c2) => c1.y - c2.y);
       for (const c of clumps) {
         const rr = c.r, ry2 = rr * 0.8;
@@ -170,19 +170,20 @@ registerArt({
           const u = (x + 0.5 - c.x) / rr, v = (y + 0.5 - c.y) / ry2;
           if (u * u + v * v > 1) continue;
           // where the clump sits in its mass decides how much light it has; where the pixel sits in the clump decides the tone
-          const high = (py - c.y) / ry, k = v + u * 0.3 - high * 0.55;
+          // no two clumps are cut alike: each is its own size and holds the light a little differently
+          const high = (py - c.y) / ry, k = v + u * (0.3 + c.tilt) - high * 0.55 + c.tilt * 0.6;
           b.put(x, y, { ...leaf(k < -0.62 ? 5 : k < -0.08 ? 4 : k < 0.5 ? 3 : k < 0.95 ? 2 : 1), h: up(y) + 6 });
         }
       }
       // threads from the underside
       for (let k = 0; k < Math.round(rx * 0.42); k++) tips.push({ x: Math.round(px + rng.range(-0.8, 0.8) * rx), y: Math.round(py + ry * rng.range(0.55, 0.9)), len: rng.int(4, big ? 11 : 8), bud: rng.chance(0.4) });
     };
-    const lean = side * (big ? 6 : 4), forkX = cx + lean, forkY = base - (big ? 30 : 22);
+    const lean = side * (big ? 7 : 5), forkX = cx + lean, forkY = base - (big ? 34 : 24);
     limb(cx, base, forkX, forkY, -side * 2, big ? 6 : 4.4, 3.2);
     for (const dx of [-4, 3]) b.rect(cx + dx, base - 1, 2, 2, (x, y) => ({ c: R('umber', dx < 0 ? 3 : 0), h: up(y), n: [dx < 0 ? -0.4 : 0.4, 0.3] }));   // roots
     const masses = big
-      ? [[-side * 19, -42, 14, 7], [side * 15, -52, 15, 7.5], [side * 22, -32, 10, 5.4], [-side * 3, -66, 12, 6], [-side * 8, -54, 9, 5]]
-      : [[-side * 13, -32, 11, 5.6], [side * 12, -40, 12, 6], [-side * 1, -52, 9, 4.8]];
+      ? [[-side * 19, -46, 14, 7], [side * 15, -56, 15, 7.5], [side * 23, -37, 10, 5.4], [-side * 3, -69, 12, 6], [-side * 9, -58, 9, 5]]
+      : [[-side * 13, -34, 11, 5.6], [side * 12, -43, 12, 6], [-side * 1, -54, 9, 4.8]];
     for (const [dx, dy] of masses) limb(forkX, forkY, cx + dx * 0.84, base + dy + 3, -side * 1.4, 2.8, 2);
     for (const [dx, dy, rx, ry] of [...masses].sort((m1, m2) => m1[1] - m2[1])) mass(cx + dx, base + dy, rx, ry);
     for (const t of tips) {

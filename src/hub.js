@@ -13,7 +13,7 @@ import { hashInts } from './engine/rng.js';
 import { buildBardo, validateBardo } from './world/bardo.js';
 import { bakeRoom } from './world/bake.js';
 import { bakeArt, getArt } from './art/index.js';
-import { paintSky, SKY_PACE } from './art/pieces/bardo/terrain.js';
+import { paintSky, paintFar, SKY_PACE, FAR_PACE } from './art/pieces/bardo/terrain.js';
 import { createPlayer } from './game/player.js';
 
 const q = new URLSearchParams(location.search);
@@ -26,7 +26,7 @@ const input = createInput(window);
 const room = buildBardo(seed, { home }), world = bakeRoom(room);
 renderer.setLayer(world.layer); renderer.setOccluders(world.occ);
 const props = world.sprites.map((s) => ({ ...s, sprite: renderer.createSprite(s.buf), frameSprites: s.frames?.map((f) => renderer.createSprite(f)) }));
-const sky = renderer.createSprite(paintSky(room.noiseSeed));
+const sky = renderer.createSprite(paintSky(room.noiseSeed)), far = renderer.createSprite(paintFar(room.noiseSeed));
 const solidAt = (x, y) => x < 0 || y < 0 || x >= room.w || y >= room.h || room.solid[y * room.w + x] === 1;
 const player = createPlayer();
 player.place(num('x', room.sockets.entrance.x), num('y', room.sockets.entrance.y)); player.facing = num('facing', 0);
@@ -38,10 +38,11 @@ const shade = (() => { const b = new PixelBuf(12, 5); b.ellipse(6, 2.5, 5.5, 2.2
 const moteBuf = new PixelBuf(VIEW_W, VIEW_H); let moteSprite = null;
 let ticks = 0, view = VIEWS.includes(q.get('view') ?? '') ? q.get('view') : 'final';
 const cam = { x: 0, y: 0 };
-// the camera keeps the traveller a little below the middle of the frame: more of the north is in view
+// The camera keeps the traveller well below the middle of the frame. More of the north, where the
+// light is, is in view, and less of the south, where it gives out: you walk down into what you cannot see far into.
 const follow = () => {
   cam.x = Math.max(0, Math.min(room.w - VIEW_W, Math.round(player.x - VIEW_W / 2)));
-  cam.y = Math.max(0, Math.min(room.h - VIEW_H, Math.round(player.y - 28 - VIEW_H / 2)));
+  cam.y = Math.max(0, Math.min(room.h - VIEW_H, Math.round(player.y - 40 - VIEW_H / 2)));
 };
 
 function update() {
@@ -79,8 +80,8 @@ function render() {
     .map((l) => ({ ...l, intensity: l.intensity * (1 + l.flicker * Math.sin(time * 7.1 + l.phase * 40)) }));
   renderer.render({
     cam, time, sprites, lights, casters: [],
-    // the far distance moves at half the camera's pace
-    backdrop: [{ sprite: sky, x: Math.round(cam.x * SKY_PACE), y: Math.round(cam.y * SKY_PACE) }],
+    // the far distance moves at half the camera's pace, the nearer pieces at three quarters of it
+    backdrop: [{ sprite: sky, x: Math.round(cam.x * (1 - SKY_PACE)), y: Math.round(cam.y * (1 - SKY_PACE)) }, { sprite: far, x: Math.round(cam.x * (1 - FAR_PACE)), y: Math.round(cam.y * (1 - FAR_PACE)) }],
     // the Bardo's light: even, from nowhere. No contact shade, no fall-off toward the frame's sides, no dark corners.
     ambient: [1, 1, 1], fill: { dir: [0, 0, 1], color: [0, 0, 0] }, fx: { ao: false, mist: false, glow: false }, edgeFade: 0, vignette: 0, groundLight: 0,
     view,
