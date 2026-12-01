@@ -451,3 +451,65 @@ let it clip. A fixed soft clip replaces it, every one-shot was re-levelled to it
 the same fight now peaks at -3.1 dBFS with nothing above -1. Being struck no longer stands
 out from the heaviest hit on level alone (both reach the ceiling); it is told apart by the
 ambience ducking under it. Nobody has listened to any of it: these are measurements.
+
+**D-42. The final round, and where each thing stands.** Two judges (a fresh Claude worker and
+Gemini Neon), both orders, told nothing.
+- *Room, pass 3 against pass 2.* Neon preferred pass 2 in 6 of 6 (pass 3's dusky violet
+  edge reads as "blue veins", its halo as "muddy noise"); the Claude judge split 3 and 3 by
+  side. Pass 3 is reverted. Pass 2 stands (it beat pass 1 in 12 of 12, D-38). Neon's verdict
+  on D-38's set came in after that entry: pass 2 over pass 1, 6 of 6.
+- *Seeds and cameras nobody tuned on* (seeds 23 and 41, three cameras): the new room beat the
+  old build 6 of 6 with each judge. The frames judged were of pass 3; pass 2 was not put
+  through this one separately.
+- *The bar.* Against two Emberwick stills: lost, 0 of 4 with each judge, as in every round
+  since step 2 (40 of 40 answers). Their reasons have not changed in kind: Emberwick has
+  planes of depth and haze; ours is a lit floor whose falloff still steps in bands, with
+  props that cast no shadow in the frames they saw and rocks that stay cold. Both judges gave
+  the room alone 6 of 10.
+- *The hero, final against the first.* In the final room and light: the Claude judge
+  preferred the old hero in 2 of 3 poses (4 of 6 files), Neon the new one in 2 of 3 (4 of
+  6), and they disagree about which poses. Both prefer the old hero in the run to the west in
+  the dark, where the new hood and back merge into one leaning shape ("a slanted cylinder").
+  Six of twelve: no better than a coin. The hood pass alone (D-37's last step), tested by
+  itself, was 4 of 6 for the new hood with two pairs split by side: low confidence. The
+  earlier rounds (D-26, D-37) were on the plate-lit room; the warm rim that pass 2 gives
+  every plane facing a light changed how both heroes read. The hero has not cleared its
+  target in any round with both judges.
+- *The hero's light* (D-34), at the size shipped: the Claude judge preferred it in the dark
+  pair and could see no difference elsewhere; Neon preferred it near the fires and preferred
+  it off in the dark. Both called it a ringed disc stamped on the ground. It is off by
+  default now (`?herolight=1` brings it back). Neon's alternative, a brightness floor on the
+  hero's own pixels with no light on the ground, is untried.
+- *The fight, read cold a third time* (after D-39's fix round, on strips of the right
+  moments): 5 of 10 again. What it credits: "the commit-ring timer language", long generous
+  wind-ups, the chop that visibly breaks a body. Why not higher, in its words: "a blow does
+  not read as a blow": struck bodies still do not visibly move at this sampling, the heavy's
+  arc can pass beside the body it hits, the hero's struck flash is the same cream as an
+  enemy's, the strike's pale weave reads as the shape fading rather than firing, and the pale
+  outline is used for open enemies and for the hero behind cover alike. A read between these
+  two, on strips cut at the wrong ticks (my error), also gave 5 and is not counted.
+- *The first frame, cold:* 6 of 10; the hero was found fourth or fifth, a speck at the dark
+  left edge. The hero now begins beside the fire, facing out of the picture. Not re-judged.
+- *Final bars, on the build as it stands:* see D-30's bars; the numbers at the last commit
+  are in the report beside this log.
+The step stops here for review. Not done, and the next things to do in order: the hero's
+head and back in the leaning poses; a struck body that moves far enough to see; the hero's
+hurt in its own colour; the strike as the loudest state of a shape; cast shadows and warm
+rims that the judges can see in the wide frame; then the bar again.
+
+**D-43. Tall stone is cover.** From the hourly craft review of d250a07, which found that the
+outcrop south-east of the fire hides the hero completely yet the sword cut straight through
+it (reproduced on seeds 7 and 21: the heavy took a recovering centipede behind it from 36 to
+2, as on open ground). The room now marks the footprints of stone at least 18 px tall (the
+hero's shoulder) as cover. After the arc test, a swing lands only if a straight path on the
+ground from the hero to the middle of the enemy's body, or to either flank, is clear of
+cover: low stones, jars and stakes do not stop a blade, and an enemy showing round the edge
+is still cut. A blocked swing rings on the stone: a two-tick catch, a small jar, grey chips
+thrown back the way the blade came. A swing does not turn toward what it cannot reach, and
+the bots walk round. Held by `fight-check` on seeds 7 and 21 (behind the outcrop 36 of 36
+from the heavy and the quick cut; in the open 2 and 26; over a low stone and round the edge
+the heavy lands), with a control that fails when the cover is taken away. Not yet decided,
+and worth your word: enemy attacks. A centipede's lunge already stops at stone because its
+body does; the scorpion's sweep and the owl's stoop still reach behind the outcrop, drawn
+there as they are. Making the sweep stop at cover too would be consistent, and would need
+the shape to be drawn only where it reaches.
