@@ -73,63 +73,8 @@ export function paintBank(room) {
   // the edge between two bands is a shape of the ground, never a circle round the fire
   const bandR = (x, y) => Math.hypot(x - LX, (y - LY) * 1.15) + (fbm(ns ^ 0xb4d, x, y * 1.4, 30) - 0.5) * 34 + (vnoise(ns ^ 0xb4e, x, y, 9) - 0.5) * 6;
 
-  // ---- the pool's three edges -----------------------------------------------------------------
-  // Each edge (core/middle, middle/outer, outer/dark) is one radius per bearing round the fire, so
-  // a band never has holes of the next band inside it. The slow wander above sets its lobes; then
-  // notches 8-15 px wide step it in and out; then the things standing on it bend it: past a
-  // ridge or clod the edge bulges out round the lit face, and it dips in at the form's flanks.
-  const SQ = 1.15, BINS = 720, EDGE = [24, 62, 104];
-  const binOf = (x, y) => { const a = Math.atan2((y - LY) * SQ, x - LX); return ((Math.round((a / (Math.PI * 2)) * BINS) % BINS) + BINS) % BINS; };
-  const edgeR = EDGE.map((e, k) => {
-    const R0 = new Float32Array(BINS);
-    for (let i = 0; i < BINS; i++) {
-      const a = (i / BINS) * Math.PI * 2;
-      let r = 160;
-      for (let t = 4; t < 160; t += 1) { const x = LX + Math.cos(a) * t, y = LY + Math.sin(a) * t / SQ; if (bandR(x, y) >= e) { r = t; break; } }
-      // notches: arc length along the edge drives a stepped noise, so it goes in and out in shapes
-      const arc = a * e, nz = vnoise(ns ^ (0x5a1 + k), arc, 0, 12);
-      const shaped = Math.max(-1, Math.min(1, (nz - 0.5) * 2.5));
-      R0[i] = r + shaped * (3 + e * (k === 2 ? 0.2 : 0.13));
-    }
-    return R0;
-  });
-  // the forms that will stand on the edges, chosen now so the edges can bend round them
-  const zoneAt = (x, y) => { const z = zone(x, y); return z === 'hollow' ? 'bank' : z; };
-  const onLand = (x, y) => { const z = zoneAt(x | 0, y | 0); return z === 'bank' || z === 'path' || z === 'strand'; };
-  const erng = createRng(hashInts(ns, 0xed6e));
-  const edgeForms = [];
-  [[0, 9, 0.6], [1, 13, 0.65]].forEach(([k, n, chance]) => {
-    const off = erng.range(0, 6.3);
-    for (let i = 0; i < n; i++) {
-      const a = off + (i / n) * Math.PI * 2 + erng.range(-0.15, 0.15), roll = erng.float(), size = erng.float();
-      const bin = ((Math.round((a / (Math.PI * 2)) * BINS) % BINS) + BINS) % BINS, r = edgeR[k][bin];
-      const x = LX + Math.cos(a) * r, y = LY + Math.sin(a) * r / SQ;
-      if (roll > chance || !onLand(x, y) || y > 198) continue;
-      edgeForms.push({ k, a, x, y, size, r: k === 0 ? 5 + size * 2.5 : 4.5 + size * 2.5 });
-    }
-  });
-  for (const f of edgeForms) {
-    const R0 = edgeR[f.k], span = (f.r + 3) / Math.max(10, R0[binOf(f.x, f.y)]) / (Math.PI * 2) * BINS, flank = span * 1.2;
-    const c = binOf(f.x, f.y), bulge = 6 + f.k * 4;
-    for (let d = -Math.ceil(span + flank); d <= span + flank; d++) {
-      const i = (c + d + BINS) % BINS;
-      R0[i] += Math.abs(d) <= span ? bulge : -bulge * 0.6;
-    }
-  }
-  // the edges stay in order with room between them
-  for (let i = 0; i < BINS; i++) { edgeR[1][i] = Math.max(edgeR[1][i], edgeR[0][i] + 14); edgeR[2][i] = Math.max(edgeR[2][i], edgeR[1][i] + 18); }
-  /** which band a ground pixel is in: 0 core, 1 middle, 2 outer, 3 beyond; and how far inside the outer edge */
-  const bandAt = (x, y) => {
-    const t = Math.hypot(x - LX, (y - LY) * SQ), i = binOf(x, y);
-    const band = t < edgeR[0][i] ? 0 : t < edgeR[1][i] ? 1 : t < edgeR[2][i] ? 2 : 3;
-    return { band, rim: edgeR[2][i] - t };
-  };
-
   // ---- the land ----------------------------------------------------------------------------------
   const kind = new Array(w * h);
-  /** which band of the pool each land pixel was painted in (1 core .. 4 beyond; 0 not bank), for measuring */
-  const bands = new Uint8Array(w * h);
-  b.bands = bands;
   // the far fires: only near them does the far shore keep a lit rim
   const farFires = room.props.filter((p) => p.role === 'farfire' || p.role === 'dogfire').map((p) => p.x);
   const nearFarFire = (x) => farFires.some((fx) => Math.abs(fx - x) < 16);
@@ -167,8 +112,8 @@ export function paintBank(room) {
       //   middle (~24..62)    redder earth (umber): under the light it steps to orange, not only darker
       //   outer  (~62..104)   duller red-brown with grey-brown patches, where the light gives out
       //   beyond              plain dark silt, calm, cool under the night
-      const { band, rim } = bandAt(x, y);
-      bands[y * w + x] = band + 1;
+      const rr = bandR(x, y);
+      const band = rr < 24 ? 0 : rr < 62 ? 1 : rr < 104 ? 2 : 3;
       const sw = band === 1 || band === 2 ? swell(x, y, (z === 'path' ? 0.6 : 1) * (1 - fall * 0.5)) : [0, 0];
       const tilt = [sw[0], sw[1] + fall * 0.42];
       if (band === 0 && z !== 'strand') {
@@ -181,28 +126,20 @@ export function paintBank(room) {
       const mound = 3.5 * Math.exp(-mk);
       let mn = null;
       if (mk < 2.2) {
-        // a few broad planes whose seams wander, not a fan of straight wedges
-        const a = Math.atan2(my, mx) + (vnoise(ns ^ 0x3d1, x, y, 10) - 0.5) * 1.6, facet = Math.round(a / (Math.PI / 2)) * (Math.PI / 2), sl = mk < 0.35 ? 0 : 0.16;
+        const a = Math.atan2(my, mx), facet = Math.round(a / (Math.PI / 3)) * (Math.PI / 3), sl = mk < 0.25 ? 0 : mk < 1 ? 0.3 : 0.18;
         mn = [Math.cos(facet) * sl, Math.sin(facet) * sl * 0.8];
       }
-      // under the torches: one lit shape of trodden clay round their feet, its edge in clusters
-      const torchD = Math.min(Math.hypot(x - C.x + 15, (y - C.y - 14) * 1.3), Math.hypot(x - C.x - 16, (y - C.y - 16) * 1.3)) + (vnoise(ns ^ 0x3d2, x, y, 8) - 0.5) * 14;
-      const landing = torchD < 26 && band === 3;
       const patch = fbm(ns, x, y * 1.7, 40);
       if (z === 'strand') {
         const wet = Math.max(0, 1 - d / 9);
         b.put(x, y, { c: R('silt', wet > 0.6 ? 1 : 2), h: 1.5 + mound, n: mn ?? undefined, s: 0.25 + wet * 0.4, g: 0.6 });
       } else if (band === 1) {
-        b.put(x, y, { c: patch > 0.6 ? R('silt', 3) : R('umber', 2), h: 2 + mound, n: mn ?? tilt });
+        b.put(x, y, { c: R('umber', patch > 0.64 ? 3 : 2), h: 2 + mound, n: mn ?? tilt });
       } else if (band === 2) {
-        // where the light gives out the earth turns dusky violet, not brown going black
-        const dusk = z !== 'path' && rim < 8 && vnoise(ns ^ 0xd05, x, y, 9) > 0.45;
-        b.put(x, y, { c: dusk ? R('ash', 0) : patch < 0.42 ? R('umber', 1) : R('silt', 2), h: 2 + mound, n: mn ?? tilt });
-      } else if (landing) {
-        b.put(x, y, { c: R('silt', 4), h: 2 + mound, n: mn ?? tilt });
+        b.put(x, y, { c: patch < 0.42 ? R('umber', 1) : R('silt', 2), h: 2 + mound, n: mn ?? tilt });
       } else if (z === 'path') {
         // worn pale and smooth by everyone who came this way: the quiet ground a figure reads on
-        b.put(x, y, { c: step(R('silt', 3), -dim), h: 2 + mound, n: mn ?? tilt });
+        b.put(x, y, { c: step(R('silt', 4), -dim), h: 2 + mound, n: mn ?? tilt });
       } else {
         b.put(x, y, { c: step(R('silt', patch < 0.3 ? 2 : 3), -dim), h: 2 + mound, n: mn ?? tilt });
       }
@@ -268,13 +205,29 @@ export function paintBank(room) {
   // The edges of the middle band are drawn by things in the ground, not by the light alone: low
   // ridges along its inner edge, clods and flat stones along its outer edge, each spaced along the
   // edge with gaps, lit faces toward the fire. Nothing else small stands in the pool.
-  // the forms on the band edges, where they were chosen above
-  for (const f of edgeForms) {
-    if (!clear(f.x, f.y, f.r + 2)) continue;
-    if (f.k === 0) form(f.x, f.y, f.r, 3.2 + f.size, f.a + Math.PI / 2, { hgt: 1, slope: 0.42, lit: same, body: same, face: 0.5, shade: 1.4 });
-    else if (f.size > 0.75) form(f.x, f.y, f.r, f.r * 0.6, f.a, { hgt: 1.2, slope: 0.5, lit: () => R('umber', 3), body: (c, rr) => R('umber', rr < 0.55 ? 2 : 1), face: 0.4, shade: 2 });
-    else form(f.x, f.y, f.r, f.r * 0.62, f.a + Math.PI / 2, { hgt: 1 + f.size, slope: 0.55, lit: same, body: same, face: 0.5, shade: 2 });
-  }
+  // walk out from the fire along a bearing to where the band edge really lies
+  const edgeAt = (a, edge) => { for (let r = 10; r < 130; r += 1) { const x = LX + Math.cos(a) * r, y = LY + Math.sin(a) * r / 1.15; if (bandR(x, y) >= edge) return [x, y]; } return null; };
+  const ring = (edge, n, chance, place) => {
+    const off = rng.range(0, 6.3);
+    for (let i = 0; i < n; i++) {
+      const a = off + (i / n) * Math.PI * 2 + rng.range(-0.15, 0.15), roll = rng.float(), size = rng.float(), pt = edgeAt(a, edge);
+      if (!pt || roll > chance || !land(at(pt[0] | 0, pt[1] | 0)) || pt[1] > 198) continue;
+      place(pt[0], pt[1], a, size);
+    }
+  };
+  // inner edge: short ridges lying round the fire, their lit faces drawing the core's edge
+  ring(24, 9, 0.6, (x, y, a, size) => {
+    const L = 5 + size * 2.5;
+    if (!clear(x, y, L * 0.8 + 2)) return;
+    form(x, y, L, 3.2 + size, a + Math.PI / 2, { hgt: 1, slope: 0.42, lit: same, body: same, face: 0.5, shade: 1.4 });
+  });
+  // outer edge: wedge-shaped clods and the odd flat stone, larger, a little way apart
+  ring(62, 13, 0.65, (x, y, a, size) => {
+    const r = 4.5 + size * 2.5;
+    if (!clear(x, y, r + 2)) return;
+    if (size > 0.75) form(x, y, r, r * 0.6, a, { hgt: 1.2, slope: 0.5, lit: () => R('umber', 3), body: (c, rr) => R('umber', rr < 0.55 ? 2 : 1), face: 0.4, shade: 2 });
+    else form(x, y, r, r * 0.62, a + Math.PI / 2, { hgt: 1 + size, slope: 0.55, lit: same, body: same, face: 0.5, shade: 2 });
+  });
   // outer band: a few large patches of ground that tilt to the fire and still catch it
   for (let i = 0, n = 5, off = rng.range(0, 6.3); i < n; i++) {
     const a = off + (i / n) * Math.PI * 2 + rng.range(-0.3, 0.3), rad = rng.range(76, 92);
