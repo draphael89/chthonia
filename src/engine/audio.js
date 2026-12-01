@@ -14,7 +14,7 @@ import { createRng } from './rng.js';
 const LOOKAHEAD = 0.3;  // seconds of crackles booked ahead: survives a dropped frame or a slow tab
 const SMOOTH = 0.12;    // time constant of every ambience change; per-frame steps would zipper
 const FADE = 0.03;      // mute and volume time constant: fast, but slow enough not to click
-const AMB = 0.21;       // ambience bus; with the layer gains below the full bank sits near -24 dBFS
+const AMB = 0.19;       // ambience bus; with the layer gains below the full bank sits near -24 dBFS
 
 const clamp01 = (v) => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
 
@@ -30,6 +30,7 @@ export function createAudio(opts = {}) {
   let muted = !!opts.muted, volume = clamp01(opts.volume ?? 0.8);
   const want = { fire: 0, river: 0, wind: 0 };
   let nextCrackle = 0;
+  let down = false;  // the hero has fallen: the ambience stays ducked until rise
 
   const AC = () => (typeof globalThis !== 'undefined' && (globalThis.AudioContext ?? /** @type {any} */ (globalThis).webkitAudioContext)) || null;
   const outLevel = () => (muted ? 0 : volume * volume);  // squared so the slider feels even
@@ -92,10 +93,12 @@ export function createAudio(opts = {}) {
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -20; comp.knee.value = 12; comp.ratio.value = 3; comp.attack.value = 0.005; comp.release.value = 0.25;
     const lim = ctx.createDynamicsCompressor();
-    lim.threshold.value = -6; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.1;
+    lim.threshold.value = -8; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0; lim.release.value = 0.1;
     const out = gain(outLevel());
     chain(bus, comp, lim, out, ctx.destination);
-    const amb = level(AMB, bus);
+    // The ambience passes through its own duck, so a blow or the hero's fall can hush the
+    // world without touching the one-shots that carry the news.
+    const duck = level(1, bus), amb = level(AMB, duck);
 
     // River: a low body that swells slowly, and a lighter lapping band whose level and centre
     // wander faster. Two layers drifting out of step is what stops it reading as tape hiss.
@@ -119,7 +122,7 @@ export function createAudio(opts = {}) {
     chain(loop(white), windF, wind);
     drift(windF.Q, 0.9, [[0.1, 0.2, 0.25]]);
 
-    n = { bus, amb, out, river, fire, wind, windF, white, brown };
+    n = { bus, amb, duck, out, river, fire, wind, windF, white, brown };
     // Crackles are booked by a timer as well as by ambience(), so a game that stops calling
     // every frame (a menu, a pause) still hears its fire.
     if (typeof setInterval === 'function') setInterval(bookCrackles, 100);
@@ -230,7 +233,84 @@ export function createAudio(opts = {}) {
       s.thump({ dur: 3.2, f0: 55, f1: 51, peak: 0.035, at: 0.45 });
       s.thump({ dur: 3.2, f0: 55.6, f1: 51.4, peak: 0.025, at: 0.5 });
     },
+
+    // Hits sit on top of the swing, so they are all attack and no tail. Each tier adds a lower,
+    // longer layer to the one before: weight is heard as what is under the crack.
+    hit1(s) {
+      s.burst({ dur: 0.012, freqs: [2600, 1700], type: 'highpass', peak: 2.7, at: 0.05 });
+      s.burst({ dur: 0.06, freqs: [1900, 900], q: 1.5, peak: 2.25, at: 0.06 });
+    },
+    hit2(s) {
+      s.burst({ dur: 0.012, freqs: [2200, 1400], type: 'highpass', peak: 2.67, at: 0.05 });
+      s.burst({ dur: 0.06, freqs: [1500, 700], q: 1.4, peak: 2, at: 0.06 });
+      s.burst({ dur: 0.08, freqs: [650, 220], type: 'lowpass', peak: 7.34, at: 0.06 });
+      s.thump({ dur: 0.09, f0: 150, f1: 70, peak: 0.834, at: 0.05 });
+    },
+    hit3(s) {
+      s.burst({ dur: 0.04, freqs: [2000, 800], q: 1.2, peak: 2.31, at: 0.05 });
+      s.burst({ dur: 0.13, freqs: [900, 160], type: 'lowpass', peak: 9.9, at: 0.04 });
+      s.thump({ dur: 0.16, f0: 115, f1: 42, peak: 1.48, at: 0.04 });
+    },
+    // Ash: a small low pop, then dry grains that come thick and thin out to nothing.
+    kill(s) {
+      s.thump({ dur: 0.06, f0: 130, f1: 60, peak: 0.2, at: 0.05 });
+      const N = 24;
+      for (let i = 0; i < N; i++) {
+        const k = i / N;
+        s.burst({ delay: 0.3 * k ** 1.8 + rng.range(0, 0.008), dur: rng.range(0.004, 0.012), freqs: [rng.range(1200, 4200)], q: 3, peak: 0.12 + 0.5 * (1 - k), at: 0.1 });
+      }
+    },
+    // The hero struck: the loudest thing in the game, and the world goes dull for a beat.
+    hurt(s) {
+      s.thump({ dur: 0.22, f0: 78, f1: 38, peak: 1.22, at: 0.04 });
+      s.burst({ dur: 0.18, freqs: [420, 110], type: 'lowpass', peak: 8.84, at: 0.05 });
+      if (!down) {
+        const p = holdDuck();
+        p.setTargetAtTime(0.5, s.t, 0.02);     // about -6 dB
+        p.setTargetAtTime(1, s.t + 0.25, 0.08);
+      }
+    },
+    // A wind-up: a dry hiss and a rattle that both climb. A warning, not an alarm.
+    tele(s) {
+      s.burst({ dur: 0.35, freqs: [800, 2600], q: 2, peak: 0.035, at: 0.9 });
+      for (let i = 0; i < 12; i++) s.burst({ delay: i * 0.028 + rng.range(0, 0.006), dur: 0.007, freqs: [rng.range(2500, 3500)], type: 'highpass', peak: 0.006 + 0.027 * (i / 12), at: 0.2 });
+    },
+    // An enemy's blow going off: a short, heavy push of air.
+    strike(s) {
+      s.burst({ dur: 0.15, freqs: [240, 750, 300], q: 0.9, peak: 0.56, at: 0.35 });
+      s.burst({ dur: 0.15, freqs: [120, 300, 120], type: 'lowpass', peak: 0.096, at: 0.4, buf: n.brown });
+    },
+    // Earth giving way from below: a low swell with irregular grit through it.
+    spawn(s) {
+      s.burst({ dur: 0.4, freqs: [90, 260, 120], type: 'lowpass', peak: 0.084, at: 0.5, buf: n.brown });
+      for (let d = 0; d < 0.36; d += rng.range(0.012, 0.03)) s.burst({ delay: d, dur: 0.015, freqs: [rng.range(300, 700)], q: 4, peak: rng.range(0.05, 0.16), at: 0.3 });
+    },
+    // Wave cleared: one low struck tone, two near sines beating and a quiet inharmonic partial,
+    // as a bell has. No interval, no rise, so it reads as rest and not reward.
+    wave(s) {
+      s.thump({ dur: 1.5, f0: 110, f1: 109, peak: 0.0459, at: 0.01 });
+      s.thump({ dur: 1.5, f0: 110.7, f1: 109.6, peak: 0.0344, at: 0.01 });
+      s.thump({ dur: 0.9, f0: 277, f1: 275, peak: 0.0115, at: 0.01 });
+    },
+    // The hero falls: the world fades nearly out under a sinking tone, and stays out until rise.
+    dead(s) {
+      down = true;
+      holdDuck().setTargetAtTime(0.03, s.t, 0.2);
+      s.thump({ dur: 1.4, f0: 70, f1: 34, peak: 0.096, at: 0.1 });
+    },
+    rise(s) {
+      down = false;
+      holdDuck().setTargetAtTime(1, s.t, 0.25);
+    },
   };
+
+  /** Stop whatever the duck was doing and hold its present level, so a new move starts smoothly. */
+  function holdDuck() {
+    const p = n.duck.gain, now = ctx.currentTime;
+    p.cancelScheduledValues(now);
+    p.setValueAtTime(p.value, now);
+    return p;
+  }
 
   function shaper(t, o) {
     const g = Math.max(0, Number(o.gain ?? 1) || 0) * rng.range(0.9, 1.05), pan = Number(o.pan) || 0;
@@ -238,6 +318,7 @@ export function createAudio(opts = {}) {
     const at = (x) => t + (x.delay ?? 0) / rate;
     const dest = o.dest ?? n.bus;
     return {
+      t,
       burst: (x) => burst(at(x), { ...x, pan, dest, dur: x.dur / rate, freqs: x.freqs.map((f) => f * rate), peak: x.peak * g }),
       thump: (x) => thump(at(x), { ...x, pan, dest, dur: x.dur / rate, f0: x.f0 * rate, f1: x.f1 * rate, peak: x.peak * g }),
     };

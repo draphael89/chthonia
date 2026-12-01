@@ -60,7 +60,8 @@
   // Browsers only start audio from a user gesture, exactly as in the game.
   for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => audio.unlock());
 
-  const names = ['swing1', 'swing2', 'swing3', 'dodge', 'step', 'ember', 'dogStir', 'arrive'];
+  const names = ['swing1', 'swing2', 'swing3', 'dodge', 'step', 'ember', 'dogStir', 'arrive',
+    'hit1', 'hit2', 'hit3', 'kill', 'hurt', 'tele', 'strike', 'spawn', 'wave', 'dead', 'rise'];
   const play = (name) => audio.play(name, { gain: val('gain'), pan: val('pan'), rate: val('rate'), wet: val('wet') });
   for (const name of names) {
     const b = document.createElement('button');

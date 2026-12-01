@@ -1,15 +1,17 @@
 // The Wayfarer: one of the dead, come down from the Bardo. A pale hood over a darker shoulder
-// cape, a dark tunic belted with a turquoise sash whose tails trail every move, and a sword.
-// Not Mexica: a guest on this road.
+// cape, a dark tunic, one turquoise sash knotted at the left hip, and a sword. Not Mexica: a
+// guest on this road.
 //
 // Described once in its own frame (right, forward, up) and cast for each facing (rig.js).
 // A pose is a small set of targets (feet, hands, sword direction, how the cloth lags); the
 // animations below are lists of poses, and src/game/tuning.js says how many ticks each holds.
+// Where projection hides the action from one side, a facing gets a small correction of its own
+// (FACING_FIX), never a change of hand or of where the blade lands.
 // The cast is the under-drawing: the blade and the sash tails are then inked as clean pixel
 // lines, the silhouette gets one dark line, and the feet get a contact shadow.
 
 import { registerArt } from '../../registry.js';
-import { castFigure, cleanup, inkStroke, frameFor, elbow, V, FACINGS } from '../../rig.js';
+import { castFigure, cleanup, inkStroke, strokeScreen, frameFor, elbow, V, FACINGS } from '../../rig.js';
 import { PixelBuf } from '../../../engine/pixelbuf.js';
 import { RAMPS } from '../../../engine/palette.js';
 import { R, KY } from '../../paintkit.js';
@@ -17,6 +19,8 @@ import { R, KY } from '../../paintkit.js';
 export { FACINGS };
 export const HERO = { w: 92, h: 76, ox: 46, oy: 56 };
 const HIP = 8.6, SHOULDER = 16.2, HEAD = 20.6, THIGH = 4.5, SHIN = 4.5, UPPER = 3.5, FORE = 3.6, BLADE = 13.5;
+/** how far a hand can be from its shoulder */
+export const ARM = UPPER + FORE;
 
 const rot = (p, a) => [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(a) + p[1] * Math.cos(a), p[2]];
 
@@ -27,30 +31,41 @@ const rot = (p, a) => [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(
  * @property {number} crouch   hips lowered, knees bent
  * @property {number} lean     upper body tipped forward (radians)
  * @property {number} twist    shoulders turned (radians, + toward the figure's left)
+ * @property {number} drop     the right shoulder lowered (+) or raised, the left the other way
  * @property {number[]} footL @property {number[]} footR   ankle targets (right, forward, up)
  * @property {number[]} handL @property {number[]} handR
  * @property {number[]} sword  direction of the blade from the right hand
  * @property {number[]} cloak  how far the cape's and tunic's hems lag (right, forward)
- * @property {number[]} tails  where the sash tails stream (direction)
+ * @property {number[]} tails  where the sash's long tail streams (direction)
  * @property {number[]} tip    the hood's tail, from the back of the head
  */
 /** @type {Pose} */
 const STAND = {
-  bob: 0, crouch: 0, lean: 0.04, twist: 0,
-  footL: [-1.7, 0.5, 0], footR: [1.7, -0.5, 0],
+  bob: 0, crouch: 0, lean: 0.04, twist: 0, drop: -0.5,
+  // weight on the right foot, the left a little forward and out
+  footL: [-2.4, 2.2, 0], footR: [2.2, -1.6, 0],
   // at rest the sword lies back over the right shoulder, so the blade stands clear of the
   // silhouette from every side
-  handL: [-4.3, 0.8, 9.6], handR: [3.9, 2.2, 13.6],
+  handL: [-4.6, 0.2, 10.4], handR: [3.9, 2.2, 13.6],
   sword: [0.24, -0.46, 0.86],
-  cloak: [0, 0], tails: [0.05, -0.3, -0.95], tip: [0.5, -1.5, -2.8],
+  cloak: [0, 0], tails: [-0.6, -0.45, -0.66], tip: [-1.2, -1.3, -2.8],
 };
 const P = (o) => ({ ...STAND, ...o });
 
 function idlePose(f) {
   // breath: the chest rises over two frames and settles over two; the cloth follows a beat late
   const b = [0, 0.45, 0.6, 0.2][f % 4], late = [0.2, 0, 0.45, 0.6][f % 4];
-  return P({ bob: b * 0.7, handL: [-4.3, 0.8, 9.6 + b * 0.4], handR: [3.9, 2.2, 13.6 + b * 0.5], sword: [0.24, -0.46 - late * 0.03, 0.86], tails: [0.05 + late * 0.1, -0.3, -0.95], tip: [0.5, -1.5, -2.8 + late * 0.3] });
+  return P({ bob: b * 0.7, handL: [-4.6, 0.2, 10.4 + b * 0.4], handR: [3.9, 2.2, 13.6 + b * 0.5], sword: [0.24, -0.46 - late * 0.03, 0.86], tails: [-0.6 + late * 0.12, -0.45, -0.66 - late * 0.1], tip: [-1.2 + late * 0.2, -1.3, -2.8 + late * 0.3] });
 }
+
+// the idle gesture: the free hand finds the sash knot as the traveller settles, gives it a
+// tug, and lets go; the sword hand does not move
+const GESTURE = [
+  P({ bob: 0.3, twist: 0.12, lean: 0.06, handL: [-5.0, 0.8, 11.8], tails: [-0.65, -0.4, -0.6], tip: [-1.0, -1.1, -2.9] }),
+  P({ bob: -0.2, lean: 0.2, twist: 0.3, drop: -0.1, handL: [-3.7, -1.0, 10.8], tails: [-0.45, -0.2, -0.85], tip: [-0.6, -0.9, -3.1] }),
+  P({ bob: -0.6, crouch: 0.6, lean: 0.18, twist: 0.22, drop: -0.1, handL: [-3.9, -1.0, 9.6], tails: [-0.2, -0.5, -0.85], tip: [-1.3, -1.5, -2.7] }),
+  P({ bob: -0.2, lean: 0.08, twist: 0.08, handL: [-5.0, 0.4, 9.8], tails: [-0.8, -0.35, -0.5], tip: [-1.4, -1.3, -2.6] }),
+];
 
 function runPose(f) {
   const p = (f / 8) * Math.PI * 2, c = Math.cos(p), s = Math.sin(p);
@@ -58,44 +73,78 @@ function runPose(f) {
   const foot = (side, ph) => [side * 1.6, Math.cos(ph) * 5.8, Math.max(0, -Math.sin(ph)) * 3.6];
   return P({
     // two bounces a cycle: down on each contact, up through each passing; shoulders counter the hips
-    bob: Math.abs(s) * 1.8 - 0.8, crouch: 0.8, lean: 0.36, twist: -c * 0.3,
+    bob: Math.abs(s) * 1.8 - 0.8, crouch: 0.8, lean: 0.36, twist: -c * 0.3, drop: 0,
     footR: foot(1, p), footL: foot(-1, p + Math.PI),
     handL: [-4.2, c * 3.8 + 0.4, 10.4 + Math.abs(s) * 0.8],          // swings with the right foot
     handR: [4.8, -1.4 - c * 1.6, 9.8 + Math.abs(s) * 0.5],            // the sword arm rides back and low
     sword: [0.62, -0.6 + c * 0.1, -0.5 + s * 0.1],                    // blade out and down behind the hip
-    cloak: [s * 0.6, -2.3], tails: [s * 0.3, -1, 0.1 + 0.2 * Math.sin(p * 2)], tip: [s * 0.6, -3, -1 + 0.5 * Math.sin(p * 2 + 1)],
+    cloak: [s * 0.6, -2.3], tails: [-0.3 + s * 0.3, -1, 0.1 + 0.2 * Math.sin(p * 2)], tip: [-0.8 + s * 0.4, -1.8, -2.4 + 0.4 * Math.sin(p * 2 + 1)],
   });
 }
 
 const DODGE = [
-  P({ bob: -1.2, crouch: 2.6, lean: 0.5, footL: [-1.8, 2.6, 0], footR: [1.8, -3.2, 0], handL: [-4, 2.4, 8.4], handR: [4.6, -2.4, 8], sword: [0.5, -0.8, -0.3], cloak: [0, -1.4], tails: [0, -1, -0.2], tip: [0, -3, -0.6] }),
-  P({ bob: -1.6, crouch: 3.2, lean: 0.95, footL: [-1.6, 4.6, 1.2], footR: [1.6, -6.4, 2.4], handL: [-3.6, 5, 8.6], handR: [4.4, -4.6, 9.4], sword: [0.36, -0.92, 0.1], cloak: [0, -4.2], tails: [0, -1, 0.16], tip: [0, -4.6, 0.6] }),
-  P({ bob: -1.9, crouch: 3.4, lean: 0.9, footL: [-1.6, -5.4, 2.2], footR: [1.6, 5, 1], handL: [-3.8, 4.2, 8.2], handR: [4.4, -5, 9.8], sword: [0.36, -0.92, 0.16], cloak: [0, -4.6], tails: [0.1, -1, 0.24], tip: [0, -4.8, 0.8] }),
-  // the brake: front heel dug in, body still low and coming up, cloth thrown forward past it
-  P({ bob: -1.5, crouch: 3, lean: 0.46, twist: 0.2, footL: [-1.9, 6.2, 0], footR: [2, -3.2, 0], handL: [-4.8, 3.2, 8.6], handR: [4.8, -0.6, 8.8], sword: [0.6, -0.4, -0.7], cloak: [0, 2.8], tails: [0, 0.8, -0.3], tip: [0, 0.6, -2.4] }),
+  // gather: weight drops onto the front foot
+  P({ bob: -1.2, crouch: 2.6, lean: 0.5, drop: 0, footL: [-1.8, 2.6, 0], footR: [1.8, -3.2, 0], handL: [-4, 2.4, 8.6], handR: [4.4, -1.6, 9.6], sword: [0.5, -0.8, -0.3], cloak: [0, -1.4], tails: [-0.2, -1, -0.2], tip: [-0.5, -2, -2.2] }),
+  // travel: one long line from the leading shoulder to the trailing boot
+  P({ bob: -0.6, crouch: 2.0, lean: 0.58, twist: -0.25, drop: 0.4, footL: [-1.6, 3.6, 0.3], footR: [1.6, -7.4, 2.8], handL: [-3.6, 4.4, 10.2], handR: [4.1, -1.8, 11.3], sword: [0.3, -0.95, 0.05], cloak: [0, -2.2], tails: [-0.2, -1, 0.3], tip: [-0.4, -2.6, -1.6] }),
+  // travel, tucked: knees drawn up under the body, arms in, the cloth streaming behind
+  P({ bob: 0.4, crouch: 3.4, lean: 0.46, twist: 0.15, drop: 0.2, footL: [-1.5, 1.6, 2.6], footR: [1.5, -1.6, 3.2], handL: [-2.8, 3.4, 9.6], handR: [3.4, 0.6, 10.4], sword: [0.3, -0.95, 0.1], cloak: [0, -5], tails: [-0.1, -1, 0.42], tip: [-0.3, -2.8, -1.2] }),
+  // the brake: front heel out, hips sunk low behind it, cloth thrown forward past the body
+  P({ bob: -2.2, crouch: 3.6, lean: -0.12, twist: 0.3, drop: -0.2, footL: [-1.9, 7.2, 0.5], footR: [2, -2.4, 0], handL: [-4.8, 2, 10.2], handR: [4.6, 0.6, 9.4], sword: [0.6, -0.4, -0.7], cloak: [0, 3.6], tails: [-0.2, 1, -0.1], tip: [-0.3, 2.6, -1.2] }),
 ];
 
 // the three-swing string: right to left, back again, then down from overhead
 const LIGHT1 = [
-  P({ crouch: 0.9, lean: -0.06, twist: -0.62, footL: [-1.6, 3.2, 0], footR: [2, -2.6, 0], handL: [-3.4, 3, 11], handR: [5.6, -3.4, 12.4], sword: [0.72, -0.62, 0.3], cloak: [-0.6, 0.6], tails: [-0.5, -0.4, -0.8] }),
-  P({ crouch: 1.9, lean: 0.42, twist: 0.4, footL: [-1.8, 6.4, 0], footR: [2, -4.6, 0], handL: [-4.6, -1.2, 10], handR: [1.5, 7.2, 11], sword: [-0.45, 0.88, 0.02], cloak: [1.6, -1.6], tails: [0.9, -0.7, 0], tip: [1.4, -2.4, -1] }),
-  P({ crouch: 1.5, lean: 0.3, twist: 0.86, footL: [-1.8, 6, 0], footR: [2, -4.2, 0], handL: [-4.4, -2.2, 10], handR: [-4, 4.6, 10.4], sword: [-0.86, 0.36, 0.2], cloak: [1.9, 0.4], tails: [1, 0.1, -0.5], tip: [1.6, -1.2, -1.6] }),
-  P({ crouch: 0.6, lean: 0.12, twist: 0.4, footL: [-1.7, 3, 0], footR: [1.9, -2, 0], handL: [-4.4, -0.4, 9.8], handR: [-1.6, 3.6, 10.6], sword: [-0.62, 0.2, 0.76], cloak: [0.6, 0.6], tails: [0.4, -0.3, -0.85] }),
+  P({ crouch: 0.9, lean: -0.06, twist: -0.62, drop: 0, footL: [-1.6, 3.2, 0], footR: [2, -2.6, 0], handL: [-3.4, 3, 11], handR: [5.6, -3.4, 12.4], sword: [0.72, -0.62, 0.3], cloak: [-0.6, 0.6], tails: [-0.6, -0.4, -0.8] }),
+  P({ crouch: 1.9, lean: 0.42, twist: 0.4, drop: 0.3, footL: [-1.8, 6.4, 0], footR: [2, -4.6, 0], handL: [-4.6, -1.2, 10], handR: [1.5, 7.2, 11], sword: [-0.45, 0.88, 0.02], cloak: [1.6, -1.6], tails: [0.4, -0.9, -0.1], tip: [1.4, -2.4, -1] }),
+  P({ crouch: 1.5, lean: 0.3, twist: 0.86, drop: 0.3, footL: [-1.8, 6, 0], footR: [2, -4.2, 0], handL: [-4.4, -2.2, 10], handR: [-3.1, 4.6, 11], sword: [-0.86, 0.36, 0.2], cloak: [1.9, 0.4], tails: [1, -0.4, -0.2], tip: [1.6, -1.2, -1.6] }),
+  P({ crouch: 0.6, lean: 0.12, twist: 0.4, footL: [-1.7, 3, 0], footR: [1.9, -2, 0], handL: [-4.4, -0.4, 9.8], handR: [-1.1, 3.5, 11.1], sword: [-0.62, 0.2, 0.76], cloak: [0.6, 0.6], tails: [0.6, 0.1, -0.8] }),
 ];
 const LIGHT2 = [
-  P({ crouch: 0.9, lean: 0, twist: 0.8, footL: [-1.8, -2.2, 0], footR: [1.8, 3.2, 0], handL: [-4.6, -2, 10.4], handR: [-4.8, 2.4, 11.6], sword: [-0.86, -0.36, 0.34], cloak: [0.8, 0.4], tails: [0.5, -0.4, -0.8] }),
-  P({ crouch: 1.9, lean: 0.4, twist: -0.4, footL: [-1.8, -4.4, 0], footR: [1.8, 6.4, 0], handL: [-4.2, 2.4, 10.4], handR: [1.2, 7.2, 11], sword: [0.5, 0.86, 0.02], cloak: [-1.6, -1.6], tails: [-0.9, -0.7, 0], tip: [-1.4, -2.4, -1] }),
-  P({ crouch: 1.5, lean: 0.28, twist: -0.8, footL: [-1.8, -4, 0], footR: [1.8, 6, 0], handL: [-4, 3, 10.6], handR: [5.8, 3, 10], sword: [0.92, 0.14, 0.2], cloak: [-1.9, 0.4], tails: [-1, 0.1, -0.5], tip: [-1.6, -1.2, -1.6] }),
-  P({ crouch: 0.6, lean: 0.12, twist: -0.3, footL: [-1.7, -1.4, 0], footR: [1.8, 2.4, 0], handL: [-4.3, 1.4, 9.8], handR: [4.6, 2.2, 11.6], sword: [0.5, -0.2, 0.84], cloak: [-0.6, 0.6], tails: [-0.3, -0.3, -0.85] }),
+  P({ crouch: 0.9, lean: 0, twist: 0.8, drop: 0, footL: [-1.8, -2.2, 0], footR: [1.8, 3.2, 0], handL: [-4.6, -2, 10.4], handR: [-3.2, 2.4, 12], sword: [-0.86, -0.36, 0.34], cloak: [0.8, 0.4], tails: [0.2, -0.6, -0.8] }),
+  P({ crouch: 1.9, lean: 0.4, twist: -0.4, drop: 0.3, footL: [-1.8, -4.4, 0], footR: [1.8, 6.4, 0], handL: [-4.2, 2.4, 10.4], handR: [1.2, 7.2, 11], sword: [0.5, 0.86, 0.02], cloak: [-1.6, -1.6], tails: [-0.9, -0.7, 0], tip: [-1.4, -2.4, -1] }),
+  P({ crouch: 1.5, lean: 0.28, twist: -0.8, drop: 0.3, footL: [-1.8, -4, 0], footR: [1.8, 6, 0], handL: [-4, 3, 10.6], handR: [5.8, 3, 10], sword: [0.92, 0.14, 0.2], cloak: [-1.9, 0.4], tails: [-1, -0.3, -0.3], tip: [-1.6, -1.2, -1.6] }),
+  P({ crouch: 0.6, lean: 0.12, twist: -0.3, footL: [-1.7, -1.4, 0], footR: [1.8, 2.4, 0], handL: [-4.3, 1.4, 9.8], handR: [4.6, 2.2, 11.6], sword: [0.5, -0.2, 0.84], cloak: [-0.6, 0.6], tails: [-1, 0.2, -0.6] }),
 ];
 const LIGHT3 = [
   // the heave: knees bent and braced under the lift
-  P({ bob: 0.4, crouch: 1.4, lean: -0.14, twist: -0.1, footL: [-2.3, 3, 0], footR: [2.3, -3, 0], handL: [-2.6, 1.6, 16.8], handR: [2.4, -1.6, 18.6], sword: [0.1, -0.56, 0.82], cloak: [0, 1], tails: [0, -0.2, -1], tip: [0, -1.2, -3] }),
-  P({ bob: 1.5, crouch: 0.4, lean: -0.2, twist: 0, footL: [-2.2, 3.2, 0], footR: [2.2, -3, 0.9], handL: [-2.4, 1, 18.6], handR: [2.2, -2, 20.4], sword: [0.06, -0.42, 0.9], cloak: [0, 1.4], tails: [0, 0, -1], tip: [0, -1, -3] }),
-  P({ bob: -1.4, crouch: 2.6, lean: 0.62, twist: 0.1, footL: [-1.8, 5.6, 0], footR: [2, -3.8, 0], handL: [-1.6, 6.2, 8.4], handR: [1.6, 7, 8], sword: [0.02, 0.9, -0.44], cloak: [0, -3.2], tails: [0, -0.9, 0.4], tip: [0, -4, 0.4] }),
-  P({ bob: -1.6, crouch: 2.8, lean: 0.56, twist: 0.1, footL: [-1.8, 5.4, 0], footR: [2, -3.8, 0], handL: [-1.8, 5.6, 7.4], handR: [1.6, 6.4, 6.8], sword: [0.04, 0.9, -0.42], cloak: [0, -0.6], tails: [0, -0.6, -0.5], tip: [0, -2.6, -1.4] }),
-  P({ bob: -0.6, crouch: 1.3, lean: 0.22, twist: 0, footL: [-1.7, 3.2, 0], footR: [1.9, -2, 0], handL: [-4, 2, 9.4], handR: [3.4, 4.4, 7.8], sword: [0.22, 0.86, -0.46], cloak: [0, 0.8], tails: [0, -0.4, -0.8] }),
+  P({ bob: 0.4, crouch: 1.4, lean: -0.14, twist: -0.1, drop: -0.3, footL: [-2.3, 3, 0], footR: [2.3, -3, 0], handL: [-1.2, 1.6, 16.4], handR: [2.4, -1.6, 18.6], sword: [0.1, -0.56, 0.82], cloak: [0, 1], tails: [-0.2, -0.2, -1], tip: [-0.4, -1.2, -3] }),
+  P({ bob: 1.5, crouch: 0.4, lean: -0.2, twist: 0, drop: -0.4, footL: [-2.2, 3.2, 0], footR: [2.2, -3, 0.9], handL: [-0.6, 1, 18], handR: [2.2, -2, 20.4], sword: [0.06, -0.42, 0.9], cloak: [0, 1.4], tails: [-0.2, 0, -1], tip: [-0.4, -1, -3] }),
+  P({ bob: -1.4, crouch: 2.6, lean: 0.62, twist: 0.1, drop: 0.6, footL: [-1.8, 5.6, 0], footR: [2, -3.8, 0], handL: [-1.6, 6.2, 8.4], handR: [1.6, 7, 8], sword: [0.02, 0.9, -0.44], cloak: [0, -3.2], tails: [-0.2, -0.9, 0.4], tip: [-0.3, -4, 0.4] }),
+  P({ bob: -1.6, crouch: 2.8, lean: 0.56, twist: 0.1, drop: 0.6, footL: [-1.8, 5.4, 0], footR: [2, -3.8, 0], handL: [-2.1, 5.3, 8.7], handR: [1.9, 6, 7.9], sword: [0.04, 0.9, -0.42], cloak: [0, -0.6], tails: [-0.2, -0.3, 0.2], tip: [-0.3, -2.6, -1.4] }),
+  P({ bob: -0.6, crouch: 1.3, lean: 0.22, twist: 0, drop: 0.2, footL: [-1.7, 3.2, 0], footR: [1.9, -2, 0], handL: [-4, 2, 9.4], handR: [3.4, 4, 9], sword: [0.22, 0.86, -0.46], cloak: [0, 0.8], tails: [-0.4, 0.4, -0.8] }),
 ];
+
+/**
+ * Per-facing corrections: where the projection hides the action from one side, these targets
+ * replace the pose's own for those facings. Same hand, same place the blade lands.
+ * anim -> frame (or '*', every frame) -> [{ facings, turn?, ...targets }]
+ */
+const FACING_FIX = {
+  // from behind, the overhead cut is lifted and brought down outside the right shoulder, so the
+  // blade clears the head on the way up and the body on the way down; the striking shoulder
+  // drops, the support knee shows, and the sash is still swinging after the wrist has stopped
+  // run and dodge carry the blade low behind the right hip, which the body hides from the
+  // south-west: there it is swung a little out from the body
+  run: { '*': [{ facings: [7], turn: 20 }] },
+  dodge: { 0: [{ facings: [7], sword: [0.4, -0.9, 0.2] }], 3: [{ facings: [7], turn: 35 }] },
+  // the cuts, turned a little about the body for the one facing where the body hid the blade
+  light1: {
+    0: [{ facings: [7], handR: [6.43, -1.28, 12.4], sword: [0.89, -0.34, 0.3] }],
+    1: [{ facings: [4], handR: [-1.5, 9.2, 13], sword: [-0.56, 0.82, -0.12] }, { facings: [3], handR: [1.5, 6.7, 11], sword: [-0.44, 0.9, 0.02] }],
+    3: [{ facings: [3], handR: [-2.0, 3.0, 11.1], sword: [-0.7, -0.05, 0.72] }],
+  },
+  light2: {
+    0: [{ facings: [2], handR: [-1.89, 3.53, 12], sword: [-0.93, 0.04, 0.34] }],
+    1: [{ facings: [5], handR: [0.2, 6.2, 11], sword: [0.3, 0.91, 0.27] }],
+    2: [{ facings: [6], handR: [6.52, 0.27, 10], sword: [0.89, -0.26, 0.2] }],
+  },
+  light3: {
+    1: [{ facings: [3, 4], twist: -0.24, handR: [6, 0.2, 19.2], handL: [2.9, 0.5, 17.5], sword: [-0.2, -0.31, 0.93] }],
+    2: [{ facings: [3, 4], twist: 0.26, lean: 0.72, drop: 0.9, handR: [6.6, 4.4, 11.8], handL: [1.2, 3.6, 13.2], sword: [0.4, 0.88, 0.02], footL: [-3.1, 5.6, 0], footR: [2.8, -3.8, 0], tails: [-0.5, -0.9, 0.3] }],
+    3: [{ facings: [3, 4], twist: 0.31, lean: 0.67, drop: 0.9, handR: [6.3, 4.6, 9.8], handL: [1.6, 3.4, 11.7], sword: [0.58, 0.62, -0.62], footL: [-3.1, 5.6, 0], footR: [2.8, -3.8, 0], tails: [-0.9, -0.2, 0.1] }],
+  },
+};
 
 export const ANIMS = {
   idle: { frames: 4, pose: idlePose },
@@ -104,24 +153,43 @@ export const ANIMS = {
   light1: { frames: LIGHT1.length, pose: (f) => LIGHT1[f] },
   light2: { frames: LIGHT2.length, pose: (f) => LIGHT2[f] },
   light3: { frames: LIGHT3.length, pose: (f) => LIGHT3[f] },
+  gesture: { frames: GESTURE.length, pose: (f) => GESTURE[f] },
 };
-/** @returns {Pose} */
-export function poseFor(anim, frame) {
-  const a = ANIMS[anim] ?? ANIMS.idle;
-  return a.pose(((frame % a.frames) + a.frames) % a.frames);
+/**
+ * @param {string} anim @param {number} frame @param {number} [facing] with a facing, that
+ *   facing's correction (if any) is applied
+ * @returns {Pose}
+ */
+export function poseFor(anim, frame, facing) {
+  const a = ANIMS[anim] ?? ANIMS.idle, k = ((frame % a.frames) + a.frames) % a.frames;
+  let pose = a.pose(k);
+  if (facing !== undefined) {
+    const f = ((Math.round(facing) % 8) + 8) % 8;
+    for (const fix of [...(FACING_FIX[anim]?.['*'] ?? []), ...(FACING_FIX[anim]?.[k] ?? [])]) {
+      if (!fix.facings.includes(f)) continue;
+      const { facings, turn, ...o } = fix;
+      pose = { ...pose, ...o };
+      // `turn`: the sword hand and blade swung that many degrees about the body, toward the viewer
+      if (turn) { const a = (turn * Math.PI) / 180, rz = (q) => [q[0] * Math.cos(a) - q[1] * Math.sin(a), q[0] * Math.sin(a) + q[1] * Math.cos(a), q[2]]; pose.handR = rz(pose.handR); pose.sword = rz(pose.sword); }
+    }
+    // the front view's run: a pixel lower on each contact, so the stride lands
+    if (anim === 'run' && (f === 0 || f === 4) && k % 4 === 0) pose = { ...pose, bob: pose.bob - 1 };
+  }
+  return pose;
 }
 
 // ---- the figure -----------------------------------------------------------------------------
 // Value plan, top to bottom: the hood is the brightest thing on the figure (the beacon), the
-// cape a full step down from it, the tunic dark, the sash the one saturated note.
+// face inside it two full steps darker with one cheek catching light, the cape a step down
+// from the hood, the tunic dark, the sash knot the one saturated note.
 const C = {
-  hood: R('bone', 5), hoodHi: R('bone', 6), hoodRim: R('bone', 2), collar: R('bone', 0),
+  hood: R('bone', 5), hoodHi: R('bone', 6), hoodRim: R('bone', 3), collar: R('bone', 0),
   cape: R('bone', 2), capeHi: R('bone', 3), sleeve: R('bone', 2), sleeveLo: R('bone', 1),
-  skin: R('ash', 4), skinLo: R('ash', 3), eye: R('indigo', 0),
-  thigh: R('indigo', 3), shin: R('indigo', 2), farLeg: R('indigo', 1), wrap: R('bone', 3), wrapLo: R('bone', 2), farWrap: R('bone', 1),
-  tunic: R('indigo', 3), tunicLo: R('indigo', 2),
-  sash: R('turq', 4), sashHi: R('turq', 5), sashTip: R('turq', 6), trim: R('turq', 3),
-  blade: R('obsidian', 5), bladeHi: R('obsidian', 6), guard: R('turq', 3), grip: R('indigo', 1),
+  skin: R('ash', 4), face: R('ash', 2), faceLo: R('ash', 1), cheek: R('ash', 3), eye: R('indigo', 0),
+  thigh: R('indigo', 3), shin: R('indigo', 2), farLeg: R('indigo', 1), wrap: R('bone', 3), wrapLo: R('bone', 2), farWrap: R('bone', 1), sole: R('umber', 1),
+  tunic: R('indigo', 3), tunicLo: R('indigo', 2), belt: R('turq', 2),
+  sash: R('turq', 4), sashHi: R('turq', 5), sashTip: R('turq', 6),
+  blade: R('obsidian', 3), bladeHi: R('obsidian', 6), guard: R('turq', 3), grip: R('indigo', 1),
   line: R('umber', 0), shadow: R('silt', 0),
 };
 const rampIndex = new Map();
@@ -140,23 +208,26 @@ export function buildFigure(pose, facing) {
   const ell = (part, c, r, paint) => solids.push({ kind: 'ellipsoid', part, c: w(c), ax: [fr.R, fr.F, [0, 0, 1]], r, paint });
 
   // legs and feet. The leg farther from the viewer is drawn a step darker, so the two never
-  // merge into one mass as they pass.
+  // merge into one mass as they pass; seen from straight in front or behind, the far one is
+  // the one whose foot is farther away.
   const sideNear = fr.R[1];    // + when the figure's right side is toward the viewer
-  for (const [side, foot] of [[-1, pose.footL], [1, pose.footR]]) {
-    const far = side * sideNear < -0.3;
+  const footY = (f) => w(f)[1];
+  for (const [side, foot, other] of [[-1, pose.footL, pose.footR], [1, pose.footR, pose.footL]]) {
+    const far = side * sideNear < -0.3 || (Math.abs(sideNear) <= 0.3 && footY(foot) < footY(other) - 1.5);
     const hip = [side * 1.5, 0, HIP + lift * 0.85], ankle = [foot[0], foot[1], foot[2] + 1.3];
     const knee = elbow(hip, ankle, THIGH, SHIN, [0, 1, 0.25]);
     const name = side < 0 ? 'legL' : 'legR';
     cap(name, hip, knee, 1.45, () => ({ c: far ? C.farLeg : C.thigh }));
     cap(name, knee, ankle, 1.35, (h) => ({ c: h.p[2] < 3.6 ? (far ? C.farWrap : C.wrap) : far ? C.farLeg : C.shin }));
-    ell(name, [foot[0], foot[1] + 0.9, foot[2] + 1], [1.5, 2.3, 1.15], (h) => ({ c: far ? C.farWrap : h.n[2] > 0.5 ? C.wrap : C.wrapLo }));
+    // the boot: a dark sole under a pale wrap
+    ell(name, [foot[0], foot[1] + 0.9, foot[2] + 1], [1.5, 2.3, 1.15], (h) => ({ c: h.p[2] < foot[2] + 0.55 || h.n[2] < -0.35 ? C.sole : far ? C.farWrap : h.n[2] > 0.5 ? C.wrap : C.wrapLo }));
   }
 
   const zTop = SHOULDER + lift + 0.9, tw = [Math.cos(pose.twist), Math.sin(pose.twist)];
   const tR = [fr.R[0] * tw[0] + fr.F[0] * tw[1], fr.R[1] * tw[0] + fr.F[1] * tw[1], 0], tF = [fr.F[0] * tw[0] - fr.R[0] * tw[1], fr.F[1] * tw[0] - fr.R[1] * tw[1], 0];
   const toWorld = (o) => [fr.R[0] * o[0] + fr.F[0] * o[1], fr.R[1] * o[0] + fr.F[1] * o[1]];
   const leanAt = (z) => (z - HIP - lift) * Math.sin(pose.lean);
-  // the tunic: waist to mid-thigh, its hem lagging behind the hips
+  // the tunic: waist to mid-thigh, its hem lagging behind the hips; a muted belt, no trim
   const zWaist = HIP + lift + 5.4, zSkirt = HIP + lift - 2.6;
   const skirtK = (z) => Math.max(0, Math.min(1, (zWaist - z) / (zWaist - zSkirt)));
   const mB = (z) => 2.2 + skirtK(z) * 1.0;
@@ -166,8 +237,7 @@ export function buildFigure(pose, facing) {
     off: (z) => toWorld([pose.cloak[0] * 0.7 * skirtK(z) ** 2, leanAt(z) + pose.cloak[1] * 0.7 * skirtK(z) ** 2]),
     paint: (h) => {
       const d = zWaist - h.z;
-      if (d > 2.7 && d < 4.4) return { c: h.f < -1.3 ? C.sashHi : C.sash };   // the sash, knotted at the back
-      if (d > 7.2) return { c: C.trim };                                       // a turquoise hem
+      if (d > 3.1 && d < 4.1) return { c: C.belt };
       return { c: d > 4.4 ? C.tunicLo : C.tunic };
     },
   });
@@ -179,10 +249,18 @@ export function buildFigure(pose, facing) {
     off: (z) => toWorld([pose.cloak[0] * capeK(z) ** 2, leanAt(z) + pose.cloak[1] * capeK(z) ** 2]),
     paint: (h) => ({ c: h.top ? (Math.hypot(h.r, h.f) < 3 ? C.collar : C.capeHi) : zTop - h.z < 0.9 ? C.capeHi : C.cape }),
   });
+  // and one long fall of it down the left of the back, so no two back facings share an outline
+  const fall = (k) => up([-2.5 - k * 0.5 + pose.cloak[0] * (0.2 + k * 0.4), -2.0 - k * 0.5 + pose.cloak[1] * (0.2 + k * 0.4), SHOULDER - 1.4 - k * 3.6]);
+  cap('cape', fall(0), fall(1), 1.5, () => ({ c: C.cape }));
+  cap('cape', fall(1), fall(1.45), 1.0, () => ({ c: C.sleeveLo }));
 
-  // arms
-  const sh = (side) => up([side * 3.6, 0, SHOULDER - 0.4]);
-  const hL = hand(pose.handL), hR = hand(pose.handR);
+  // arms. A hand posed out of reach is pulled back along the line to its shoulder, so the
+  // forearm never stretches; `arms` reports the posed distance for the checks.
+  const sh = (side) => up([side * 3.6, 0, SHOULDER - 0.4 - side * pose.drop]);
+  const reachFor = (s0, target) => { const d = V.sub(target, s0), l = V.len(d), r = ARM - 0.02; return { want: l, at: l > r ? V.add(s0, V.mul(d, r / l)) : target }; };
+  const L = reachFor(sh(-1), hand(pose.handL)), Rr = reachFor(sh(1), hand(pose.handR));
+  const arms = { left: { shoulder: sh(-1), want: L.want, hand: L.at }, right: { shoulder: sh(1), want: Rr.want, hand: Rr.at } };
+  const hL = L.at, hR = Rr.at;
   for (const [side, hnd, name] of [[-1, hL, 'armL'], [1, hR, 'armR']]) {
     const s0 = sh(side), el = elbow(s0, hnd, UPPER, FORE, [side * 0.7, -0.6, -0.5]);
     cap(name, s0, el, 1.25, () => ({ c: C.sleeve }));
@@ -190,32 +268,47 @@ export function buildFigure(pose, facing) {
     ell(name, hnd, [1.25, 1.25, 1.25], () => ({ c: C.skin }));
   }
 
-  // head and hood
-  const hc = up([0, 1.3, HEAD]);
+  // head and hood. The face sits deep in the hood: two steps darker than it, one continuous
+  // brow shadow under the rim, one cheek catching light on the side nearer the viewer.
+  const hc = up([0, 1.3, HEAD]), cheekSide = sideNear > 0.15 ? 1 : -1;
   ell('head', hc, [3.95, 3.8, 3.95], (h) => {
     const l = fr.l(V.sub(h.p, w(hc)));
     const lt = rot(l, -pose.twist * 0.6);
-    if (lt[1] > 1.7 && lt[2] < 1.4 && lt[2] > -2.9 && Math.abs(lt[0]) < 2.9) return { c: lt[2] < -1.7 ? C.skinLo : C.skin };   // the face
-    if (lt[1] > 1.0 && lt[2] < 2.2) return { c: C.hoodRim };              // the hood's shadowed rim
+    if (lt[1] > 1.7 && lt[2] < 1.4 && lt[2] > -2.9 && Math.abs(lt[0]) < 2.9) {
+      if (lt[2] > 0.5) return { c: C.faceLo };                                          // the brow's shadow
+      if (lt[2] < -1.7) return { c: C.faceLo };                                         // the recess under the chin
+      if (lt[1] > 2.6 && lt[2] > -1.65 && lt[0] * cheekSide > 0.1 && lt[0] * cheekSide < 2.1) return { c: C.cheek };
+      return { c: C.face };
+    }
+    if (lt[1] > 1.0 && lt[2] < 2.2) return { c: C.hoodRim };              // the hood's rim
     if (lt[2] < -2.6) return { c: C.hoodRim };                            // and its underside, over the collar
     return { c: lt[2] > 2.3 ? C.hoodHi : C.hood };
   });
-  // the hood's tail hangs down the back, off-centre, and swings a beat behind the head
-  const tipA = up([0.4, -3.3, HEAD + 0.4]), tipB = V.add(tipA, rot(pose.tip, pose.twist));
-  cap('hood', tipA, tipB, 1.2, () => ({ c: C.hood }));
+  // the brow and nose: a small plane that stands one pixel proud of the face in profile
+  ell('head', V.add(hc, rot([0, 3.55, -0.2], pose.twist * 0.6)), [0.6, 0.95, 0.75], (h) => ({ c: h.n[2] > 0.3 ? C.cheek : C.face }));
+  // the hood's tail hangs down the back, well off-centre to the left, and swings a beat behind
+  // the head: from behind it breaks the round of the hood and says which way the head turns
+  // the hood's peak leans back and to the left, so the top of the head points somewhere
+  const pk = up([-0.3, -0.6, HEAD + 3.2]), pk2 = V.add(pk, rot([-1.1, -1.3, 1.5], pose.twist));
+  const pk3 = V.add(pk2, rot([-0.9 + pose.tip[0] * 0.15, -0.8 + pose.tip[1] * 0.15, -0.2], pose.twist));
+  cap('head', pk, pk2, 1.05, (h) => ({ c: h.n[2] > 0.3 ? C.hoodHi : C.hood }));
+  cap('head', pk2, pk3, 0.6, (h) => ({ c: h.n[2] > 0.3 ? C.hood : C.hoodRim }));
+  const tipA = up([-1.3, -3.0, HEAD + 0.6]), tipB = V.add(tipA, rot(pose.tip, pose.twist));
+  cap('hood', tipA, tipB, 0.95, (h) => ({ c: h.n[2] > 0.4 ? C.hoodHi : C.hood }));
 
-  // the sash tails: two ribbons from the knot at the small of the back (inked as strokes)
-  const zBelt = zWaist - 3.5, back = -(mB(zBelt) + 0.2);
-  const td = V.unit(pose.tails), lagB = [pose.cloak[0] * 0.36, (zBelt - HIP - lift) * Math.sin(pose.lean) + pose.cloak[1] * 0.36];
-  const tails = [];
-  for (const side of [-1, 1]) {
-    const pts = [[side * 0.9 + lagB[0], back + lagB[1], zBelt]];
-    for (let k = 1; k <= 3; k++) {
-      const prev = pts[k - 1], droop = td[2] > -0.5 ? -0.16 * k * k : 0;
-      pts.push([prev[0] + td[0] * 2.6 + side * 0.4, prev[1] + td[1] * 2.6, Math.max(0.9, prev[2] + td[2] * 2.6 + droop)]);
-    }
-    tails.push(pts.map((q) => w(rot(q, pose.twist * 0.5))));
+  // the sash: a muted belt, and one bright knot at the left hip with two tails. The short tail
+  // lies over the tunic; the long one streams and breaks the silhouette.
+  const zBelt = zWaist - 3.6;
+  const knot = up([-3.0, -1.0, HIP + (zBelt - HIP - lift)]);
+  ell('knot', knot, [0.95, 0.95, 0.85], (h) => ({ c: h.n[2] > 0.45 ? C.sashTip : C.sashHi, e: 0.08 }));
+  const td = V.unit(pose.tails), lag = [pose.cloak[0] * 0.3, pose.cloak[1] * 0.3];
+  const short = [V.add(knot, [-0.5, -0.3, -0.6]), V.add(knot, [-0.75 + lag[0] * 0.5, -0.4 + lag[1] * 0.5, -2.4])];
+  const long = [V.add(knot, [-0.3, -0.6, -0.3])];
+  for (let k = 1; k <= 3; k++) {
+    const prev = long[k - 1], droop = td[2] > -0.5 ? -0.15 * k * k : 0, n = 2.1;
+    long.push([prev[0] + td[0] * n + lag[0] * 0.3, prev[1] + td[1] * n + lag[1] * 0.3, Math.max(0.9, prev[2] + td[2] * n + droop)]);
   }
+  const tails = { short: short.map(w), long: long.map(w) };
 
   // the sword: hilt and grip are solids, the blade is inked
   const dir = V.unit(pose.sword), wd = w(dir), wh = w(hR);
@@ -225,26 +318,41 @@ export function buildFigure(pose, facing) {
   cap('hilt', V.add(hR, V.mul(dir, -1.4)), V.add(hR, V.mul(dir, 1)), 0.75, () => ({ c: C.grip }));
 
   return {
-    solids, fr, tails,
+    solids, fr, tails, arms,
     blade: [V.add(wh, V.mul(wd, 1.9)), V.add(wh, V.mul(wd, 1.9 + BLADE))],
     eyes: [-1.4, 1.4].map((r) => w(V.add(hc, rot([r, 3.6, -0.5], pose.twist * 0.6)))),
   };
 }
 
+const BLADE_MIN = 7;
+/** where the blade's hilt end and tip land in the hero's buffer, as the bake inks them */
+export function bladeScreen(pose, facing) {
+  return strokeScreen(buildFigure(pose, facing).blade, HERO.ox, HERO.oy, BLADE_MIN);
+}
+
 /** bake one frame: cast, ink, clean up, then the accents a pixel artist would place by hand */
-export function bakeHero(p) {
-  const pose = p.pose ?? poseFor(p.anim, p.frame);
+export function bakeHero(p) { return bakeHeroDetail(p).buf; }
+
+/**
+ * The bake, with what the checks measure: the cast (which part owns each pixel) and the figure.
+ * p.pose overrides the animation's pose; p.noSword leaves the sword out (for the facing read).
+ */
+export function bakeHeroDetail(p) {
+  const pose = p.pose ?? poseFor(p.anim, p.frame, p.facing);
   const fig = buildFigure(pose, p.facing);
+  if (p.noSword) fig.solids = fig.solids.filter((s) => s.part !== 'hilt');
   const cast = castFigure(HERO.w, HERO.h, HERO.ox, HERO.oy, fig.solids, fig.fr);
-  // ink: sash tails two pixels wide thinning to a glowing tip, the blade two wide to a point
-  for (const pts of fig.tails) inkStroke(cast, pts, { name: 'tail', width: 2, taper: 0.62, paint: (u) => ({ c: u > 0.8 ? C.sashTip : C.sashHi, e: u > 0.8 ? 0.22 : 0.06 }) });
-  inkStroke(cast, fig.blade, { name: 'blade', width: 2, taper: 0.86, minLen: 7, paint: (u, second, over) => ({ c: second ? (over ? C.line : C.blade) : C.bladeHi, s: second && over ? 0 : 1, g: 0.9, n: [0, 0.3] }) });
+  // ink: the short tail darker and lying on the cloth, the long one bright to a glowing tip
+  inkStroke(cast, fig.tails.short, { name: 'tail', width: 2, taper: 0.5, paint: (u) => ({ c: u > 0.6 ? C.sashHi : C.sash, e: 0.04 }) });
+  inkStroke(cast, fig.tails.long, { name: 'tail', width: 2, taper: 0.55, paint: (u) => ({ c: u > 0.78 ? C.sashTip : C.sashHi, e: u > 0.78 ? 0.2 : 0.06 }) });
+  // the blade: a bright edge over a cool dark back on every drawing, so it holds on any ground
+  if (!p.noSword) inkStroke(cast, fig.blade, { name: 'blade', width: 2, taper: 0.86, minLen: BLADE_MIN, paint: (u, second, over) => ({ c: second ? (over ? C.line : C.blade) : C.bladeHi, s: second ? 0.2 : 1, g: 0.9, n: [0, 0.3] }) });
   const buf = cleanup(cast, { darker, darkest: () => C.line });
   // eyes: only where the face really shows; one pixel each, the darkest thing on the head
   for (const e of fig.eyes) {
     const x = Math.floor(HERO.ox + e[0]), y = Math.floor(HERO.oy + e[1] * KY - e[2]);
     const q = buf.get(x, y);
-    if (q && (q.c === C.skin || q.c === C.skinLo)) buf.tint(x, y, C.eye);
+    if (q && (q.c === C.face || q.c === C.cheek)) buf.tint(x, y, C.eye);
   }
   // the hero is never lost: a little light of their own on every pixel
   for (let i = 0; i < buf.w * buf.h; i++) if (buf.color[i * 4 + 3] && buf.data[i * 4 + 1] < 28) buf.data[i * 4 + 1] = 28;
@@ -255,7 +363,7 @@ export function bakeHero(p) {
     const dx = (x + 0.5 - cx) / 6.6, dy = (y + 0.5 - cy) / 2.3;
     if (dx * dx + dy * dy <= 1 && buf.inside(x, y) && !buf.covered(x, y)) buf.put(x, y, { c: C.shadow, h: 0, n: [0, 0] });
   }
-  return buf;
+  return { buf, cast, fig, pose };
 }
 
 registerArt({
@@ -265,47 +373,79 @@ registerArt({
   anchor: { x: HERO.ox, y: HERO.oy },
   params: { facing: 0, anim: 'idle', frame: 0 },
   variants: Array.from({ length: FACINGS }, (_, f) => ({ facing: f })),
-  notes: 'Read at 1x: bright hood, darker cape, face in the hood, turquoise sash and hem, sword over the right shoulder, from every facing.',
+  notes: 'Read at 1x: bright hood over a dark face, darker cape, one turquoise knot and tail at the left hip, sword over the right shoulder, from every facing.',
   bake: (p) => bakeHero(p),
 });
 
 // ---- the swing --------------------------------------------------------------------------------
-// The blade's path, drawn as a crescent that tapers from a bright leading edge to nothing:
-// the smear a pixel animator draws on the fast frame. It is light, so it glows and is not lit.
-const SLASH = {
-  light1: { from: 112, to: -84, z: 10.6, tilt: 0.1 },
-  light2: { from: -112, to: 84, z: 10.4, tilt: -0.1 },
+// The smear is the blade's own path. The poses from the wind-up to the active drawing are
+// interpolated (hand and blade turning about the body, not cutting through it), the blade is
+// placed exactly as the bake places it, and the band it sweeps is filled: widest and brightest
+// at the leading edge, which ends on the active drawing's tip. Frame 1, the remnant, is the
+// path on to the follow-through, thin and dim. It is light, so it glows and is not lit.
+const SWING = {
+  // drawings: wind-up, active, follow-through; how the blade turns between them
+  light1: { from: 0, at: 1, to: 2, turn: 'yaw' },
+  light2: { from: 0, at: 1, to: 2, turn: 'yaw' },
+  light3: { from: 1, at: 2, to: 3, turn: 'arc' },
 };
+function turnTo(a, b, u, mode) {
+  if (mode === 'yaw') {
+    // around the body: yaw and pitch, the shorter way round in yaw
+    const ya = Math.atan2(a[0], a[1]), yb = Math.atan2(b[0], b[1]);
+    let dy = yb - ya; if (dy > Math.PI) dy -= 2 * Math.PI; if (dy < -Math.PI) dy += 2 * Math.PI;
+    const la = Math.hypot(a[0], a[1]), lb = Math.hypot(b[0], b[1]), pa = Math.atan2(a[2], la), pb = Math.atan2(b[2], lb);
+    const y = ya + dy * u, pt = pa + (pb - pa) * u, r = V.len(a) + (V.len(b) - V.len(a)) * u;
+    return [Math.sin(y) * Math.cos(pt) * r, Math.cos(y) * Math.cos(pt) * r, Math.sin(pt) * r];
+  }
+  // in the plane of the two directions (an overhead cut goes over the top)
+  const la = V.len(a), lb = V.len(b), ua = V.unit(a), ub = V.unit(b), c = Math.max(-1, Math.min(1, V.dot(ua, ub))), th = Math.acos(c);
+  const s = Math.sin(th) || 1e-6, ka = Math.sin((1 - u) * th) / s, kb = Math.sin(u * th) / s;
+  return V.mul(V.add(V.mul(ua, ka), V.mul(ub, kb)), la + (lb - la) * u);
+}
+function lerpPose(A, B, u, mode) {
+  const out = {};
+  for (const k of Object.keys(A)) {
+    const a = A[k], b = B[k];
+    out[k] = Array.isArray(a) ? a.map((x, i) => x + (b[i] - x) * u) : a + (b - a) * u;
+  }
+  out.sword = turnTo(A.sword, B.sword, u, mode);
+  // the hand turns about the chest, so it does not cut through the body
+  const chest = [0, 0, SHOULDER - 1.5];
+  out.handR = V.add(chest, turnTo(V.sub(A.handR, chest), V.sub(B.handR, chest), u, mode));
+  return out;
+}
+
 registerArt({
   id: 'hero.slash',
   kind: 'fx',
-  size: { w: 80, h: 64 },
-  anchor: { x: 40, y: 44 },
+  size: { w: HERO.w, h: HERO.h },
+  anchor: { x: HERO.ox, y: HERO.oy },
   params: { facing: 0, anim: 'light1', frame: 0 },
   variants: [{ facing: 0, anim: 'light1', frame: 0 }, { facing: 2, anim: 'light1', frame: 1 }, { facing: 4, anim: 'light2', frame: 0 }, { facing: 1, anim: 'light3', frame: 0 }],
-  notes: 'A crescent along the blade path: white-turquoise leading edge, thinning tail. Two frames, then gone.',
+  notes: 'The blade path, sampled from the swing itself: brightest leading edge on the blade tip, thinning back along the path. Two frames, then gone.',
   bake(p) {
-    const b = new PixelBuf(80, 64), fr = frameFor(p.facing), OX = 40, OY = 44;
-    const plot = (l, tone, e) => { const q = fr.w(l), x = Math.floor(OX + q[0]), y = Math.floor(OY + q[1] * KY - q[2]); if (b.inside(x, y)) b.put(x, y, { c: tone, h: Math.max(0, q[2]), e, n: [0, 0] }); };
-    const fade = p.frame > 0;
-    if (p.anim === 'light3') {
-      // overhead: an arc in the vertical plane, from above and behind down to the ground ahead
-      for (let k = 0; k <= 160; k++) {
-        const u = k / 160, ang = (118 - u * 150) * Math.PI / 180, thick = (fade ? 1.1 : 2.4) * Math.sin(u * Math.PI) ** 0.7 * (0.35 + 0.65 * u);
-        for (let rr = 17 - thick; rr <= 17; rr += 0.5) plot([1.6, Math.cos(ang) * rr + 2, Math.max(0.5, Math.sin(ang) * rr + 9)], u > 0.8 && !fade ? R('turq', 7) : u > 0.45 ? R('turq', fade ? 4 : 6) : R('turq', fade ? 3 : 4), 1);
-      }
-      return b;
-    }
-    const S = SLASH[p.anim] ?? SLASH.light1;
-    for (let k = 0; k <= 220; k++) {
-      const u = k / 220;                                              // 0 = where the swing began, 1 = its leading edge
-      const ang = (S.from + (S.to - S.from) * u) * Math.PI / 180;
-      const thick = (fade ? 1.6 : 3.4) * (u ** 1.5) * (u > 0.93 ? (1 - u) / 0.07 * 0.6 + 0.4 : 1);
-      if (fade && u < 0.3) continue;
-      for (let rr = 18.5 - thick; rr <= 18.5; rr += 0.5) {
-        const edge = rr > 18.5 - Math.max(0.6, thick * 0.4);
-        const tone = fade ? R('turq', edge ? 5 : 3) : u > 0.82 && edge ? R('turq', 7) : edge ? R('turq', 6) : R('turq', 4);
-        plot([Math.sin(ang) * rr, Math.cos(ang) * rr + 1, S.z + Math.sin(ang) * rr * S.tilt], tone, 1);
+    const b = new PixelBuf(HERO.w, HERO.h), S = SWING[p.anim] ?? SWING.light1, fade = p.frame > 0;
+    const A = poseFor(p.anim, fade ? S.at : S.from, p.facing), B = poseFor(p.anim, fade ? S.to : S.at, p.facing);
+    const rank = new Int8Array(b.w * b.h);
+    const plot = (x, y, z, tone, r) => {
+      x = Math.floor(x); y = Math.floor(y);
+      if (!b.inside(x, y) || rank[y * b.w + x] > r) return;
+      rank[y * b.w + x] = r;
+      b.put(x, y, { c: R('turq', tone), h: Math.max(0, z), e: 1, n: [0, 0] });
+    };
+    const N = 36;
+    for (let i = 0; i <= N; i++) {
+      const u = i / N, blade = buildFigure(i === N ? B : lerpPose(A, B, u, S.turn), p.facing).blade, scr = strokeScreen(blade, HERO.ox, HERO.oy, BLADE_MIN);
+      if (fade ? u < 0.15 || u > 0.85 : u < 0.12) continue;   // the remnant trails the blade, it does not cover it
+      // the band: from the tip back along the blade, wider toward the leading edge
+      const band = fade ? 0.12 + 0.16 * u : 0.1 + 0.5 * u ** 1.4;
+      const len = Math.hypot(scr[1][0] - scr[0][0], scr[1][1] - scr[0][1]);
+      for (let s = 0; s <= 1; s += 0.3 / Math.max(1, len * band)) {
+        const k = 1 - band * s, x = scr[0][0] + (scr[1][0] - scr[0][0]) * k, y = scr[0][1] + (scr[1][1] - scr[0][1]) * k, z = blade[0][2] + (blade[1][2] - blade[0][2]) * k;
+        if (fade) { plot(x, y, z, s < 0.35 ? 5 : 3, s < 0.35 ? 2 : 1); continue; }
+        const edge = s < 0.3;
+        plot(x, y, z, edge ? (u > 0.82 ? 7 : 6) : u > 0.5 ? 4 : 3, edge ? (u > 0.82 ? 4 : 3) : u > 0.5 ? 2 : 1);
       }
     }
     return b;

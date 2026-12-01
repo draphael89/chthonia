@@ -24,6 +24,10 @@ export const MOVE = {
  * @property {number} recovery                   ticks before the hero is free again
  * @property {Array<[number, number]>} frames    [drawing, ticks held], in order
  * @property {number} [travel]                   px moved during startup + active, along the facing
+ * @property {number} [gather]                   of that travel, the px spent during startup (a slow lean
+ *                                               in); the rest goes on the active ticks, fast then
+ *                                               easing out. Without it the whole travel eases out
+ *                                               over startup + active
  * @property {[number, number]} [invulnerable]   first and last tick (from 0) that cannot be hit
  * @property {{ dodge?: number, next?: number }} [cancel]  earliest tick a dodge, or the next swing, may interrupt
  * @property {string} [next]                     the verb a buffered press chains into
@@ -39,17 +43,17 @@ export const VERBS = {
   light1: {
     anim: 'light1', startup: 5, active: 3, recovery: 13,
     frames: [[0, 5], [1, 3], [2, 5], [3, 8]],
-    travel: 5, cancel: { dodge: 8, next: 13 }, next: 'light2',
+    travel: 5, gather: 1.5, cancel: { dodge: 8, next: 13 }, next: 'light2',
   },
   light2: {
     anim: 'light2', startup: 4, active: 3, recovery: 13,
     frames: [[0, 4], [1, 3], [2, 5], [3, 8]],
-    travel: 5, cancel: { dodge: 7, next: 12 }, next: 'light3',
+    travel: 5, gather: 1.5, cancel: { dodge: 7, next: 12 }, next: 'light3',
   },
   light3: {
     anim: 'light3', startup: 9, active: 4, recovery: 20,
     frames: [[0, 5], [1, 4], [2, 4], [3, 8], [4, 12]],
-    travel: 9, cancel: { dodge: 13 },
+    travel: 9, gather: 2, cancel: { dodge: 13 },
   },
 };
 
@@ -59,6 +63,30 @@ export const BUFFER = { attack: 10, dodge: 8 };
 export const DODGE_COOLDOWN = 10;
 /** ticks the swing's smear outlives the active frames */
 export const SMEAR_LINGER = 3;
+
+/**
+ * Standing still, now and then the free hand catches the sash knot as the traveller settles:
+ * after `every` idle ticks, the gesture's drawings play for the ticks given, then the count
+ * starts again. Any move or press cancels it on that tick.
+ */
+export const IDLE_GESTURE = { every: 300, frames: [[0, 7], [1, 9], [2, 16], [3, 9]] };
+
+/**
+ * px a verb moves the hero on tick t (from 0), along its facing. With `gather`, startup spends
+ * that much evenly and the rest is spent over the active ticks, easing out; without it, the
+ * whole travel eases out over startup + active.
+ */
+export function verbStep(v, t) {
+  if (!v.travel) return 0;
+  const out = (k) => 1 - (1 - k) * (1 - k);
+  if (v.gather === undefined) {
+    const span = v.startup + v.active;
+    return t < span ? v.travel * (out((t + 1) / span) - out(t / span)) : 0;
+  }
+  if (t < v.startup) return v.gather / v.startup;
+  const k = t - v.startup;
+  return k < v.active ? (v.travel - v.gather) * (out((k + 1) / v.active) - out(k / v.active)) : 0;
+}
 
 /** total ticks of a verb */
 export const verbTicks = (v) => v.startup + v.active + v.recovery;
@@ -79,6 +107,7 @@ export function validateTuning() {
     if (v.cancel?.dodge !== undefined && v.cancel.dodge < v.startup + v.active) out.push(`${name}: dodge may cancel before the active frames end`);
     if (v.invulnerable && (v.invulnerable[0] < 0 || v.invulnerable[1] >= verbTicks(v))) out.push(`${name}: invulnerable window outside the verb`);
     if (v.next && !VERBS[v.next]) out.push(`${name}: chains into unknown verb '${v.next}'`);
+    if (v.gather !== undefined && !(v.gather >= 0 && v.gather <= (v.travel ?? 0))) out.push(`${name}: gather ${v.gather} px is outside its travel`);
   }
   return out;
 }

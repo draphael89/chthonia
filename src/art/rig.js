@@ -183,6 +183,22 @@ export function castFigure(w, h, ox, oy, solids, fr) {
 }
 
 /**
+ * Where a stroke's points land on screen (buffer pixels, with the anchor at ox, oy). A
+ * foreshortened two-point stroke still has to read, so it is stretched to `minLen` on screen.
+ * The hero's blade and the swing's smear both place themselves with this, so they meet.
+ * @param {number[][]} pts world points @param {number} ox @param {number} oy @param {number} [minLen]
+ */
+export function strokeScreen(pts, ox, oy, minLen) {
+  const scr = pts.map((p) => [ox + p[0], oy + p[1] * KY - p[2]]);
+  if (minLen && pts.length === 2) {
+    let dx = scr[1][0] - scr[0][0], dy = scr[1][1] - scr[0][1], l = Math.hypot(dx, dy);
+    if (l < 0.5) { dx = -0.7; dy = -0.7; l = 1; }
+    if (l < minLen) scr[1] = [scr[0][0] + (dx / l) * minLen, scr[0][1] + (dy / l) * minLen];
+  }
+  return scr;
+}
+
+/**
  * Draw a line of clean pixels through 3D points, over a cast figure: the stroke a pixel
  * artist inks by hand where a ray-cast would leave a ragged sliver (a blade, a ribbon).
  * One pixel per step along the line (no doubled corners), `width` 1 or 2, tapering to a
@@ -196,13 +212,7 @@ export function castFigure(w, h, ox, oy, solids, fr) {
 export function inkStroke(cast, pts, o) {
   const { buf, part, depth, near, names, ox, oy } = cast, w = buf.w;
   let id = names.indexOf(o.name); if (id < 0) { names.push(o.name); id = names.length - 1; }
-  const scr = pts.map((p) => [ox + p[0], oy + p[1] * KY - p[2]]);
-  // a foreshortened stroke still has to read: stretch it to a minimum length on screen
-  if (o.minLen && pts.length === 2) {
-    let dx = scr[1][0] - scr[0][0], dy = scr[1][1] - scr[0][1], l = Math.hypot(dx, dy);
-    if (l < 0.5) { dx = -0.7; dy = -0.7; l = 1; }
-    if (l < o.minLen) scr[1] = [scr[0][0] + (dx / l) * o.minLen, scr[0][1] + (dy / l) * o.minLen];
-  }
+  const scr = strokeScreen(pts, ox, oy, o.minLen);
   const total = scr.slice(1).reduce((sum, q, i) => sum + Math.hypot(q[0] - scr[i][0], q[1] - scr[i][1]), 0) || 1;
   let run = 0;
   const cells = [];   // [x, y, u, worldY, height]

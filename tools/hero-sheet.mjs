@@ -4,7 +4,12 @@
 //   node tools/hero-sheet.mjs --anim idle --frame 0                 eight facings of one frame
 //   node tools/hero-sheet.mjs --anim run --facing 2                 every frame of one facing
 //   node tools/hero-sheet.mjs --anim light1 --all                   every frame x every facing (albedo)
-//   options: --scale 3  --modes albedo,snapped,silhouette  --out out/sheets/hero.png  --ground 0x48372b
+//   node tools/hero-sheet.mjs --rows "run@2,light1@4+smear"         one row per anim@facing, every frame;
+//                                                                    +smear lays the swing's smear over
+//                                                                    the drawings it shows on
+//   node tools/hero-sheet.mjs --cells "light3:2:4,idle:0:3;run:0:2"  rows (;) of anim:frame:facing cells
+//   options: --scale 3  --modes albedo,snapped,silhouette  --out out/sheets/hero.png  --ground 0x48372b[,0xc8854a]
+//            --no-sword (hide the sword, for the facing read)  --labels (name each row)
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -14,6 +19,7 @@ import { bakeArt } from '../src/art/registry.js';
 import { ANIMS, HERO } from '../src/art/pieces/hero/wayfarer.js';
 import { renderPreview } from '../src/art/preview.js';
 import { RAMPS } from '../src/engine/palette.js';
+import { VERBS, SMEAR_LINGER, verbFrame } from '../src/game/tuning.js';
 import { encodePng } from './png.mjs';
 import { Img } from './image.mjs';
 
@@ -23,33 +29,63 @@ const has = (k) => process.argv.includes(k);
 const ANIM = arg('--anim', 'idle'), S = Number(arg('--scale', '3'));
 const MODES = arg('--modes', 'albedo,snapped,silhouette').split(',');
 const OUT = arg('--out', join(ROOT, 'out', 'sheets', `hero-${ANIM}.png`));
-const GROUND = Number(arg('--ground', String(RAMPS.silt[3])));
-const CROP = { x: HERO.ox - 23, y: HERO.oy - 37, w: 46, h: 42 };   // the part of the buffer the figure uses
+const GROUNDS = arg('--ground', String(RAMPS.silt[3])).split(',').map(Number);   // several: one row per ground
+const NOSWORD = has('--no-sword'), LABELS = has('--labels');
+const CROP = { x: HERO.ox - 28, y: HERO.oy - 42, w: 56, h: 58 };   // the part of the buffer the figure uses
 
-const frames = ANIMS[ANIM].frames;
-let cells;   // rows of { facing, frame }
-if (has('--all')) cells = Array.from({ length: 8 }, (_, f) => Array.from({ length: frames }, (_, k) => ({ facing: f, frame: k })));
-else if (arg('--facing', null) !== null) cells = [Array.from({ length: frames }, (_, k) => ({ facing: Number(arg('--facing', '0')), frame: k }))];
-else cells = [Array.from({ length: 8 }, (_, f) => ({ facing: f, frame: Number(arg('--frame', '0')) }))];
-const modes = has('--all') ? ['albedo'] : MODES;
+/** which smear frame shows over a drawing of a swing, or -1: frame 0 over the active drawing, 1 over the next */
+function smearOver(anim, frame) {
+  const v = VERBS[anim]; if (!v || !anim.startsWith('light')) return -1;
+  for (let t = v.startup; t < v.startup + v.active + SMEAR_LINGER; t++) if (verbFrame(v, t) === frame) return t < v.startup + v.active ? 0 : 1;
+  return -1;
+}
 
-const cols = cells[0].length, rows = cells.length * modes.length;
-const cw = CROP.w * S, ch = CROP.h * S, pad = 2;
-const img = new Img(pad + cols * (cw + pad), pad + rows * (ch + pad), 0x16151c);
+let cells, names = [];   // rows of { anim, facing, frame, smear }
+if (arg('--rows', null)) {
+  cells = arg('--rows').split(',').map((spec) => {
+    const [a, rest] = spec.split('@'), smear = rest.includes('+smear'), facing = Number(rest.replace('+smear', ''));
+    names.push(`${a} ${facing}${smear ? ' +smear' : ''}`);
+    return Array.from({ length: ANIMS[a].frames }, (_, k) => ({ anim: a, facing, frame: k, smear }));
+  });
+} else if (arg('--cells', null)) {
+  cells = arg('--cells').split(';').map((row) => row.split(',').map((c) => { const [anim, frame, facing] = c.split(':'); return { anim, frame: Number(frame), facing: Number(facing) }; }));
+} else {
+  const frames = ANIMS[ANIM].frames;
+  if (has('--all')) cells = Array.from({ length: 8 }, (_, f) => Array.from({ length: frames }, (_, k) => ({ anim: ANIM, facing: f, frame: k })));
+  else if (arg('--facing', null) !== null) cells = [Array.from({ length: frames }, (_, k) => ({ anim: ANIM, facing: Number(arg('--facing', '0')), frame: k }))];
+  else cells = [Array.from({ length: 8 }, (_, f) => ({ anim: ANIM, facing: f, frame: Number(arg('--frame', '0')) }))];
+}
+const modes = (has('--all') ? ['albedo'] : MODES).flatMap((m) => (m === 'silhouette' ? [{ m, g: 0 }] : GROUNDS.map((g) => ({ m, g }))));
+
+const cols = Math.max(...cells.map((r) => r.length)), rows = cells.length * modes.length;
+const cw = CROP.w * S, ch = CROP.h * S, pad = 2, lw = LABELS ? 120 : 0;
+const img = new Img(lw + pad + cols * (cw + pad), pad + rows * (ch + pad), 0x16151c);
 function view(buf, mode) {
   if (mode !== 'silhouette') return renderPreview(buf, mode);
   const out = new Uint8ClampedArray(buf.w * buf.h * 4);
   for (let i = 0; i < buf.w * buf.h; i++) if (buf.color[i * 4 + 3]) { out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = 10; out[i * 4 + 3] = 255; }
   return out;
 }
-cells.forEach((row, r) => modes.forEach((mode, m) => row.forEach((c, k) => {
-  const buf = bakeArt('hero.wayfarer', { anim: ANIM, ...c }, 1), px = view(buf, mode);
+const cropOf = (buf, px) => {
   const crop = new Uint8ClampedArray(CROP.w * CROP.h * 4);
   for (let y = 0; y < CROP.h; y++) crop.set(px.subarray(((y + CROP.y) * buf.w + CROP.x) * 4, ((y + CROP.y) * buf.w + CROP.x + CROP.w) * 4), y * CROP.w * 4);
-  const x = pad + k * (cw + pad), y = pad + (r * modes.length + m) * (ch + pad);
-  img.fill(x, y, cw, ch, mode === 'silhouette' ? 0xd8d4c8 : GROUND);
-  img.blit(crop, CROP.w, CROP.h, x, y, S);
-})));
+  return crop;
+};
+cells.forEach((row, r) => modes.forEach(({ m: mode, g: ground }, m) => {
+  const y = pad + (r * modes.length + m) * (ch + pad);
+  if (LABELS && m === 0) img.text(names[r] ?? '', 4, y + 4, 0xd8d4c8, 2);
+  row.forEach((c, k) => {
+    const buf = bakeArt('hero.wayfarer', { anim: c.anim, frame: c.frame, facing: c.facing, noSword: NOSWORD }, 1);
+    const x = lw + pad + k * (cw + pad);
+    img.fill(x, y, cw, ch, mode === 'silhouette' ? 0xd8d4c8 : ground);
+    img.blit(cropOf(buf, view(buf, mode)), CROP.w, CROP.h, x, y, S);
+    const sf = c.smear ? smearOver(c.anim, c.frame) : -1;
+    if (sf >= 0 && mode !== 'silhouette') {
+      const sb = bakeArt('hero.slash', { anim: c.anim, frame: sf, facing: c.facing }, 1);
+      img.blit(cropOf(sb, renderPreview(sb, 'albedo')), CROP.w, CROP.h, x, y, S);
+    }
+  });
+}));
 mkdirSync(dirname(OUT), { recursive: true });
 writeFileSync(OUT, encodePng(img.w, img.h, img.rgba));
-console.log(`${ANIM}: ${cols} x ${rows} -> ${OUT} (${img.w}x${img.h})`);
+console.log(`${cells.length} row(s) x ${cols} -> ${OUT} (${img.w}x${img.h})`);

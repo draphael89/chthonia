@@ -3,12 +3,21 @@
 // tick's update, so its first drawing is on screen the next time the frame is drawn.
 
 import { bakeArt, getArt } from '../art/registry.js';
-import { MOVE, VERBS, BUFFER, DODGE_COOLDOWN, SMEAR_LINGER, verbTicks, verbFrame } from './tuning.js';
+import { MOVE, VERBS, BUFFER, DODGE_COOLDOWN, SMEAR_LINGER, IDLE_GESTURE, verbTicks, verbFrame, verbStep } from './tuning.js';
 
 const FEET = { hw: 4, up: 3, down: 1 };   // collision box around the feet point
 /** facing 0..7 -> unit vector on the ground (0 = south, 2 = east, 4 = north, 6 = west) */
 export const facingVec = (f) => { const a = f * (Math.PI / 4); return { x: Math.sin(a), y: Math.cos(a) }; };
 const facingOf = (x, y) => ((Math.round(Math.atan2(x, y) / (Math.PI / 4)) % 8) + 8) % 8;
+
+const GESTURE_TICKS = IDLE_GESTURE.frames.reduce((s, f) => s + f[1], 0);
+/** the idle gesture's drawing on this idle tick, or -1 while plainly standing */
+export function gestureFrame(idleTicks) {
+  let k = idleTicks % (IDLE_GESTURE.every + GESTURE_TICKS) - IDLE_GESTURE.every;
+  if (idleTicks < IDLE_GESTURE.every || k < 0) return -1;
+  for (const [frame, hold] of IDLE_GESTURE.frames) { if (k < hold) return frame; k -= hold; }
+  return -1;
+}
 
 export function createPlayer() {
   const cache = new Map();
@@ -36,8 +45,9 @@ export function createPlayer() {
       if (p.cooldown > 0) p.cooldown--;
       if (p.smear && ++p.smear.t >= p.smear.ticks) p.smear = null;
       const axis = inp.axis, moving = axis.x !== 0 || axis.y !== 0;
+      if (moving || inp.attack || inp.dodge) p.idleTicks = 0;   // any move or press ends the idle gesture at once
       const start = (name) => {
-        p.state = name; p.t = 0;
+        p.state = name; p.t = 0; p.idleTicks = 0;
         if (moving) p.facing = facingOf(axis.x, axis.y);
         if (name === 'dodge') { const d = moving ? axis : facingVec(p.facing); const l = Math.hypot(d.x, d.y) || 1; p.dir = { x: d.x / l, y: d.y / l }; }
         else p.dir = facingVec(p.facing);
@@ -54,7 +64,7 @@ export function createPlayer() {
         else if (inp.attack && v.next && v.cancel?.next !== undefined && p.t >= v.cancel.next) { inp.consume('attack'); start(v.next); }
         else if (done) {
           if (p.state === 'dodge') p.cooldown = DODGE_COOLDOWN;
-          p.state = 'idle'; p.t = 0;
+          p.state = 'idle'; p.t = 0; p.idleTicks = 0;
           if (inp.attack) { inp.consume('attack'); start('light1'); }
         }
       }
@@ -62,10 +72,8 @@ export function createPlayer() {
       // ---- move ----
       const cur = p.verb;
       if (cur) {
-        // a verb carries the hero along its facing over startup + active, easing out
-        const span = cur.startup + cur.active;
-        let sp = 0;
-        if (cur.travel && p.t < span) { const k0 = p.t / span, k1 = (p.t + 1) / span, ease = (k) => 1 - (1 - k) * (1 - k); sp = cur.travel * (ease(k1) - ease(k0)) / dt; }
+        // a verb carries the hero along its facing: a little while it gathers, most on the release
+        const sp = verbStep(cur, p.t) / dt;
         p.vx = p.dir.x * sp; p.vy = p.dir.y * sp;
         if (p.t === cur.startup && cur.anim.startsWith('light')) p.smear = { verb: p.state, facing: p.facing, t: 0, ticks: cur.active + SMEAR_LINGER, active: cur.active };
         p.t++;
@@ -77,7 +85,10 @@ export function createPlayer() {
 
       const blocked = (x, y) => {
         const x0 = Math.floor(x - FEET.hw), x1 = Math.floor(x + FEET.hw), y0 = Math.floor(y - FEET.up), y1 = Math.floor(y + FEET.down);
-        return solidAt(x0, y0) || solidAt(x1, y0) || solidAt(x0, y1) || solidAt(x1, y1) || solidAt((x0 + x1) >> 1, y0) || solidAt((x0 + x1) >> 1, y1);
+        // the box's corners, edge midpoints and the feet point itself, so a sliver of solid
+        // narrower than the box cannot slip between the samples
+        const xm = (x0 + x1) >> 1, ym = Math.floor(y);
+        return solidAt(x0, y0) || solidAt(x1, y0) || solidAt(x0, y1) || solidAt(x1, y1) || solidAt(xm, y0) || solidAt(xm, y1) || solidAt(x0, ym) || solidAt(x1, ym) || solidAt(Math.floor(x), ym);
       };
       // move each axis in sub-steps of at most 1 px; on a block, try sliding one pixel
       // sideways so organic edges (a shoreline, a boulder) don't snag
@@ -112,6 +123,8 @@ export function createPlayer() {
       const v = p.verb;
       if (v) return { anim: v.anim, frame: verbFrame(v, Math.max(0, p.t - 1)), facing: p.facing };
       if (p.state === 'run') return { anim: 'run', frame: Math.floor((p.walked / MOVE.cycleDistance) * 8) % 8, facing: p.facing };
+      const g = gestureFrame(p.idleTicks);
+      if (g >= 0) return { anim: 'gesture', frame: g, facing: p.facing };
       return { anim: 'idle', frame: Math.floor(p.idleTicks / MOVE.idleFrameTicks) % 4, facing: p.facing };
     },
 
@@ -130,7 +143,7 @@ export function createPlayer() {
      * change the simulation.
      */
     prebake(anims, budgetMs = 4) {
-      if (!p._queue) { p._queue = []; for (const name of ['idle', 'run', 'dodge', 'light1', 'light2', 'light3']) for (let f = 0; f < (anims[name]?.frames ?? 0); f++) for (let facing = 0; facing < 8; facing++) p._queue.push({ anim: name, frame: f, facing }); }
+      if (!p._queue) { p._queue = []; for (const name of ['idle', 'run', 'dodge', 'light1', 'light2', 'light3', 'gesture']) for (let f = 0; f < (anims[name]?.frames ?? 0); f++) for (let facing = 0; facing < 8; facing++) p._queue.push({ anim: name, frame: f, facing }); }
       const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
       while (p._queue.length) {
         const a = p._queue.shift(), key = `${a.anim}:${a.frame}:${a.facing}`;

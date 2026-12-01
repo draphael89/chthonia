@@ -68,8 +68,11 @@ export function buildRoom(seed) {
   // lower into a small stage, with clear water in front of it.
   const far = new Float32Array(w);
   for (let x = 0; x < w; x++) {
-    const stage = 6 * Math.exp(-(((x - sockets.dog.x) / 24) ** 4));
-    far[x] = 23 + (vnoise(ns ^ 0xfa2, x, 0, 70) - 0.5) * 5 + (vnoise(ns ^ 0xfa3, x, 0, 13) - 0.5) * 2 + stage;
+    // the stage is authored, not rolled: at the dog the bank is always 29 px deep, so its ears
+    // clear the top of the frame on every seed; away from it the shore wanders
+    const stage = Math.exp(-(((x - sockets.dog.x) / 24) ** 4));
+    const wild = 23 + (vnoise(ns ^ 0xfa2, x, 0, 70) - 0.5) * 5 + (vnoise(ns ^ 0xfa3, x, 0, 13) - 0.5) * 2;
+    far[x] = wild * (1 - stage) + (29 + (vnoise(ns ^ 0xfa3, x, 0, 13) - 0.5) * 1.2) * stage;
   }
   sockets.dog.y = Math.round(far[sockets.dog.x]) - FAR_FACE - 3;
   // the south edge of the walkable bank
