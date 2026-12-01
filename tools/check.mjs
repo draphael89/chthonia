@@ -622,6 +622,11 @@ const ROOM_SEEDS = Array.from({ length: ROOMS }, (_, s) => { const seed = hashIn
   const stayed = idle.phase === 'walk', later = descend(idle);
   if (!stayed) problems.push(`with no input for 3,000 ticks the camp is '${idle.phase}'`);
   if (later !== took) problems.push(`after 3,000 still ticks the descent took ${later} ticks, a fresh one ${took}`);
+  // standing by the keeper is noticed; where the traveller wakes, nobody is near (the control)
+  { const c = createCamp({ room, woke: 'first' }), kp = room.props.find((q) => q.role === 'resident:keeper');
+    const atWake = c.near; c.player.place(kp.x + 10, kp.y + 6);
+    if (atWake !== null) problems.push(`at the entrance the traveller is near '${atWake}'`);
+    if (c.near !== 'keeper') problems.push('standing by the keeper is not noticed'); }
   result('camp', !problems.length, problems.length ? problems.join('; ') : `holding south reaches the road in ${took} ticks (of 700 allowed), the last ${CAMP.fade} of them going dark; every swing pressed on every tick changes nothing; control: 3,000 ticks with no input stay in the camp, and the descent after them takes the same ${later} ticks`);
 }
 

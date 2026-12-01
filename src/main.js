@@ -30,6 +30,9 @@ const arrival = (() => { const m = /^(\d+),(\d+)$/.exec(q.get('arrival') ?? '');
 const start = q.get('start') === 'road' || q.get('start') === 'camp' ? q.get('start') : flag('calm') || flag('demo') || arrival ? 'road' : 'camp';
 const seed = num('seed') ?? (crypto.getRandomValues(new Uint32Array(1))[0] >>> 0);
 const hud = document.getElementById('hud');
+// the line of controls at the foot of the page: the fight's on the road, and in the camp only what can be done there
+const help = document.getElementById('help'), roadHelp = help?.textContent ?? '';
+const campHelp = 'WASD / arrows move · Space dodge · N reduce motion · M mute · P pause · a gamepad works too';
 // reduced motion: asked for in the URL, else remembered from last time, else what the system prefers
 const stored = (() => { try { return localStorage.getItem('chthonia.motion'); } catch { return null; } })();
 const motion = q.get('motion') === 'reduced' || q.get('motion') === 'full' ? q.get('motion') : stored === 'reduced' || stored === 'full' ? stored : (matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'full');
@@ -52,6 +55,7 @@ try {
     start, wrongTable: flag('wrongtable'),
     onStatus: (s) => {
       if (hud) hud.textContent = [s.text || `seed ${s.seed}`, s.motion === 'reduced' ? 'reduced motion' : ''].filter(Boolean).join('  ·  ');
+      if (help) { const want = s.place === 'camp' ? campHelp : roadHelp; if (help.textContent !== want) help.textContent = want; }
       try { localStorage.setItem('chthonia.motion', s.motion); } catch { /* private window: nothing to remember */ }
     },
   });

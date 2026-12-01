@@ -68,7 +68,7 @@ const WOKE = {
  *   lightGain?: number, lightRadius?: number, ambient?: number[], dither?: number, fx?: Record<string, boolean>, mute?: boolean,
  *   calm?: boolean, motion?: 'full' | 'reduced', hud?: boolean, heroLight?: number, demo?: boolean, telegraphs?: boolean, arrival?: { x: number, y: number },
  *   start?: 'camp' | 'road', wrongTable?: boolean,
- *   onStatus?: (s: { seed: number, state: string, text: string }) => void }} o
+ *   onStatus?: (s: { seed: number, state: string, text: string, motion: string, place: 'camp' | 'road' }) => void }} o
  *   start: 'camp' begins in the Bardo, beside the fire; walking down its stair is the descent to the
  *   road, and a fall or a crossing there, then one press, wakes the traveller in the camp again.
  *   'road' (the default here) is the river bank alone, a fight begun again on each press, and never
@@ -711,17 +711,17 @@ export function createGame(o) {
   /** one line for the page to show; sent only when it changes */
   function status(force = false) {
     const wake = startMode === 'camp';
-    const text = place === 'camp' ? (!camp ? '' : camp.phase !== 'walk' ? 'You go down.' : camp.zone === 'stair' ? 'The stair goes down into the dark' : camp.zone === 'south' ? 'The light gives out here.  The stair goes on down' : WOKE[camp.woke])
+    const text = place === 'camp' ? (!camp ? '' : camp.phase !== 'walk' ? 'You go down.' : camp.near === 'keeper' ? 'The keeper of the fire nods' : camp.zone === 'stair' ? 'The stair goes down into the dark' : camp.zone === 'south' ? 'The light gives out here.  The stair goes on down' : WOKE[camp.woke])
       : !sim || o.calm ? '' : demo ? 'a demonstration  ·  click or press any key to play' : sim.result === 'dead' ? (over > 80 ? (wake ? 'You fell on the bank.  Click or J: wake' : 'You fell on the bank.  Click or J: rise') : 'You fell on the bank.')
       : sim.result === 'won' ? (over > 80 ? (wake ? 'You crossed with the dog.  Click or J: wake' : 'You crossed with the dog.  Click or J: descend again') : 'You crossed with the dog.')
         : sim.phase === 'crossing' ? 'You cross with the dog.'
           : sim.phase === 'quiet' ? (sim.dog.state === 'edge' && approaching(player, world.room.sockets.crossing) ? 'E: cross with the dog' : 'The bank is quiet.  The dog waits across the water')
             : sim.phase === 'arrive' ? 'A fire burns to the east'
               : sim.wave === 0 ? 'Something stirs under the ash' : `wave ${sim.wave} of ${WAVES.length}`;
-    const key = `${state}|${text}|${motion}`;
+    const key = `${state}|${text}|${motion}|${place}`;
     if (!force && key === statusKey) return;
     statusKey = key;
-    o.onStatus?.({ seed: runSeed, state, text, motion });
+    o.onStatus?.({ seed: runSeed, state, text, motion, place });
   }
 
   const game = {
@@ -757,7 +757,7 @@ export function createGame(o) {
           state, runSeed, tick: ticks, view, place, room: campWorld.room.id,
           x: Math.round(player.x * 100) / 100, y: Math.round(player.y * 100) / 100, facing: player.facing,
           hero: { state: player.state, t: player.t, anim: a.anim, frame: a.frame },
-          camp: { tick: camp.tick, phase: camp.phase, fade: camp.fade, woke: camp.woke, zone: camp.zone, problems: [...campProblems] },
+          camp: { tick: camp.tick, phase: camp.phase, fade: camp.fade, woke: camp.woke, zone: camp.zone, near: camp.near, problems: [...campProblems] },
           fight: null, attempt, sound: { ready: audio.ready, muted: audio.muted },
           sprites: campWorld.sprites.length, lights: campWorld.lights.length,
           cam: { ...cam }, viewSize: { w: VIEW_W, h: VIEW_H },

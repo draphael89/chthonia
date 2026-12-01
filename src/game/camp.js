@@ -20,6 +20,8 @@ export function createCamp(o) {
   const solidAt = (x, y) => x < 0 || y < 0 || x >= room.w || y >= room.h || room.solid[y * room.w + x] === 1;
   const hearth = room.terraces.find((t) => t.id === 'hearth'), south = room.terraces.find((t) => t.id === 'descent');
   const hearthStair = room.bridges.find((b) => b.id === 'south'), down = room.bridges.find((b) => b.id === 'down');
+  /** the keeper of the fire, if they are there: standing by them is noticed (the page's line says so) */
+  const keeper = room.props.find((p) => p.role === 'resident:keeper');
   const player = createPlayer();
   const E = room.sockets.entrance;
   player.place(E.x, E.y); player.facing = 0;
@@ -43,6 +45,8 @@ export function createCamp(o) {
     player, woke: o.woke,
     /** where the traveller's feet are just now: 'hearth', 'stair' (the hearth's stair), 'south' (the south terrace or the stair down), 'elsewhere' */
     get zone() { return zoneAt(player.x, player.y); },
+    /** who the traveller is standing by, within a couple of steps on the ground: 'keeper' or null */
+    get near() { return keeper && Math.hypot(player.x - keeper.x, (player.y - keeper.y) * 2) < CAMP.near ? 'keeper' : null; },
     /** one tick. `input`: { axis, dodge } (a swing does nothing here) */
     step(input) {
       if (camp.phase === 'gone') return;

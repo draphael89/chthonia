@@ -54,6 +54,7 @@ export const DESCENT = {
 export const CAMP = {
   fade: 45,                  // ticks the picture takes to go dark on the way down the stair
   rise: 30,                  // ticks the picture takes to come up from black after any change of place
+  near: 28,                  // px on the ground within which the traveller is standing by someone
 };
 
 // Twelve waves, about three minutes for a hand that knows the fight. Each kind arrives alone
