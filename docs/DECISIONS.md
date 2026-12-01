@@ -504,7 +504,8 @@ things.
   starting by the fire; 200 seeds): the skilled bot clears 97.5% (median 186 s, 65 of 100
   health left), the four mashers 0, 0, 4 and 0%, no fairness violation, no stalemate, replays
   identical. `check.mjs` 14 of 14, `fight-check` 10 of 10, `seen-check` 14 of 14 with its
-  control at 0 of 14, `play-check` 60 ticks a second with none dropped. `hero-check` passes
+  control at 0 of 14, `play-check` 60 ticks a second with none dropped, all run again after
+the last change to the drawing (D-43). `hero-check` passes
   with one reported miss: back views share a silhouette (0.76 and 0.78 against 0.70).
 The step stops here for review. Not done, and the next things to do in order: the hero's
 head and back in the leaning poses; a struck body that moves far enough to see; the hero's
@@ -533,5 +534,7 @@ and worth your word: enemy attacks. A centipede's lunge stops at stone because i
 does (the same check: two lunges at a hero behind the outcrop hurt nothing, the same two on
 open ground both hurt), though it keeps lunging at the stone instead of coming round. The
 scorpion's sweep and the owl's stoop still reach behind the outcrop, drawn there as they
-are. Making the sweep stop at cover too would be consistent, and would need
+are. Found on the way and left alone, because it is older than this change: a swing to the
+east is drawn over what stands in front of the hero and a swing to the west is not (the
+facing's y part lands a rounding hair either side of zero). Making the sweep stop at cover too would be consistent, and would need
 the shape to be drawn only where it reaches.
