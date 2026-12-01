@@ -40,6 +40,7 @@ const rot = (p, a) => [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(
  * @property {number[]} tip    the hood's tail, from the back of the head
  * @property {number} [look]   the head turned this far (radians) beyond the shoulders' twist
  * @property {boolean} [twoHand]  the left hand on the grip below the right
+ * @property {boolean} [glint]  a star of light at the blade's tip
  * @property {number[]} [swordTo] a point on the figure's own ground frame the blade points at
  *                                (unlifted), instead of `sword`: a tip set in the ground
  */
@@ -122,8 +123,11 @@ const LIGHT3 = [
 // the heavy cleave: drawn back behind the right shoulder, coiled with the eyes still on the
 // target, then one wide flat sweep across the front to the far side, both hands on the grip
 const HEAVY = [
-  P({ crouch: 0.9, lean: 0.02, twist: -0.75, look: 0.45, drop: 0.2, twoHand: true, footL: [-1.9, 2.4, 0], footR: [2.2, -2.8, 0], handR: [3.6, -0.8, 12.6], sword: [0.6, -0.7, 0.4], cloak: [-0.4, 0.6], tails: [-0.7, -0.2, -0.7], tip: [-0.6, -1.3, -2.8] }),
-  P({ crouch: 1.9, lean: 0.18, twist: -1.25, look: 0.95, drop: 0.6, footL: [-2.3, 3.8, 0], footR: [2.5, -3.6, 0], handL: [-0.5, 8.0, 13.8], handR: [2.8, -3.2, 10.4], sword: [0.3, -0.85, -0.42], cloak: [-1.2, 0.8], tails: [-0.9, 0.2, -0.6], tip: [-0.2, -1.6, -2.7] }),
+  P({ crouch: 1.3, lean: -0.04, twist: -0.95, look: 0.6, drop: 0.3, twoHand: true, footL: [-2.1, 3.0, 0], footR: [2.4, -3.4, 0], handR: [3.8, -2.4, 13.4], sword: [0.5, -0.8, 0.35], cloak: [-0.6, 0.8], tails: [-0.8, 0.0, -0.6], tip: [-0.5, -1.2, -2.8] }),
+  // the coil: shoulders side-on, the blade drawn far back and low behind the body, the weight
+  // sunk on a bent back knee, the front leg long, the free hand and the eyes on the target;
+  // a glint at the tip so it reads even foreshortened
+  P({ crouch: 2.4, lean: -0.12, twist: -1.45, look: 1.15, drop: 0.8, glint: true, footL: [-2.4, 4.6, 0], footR: [2.4, -4.2, 0], handL: [-0.5, 8.0, 13.6], handR: [3.6, -6.8, 11.2], sword: [0.15, -0.96, -0.24], cloak: [-1.4, 1.2], tails: [-0.9, 0.4, -0.5], tip: [-0.1, -1.4, -2.8] }),
   P({ bob: -0.4, crouch: 2.7, lean: 0.46, twist: 0.45, look: -0.25, drop: 0.5, twoHand: true, footL: [-2.2, 6.8, 0], footR: [2.4, -4.6, 0], handR: [-1.2, 7.2, 11.4], sword: [-0.5, 0.86, -0.02], cloak: [1.4, -1.6], tails: [0.6, -0.9, -0.1], tip: [1.4, -2.4, -1.2] }),
   P({ bob: -0.6, crouch: 2.9, lean: 0.42, twist: 0.95, look: -0.5, drop: 0.4, twoHand: true, footL: [-2.2, 6.4, 0], footR: [2.4, -4.2, 0.4], handR: [-2.6, 1.6, 10.8], sword: [-0.9, -0.3, -0.3], cloak: [2.2, 0.2], tails: [1, -0.6, -0.1], tip: [1.8, -1.2, -1.6] }),
   P({ crouch: 1.2, lean: 0.2, twist: 0.5, drop: 0.2, footL: [-1.9, 3.4, 0], footR: [2, -2, 0], handL: [-4.4, 1, 10], handR: [-1.2, 4.4, 9.6], swordTo: [-3.6, 15.4, 0.2], cloak: [0.8, 0.6], tails: [0.4, 0.2, -0.85] }),
@@ -474,6 +478,11 @@ export function bakeHeroDetail(p) {
   // the blade: a bright edge over a cool dark back on every drawing, so it holds on any ground
   if (!p.noSword) inkStroke(cast, fig.blade, { name: 'blade', width: 2, taper: 0.86, minLen: BLADE_MIN, paint: (u, second, over) => (second ? { c: over ? C.line : C.blade, s: 0.2, g: 0.9, n: [0, 0.3] } : { c: C.bladeHi, e: 0.38, s: 1, g: 0.9, n: [0, 0.3] }) });
   const buf = cleanup(cast, { darker, darkest: () => C.line, bare: ['blade'] });
+  // the glint: four pixels in a small cross-armed L at the blade's tip, lit by themselves
+  if (pose.glint && !p.noSword) {
+    const tip = strokeScreen(fig.blade, HERO.ox, HERO.oy, BLADE_MIN)[1], tx = Math.floor(tip[0]), ty = Math.floor(tip[1]), id = cast.names.indexOf('blade');
+    for (const [dx, dy] of [[0, 0], [-1, 0], [1, 0], [0, -1]]) if (buf.inside(tx + dx, ty + dy)) { buf.put(tx + dx, ty + dy, { c: C.bladeHi, h: Math.max(0, fig.blade[1][2]), e: 0.9, n: [0, 0] }); cast.part[(ty + dy) * buf.w + tx + dx] = id; }
+  }
   // eyes: only where the face really shows; one pixel each, the darkest thing on the head
   const eyes = [];
   for (const e of fig.eyes) {
@@ -517,7 +526,7 @@ const SWING = {
   light2: { from: 0, at: 1, to: 2, turn: 'yaw' },
   light3: { from: 1, at: 2, to: 3, turn: 'arc' },
   // the heavy goes the long way round, right to left across the front, and sweeps the widest band
-  heavy: { from: 1, at: 2, to: 3, turn: 'yaw', spin: -1, band: 1.6 },
+  heavy: { from: 1, at: 2, to: 3, turn: 'yaw', spin: -1, bold: true },
   // the dash cut is a straight streak: the active blade drawn back along the travel
   dash: { from: 0, at: 1, to: 2, turn: 'streak', len: 26 },
 };
@@ -552,6 +561,41 @@ function lerpPose(A, B, u, mode, spin) {
   return out;
 }
 
+/**
+ * The heavy's smear, the boldest shape in the game: the swept band filled solid (the blade is
+ * sampled finely, and each sample's band is joined to the next), at least 8 px deep, a bone-
+ * white core two or three pixels thick along the leading edge through the middle of the arc,
+ * a turquoise body behind it and the brightest turquoise where it meets the tip. The remnant
+ * is a thin bone line where the leading edge was, so the arc lingers as a line.
+ */
+function boldSmear(p, S, fade, plot) {
+  const A = poseFor(p.anim, S.from, p.facing), B = poseFor(p.anim, S.at, p.facing), N = 90;
+  const bone = R('bone', 6), bone5 = R('bone', 5);
+  let prev = null;
+  for (let i = 0; i <= N; i++) {
+    const u = i / N, blade = buildFigure(i === N ? B : lerpPose(A, B, u, S.turn, S.spin), p.facing).blade, scr = strokeScreen(blade, HERO.ox, HERO.oy, BLADE_MIN);
+    const len = Math.hypot(scr[1][0] - scr[0][0], scr[1][1] - scr[0][1]) || 1;
+    // the band's depth in pixels along the blade: grows to 11 through the middle, thins at both ends
+    const px = Math.min(len * 0.95, u < 0.06 ? 0 : 2.5 + 9 * Math.sin(Math.min(1, (u - 0.06) / 0.84) * Math.PI * 0.62) ** 0.7);
+    const at = (k) => [scr[1][0] + (scr[0][0] - scr[1][0]) * (k / len), scr[1][1] + (scr[0][1] - scr[1][1]) * (k / len)];
+    const cur = { u, px, at, z: blade[1][2] };
+    if (fade) {
+      // the remnant: the leading edge's line, one pixel, brightest where the swing was fastest
+      if (prev && u > 0.15) for (let t = 0; t <= 1; t += 0.1) { const a = prev.at(0), c = at(0); plot(a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t, cur.z, 0, 2, u > 0.4 ? bone : bone5); }
+      prev = cur; continue;
+    }
+    if (prev && px > 0) {
+      // fill between this sample and the last, so a fast sweep leaves no gaps
+      for (let t = 0; t <= 1; t += 0.2) for (let k = 0; k <= px; k += 0.4) {
+        const a = prev.at(Math.min(k, prev.px)), c = at(k), x = a[0] + (c[0] - a[0]) * t, y = a[1] + (c[1] - a[1]) * t, s = k / px, uu = prev.u + (u - prev.u) * t;
+        if (s < 0.3) plot(x, y, cur.z, 7, uu > 0.9 ? 5 : 4, uu > 0.9 ? undefined : bone);   // the leading edge: bone core, turquoise at the tip
+        else plot(x, y, cur.z, s < 0.65 ? 5 : uu > 0.5 ? 4 : 3, s < 0.65 ? 3 : 2);
+      }
+    }
+    prev = cur;
+  }
+}
+
 registerArt({
   id: 'hero.slash',
   kind: 'fx',
@@ -564,12 +608,14 @@ registerArt({
     const b = new PixelBuf(HERO.w, HERO.h), S = SWING[p.anim] ?? SWING.light1, fade = p.frame > 0;
     const A = poseFor(p.anim, fade ? S.at : S.from, p.facing), B = poseFor(p.anim, fade ? S.to : S.at, p.facing);
     const rank = new Int8Array(b.w * b.h);
-    const plot = (x, y, z, tone, r) => {
+    // tone: a turquoise step, or a colour given outright (the heavy's bone core)
+    const plot = (x, y, z, tone, r, c) => {
       x = Math.floor(x); y = Math.floor(y);
       if (!b.inside(x, y) || rank[y * b.w + x] > r) return;
       rank[y * b.w + x] = r;
-      b.put(x, y, { c: R('turq', tone), h: Math.max(0, z), e: 1, n: [0, 0] });
+      b.put(x, y, { c: c ?? R('turq', tone), h: Math.max(0, z), e: 1, n: [0, 0] });
     };
+    if (S.bold) return boldSmear(p, S, fade, plot), b;
     const N = S.band ? 56 : 36;
     if (S.turn === 'streak') {
       // the dash cut moves the blade along its own length, so its path is a streak: three lines

@@ -115,11 +115,14 @@ export const HERO_STATS = { hp: 100, stun: 20, protected: 60, shove: 28, shoveTi
  * runs at half speed for `slow` ticks). `hurt` is the hero being struck.
  */
 export const FEEDBACK = {
-  tier: [{ hitstop: 3, trauma: 0.14, kick: 1 }, { hitstop: 5, trauma: 0.28, kick: 2 }, { hitstop: 8, trauma: 0.5, kick: 3 }],
-  kill: { hitstop: 2, trauma: 0.1 },
+  // quick cut about 1 px of shake, chop 2, heavy 4; each gone inside a quarter of a second
+  tier: [{ hitstop: 3, trauma: 0.42, kick: 1 }, { hitstop: 5, trauma: 0.6, kick: 2 }, { hitstop: 8, trauma: 0.8, kick: 3 }],
+  kill: { hitstop: 2, trauma: 0.15 },
   last: { hitstop: 6, trauma: 0.2, slow: 28 },
-  hurt: { hitstop: 8, trauma: 0.65, kick: 3 },
-  shakePx: 4, decayPerSecond: 1.7,
+  hurt: { hitstop: 8, trauma: 0.85, kick: 3 },
+  // an enemy's strike going off shakes the ground a little whether or not it finds the hero
+  strike: { trauma: 0.3 },
+  shakePx: 6, decayPerSecond: 2.6,
 };
 
 /** how long a press is remembered, in ticks: a press slightly early still counts */

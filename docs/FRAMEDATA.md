@@ -57,14 +57,14 @@ than 50 px, turns to face that enemy. A dodge never does.
 
 | Tier | World holds | Shake added | View kicked |
 |---|---|---|---|
-| 0: quick cut | 3 (50 ms) | 0.14 | 1 px |
-| 1: chop | 5 (83 ms) | 0.28 | 2 px |
-| 2: heavy | 8 (133 ms) | 0.5 | 3 px |
+| 0: quick cut | 3 (50 ms) | 0.42 | 1 px |
+| 1: chop | 5 (83 ms) | 0.6 | 2 px |
+| 2: heavy | 8 (133 ms) | 0.8 | 3 px |
 
-- A killing blow adds 2 ticks and 0.1 shake. The blow that ends a wave adds 6 more
+- A killing blow adds 2 ticks and 0.15 shake. The blow that ends a wave adds 6 more
   ticks, and the world runs at half speed for the next 28 ticks.
-- Being struck: world holds 8 ticks, shake 0.65, view kicked 3 px.
-- Shake is (shake level)² × 4 px, in whole pixels, and drains at 1.7 per second. With
+- Being struck: world holds 8 ticks, shake 0.85, view kicked 3 px.
+- Shake is (shake level)² × 6 px, in whole pixels, and drains at 2.6 per second. With
   reduced motion on there is no shake and no kick, and holds are halved.
 
 ## The hero's body

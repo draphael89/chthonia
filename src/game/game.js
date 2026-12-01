@@ -169,7 +169,14 @@ export function createGame(o) {
     switch (ev.type) {
       case 'spawn': bursts.push({ art: 'fx.spawn', x: ev.x, y: ev.y, frames: 4, per: 10, age: 0, params: {} }); audio.play('spawn', { pan }); break;
       case 'tele': audio.play('tele', { pan, rate: TELE_RATE[ev.kind] ?? 1 }); break;
-      case 'strike': audio.play('strike', { pan, rate: TELE_RATE[ev.kind] ?? 1 }); break;
+      case 'strike':
+        audio.play('strike', { pan, rate: TELE_RATE[ev.kind] ?? 1 });
+        // the ground answers: the sweep throws a ring of dust, the lunge kicks it up behind
+        if (ev.kind === 'scorpion') { shakeBy(FEEDBACK.strike.trauma); for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; throwMotes(1, ev.x + Math.cos(a) * 30, ev.y + Math.sin(a) * 18, 1, [Math.cos(a), Math.sin(a)], DUST); } }
+        else if (ev.kind === 'centipede') throwMotes(6, ev.x, ev.y, 1, null, DUST);
+        break;
+      // the diver hits the ground, whether or not anyone was under it
+      case 'land': shakeBy(FEEDBACK.strike.trauma); audio.play('hit2', { pan, rate: 0.7, gain: 0.6 }); for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; throwMotes(1, ev.x + Math.cos(a) * 6, ev.y + Math.sin(a) * 4, 1, [Math.cos(a), Math.sin(a)], DUST); } break;
       case 'dodge': audio.play('dodge', { pan }); throwMotes(5, ev.x, ev.y, 0, null, DUST); break;
       case 'hit': {
         const f = FEEDBACK.tier[ev.tier];
@@ -193,8 +200,8 @@ export function createGame(o) {
         const e = sim.enemies.find((q) => q.id === ev.id);
         deaths.push({ kind: ev.kind, x: ev.x, y: ev.y, z: ev.z, facing: e?.facing ?? 0, dir: ev.dir, age: 0 });
         bursts.push({ art: 'fx.ash', x: ev.x, y: ev.y - ev.z, frames: 5, per: 5, age: -6, params: {} });
-        decals.push({ art: 'fx.pile', x: ev.x, y: ev.y, params: { size: ev.kind === 'scorpion' ? 2 : ev.kind === 'owl' ? 0 : 1 }, age: -12, life: 900 });
-        throwMotes(16, ev.x, ev.y, 4 + ev.z, null, ASH); throwMotes(6, ev.x, ev.y, 6 + ev.z, ev.dir, CHIP);
+        decals.push({ art: 'fx.pile', x: ev.x + ev.dir[0] * 9, y: ev.y + ev.dir[1] * 5, params: { size: ev.kind === 'scorpion' ? 2 : ev.kind === 'owl' ? 0 : 1 }, age: -12, life: 900 });
+        throwMotes(16, ev.x, ev.y, 4 + ev.z, null, ASH); throwMotes(ev.kind === 'scorpion' ? 16 : 8, ev.x, ev.y, 6 + ev.z, ev.dir, CHIP);
         flinch.delete(ev.id);
         break;
       }
@@ -319,7 +326,8 @@ export function createGame(o) {
     if (player.smear) {
       const s = player.smear, frame = s.t < s.active ? 0 : 1, key = `slash:${s.anim}:${frame}:${s.facing}`, a = getArt('hero.slash').anchor, tier = HITS[s.verb]?.tier ?? 0;
       const d = facingVec(s.facing);
-      extra.push({ sprite: sprite(key, () => bakeArt('hero.slash', { anim: s.anim, frame, facing: s.facing }, 1)), x: Math.round(hx) - a.x, y: Math.round(hy) - a.y, sortY: hy + (d.y >= 0 ? 0.5 : -0.5) });
+      // the swing is drawn over whatever stands just in front of the hero: a blow hidden behind a stone did not happen, to the eye
+      extra.push({ sprite: sprite(key, () => bakeArt('hero.slash', { anim: s.anim, frame, facing: s.facing }, 1)), x: Math.round(hx) - a.x, y: Math.round(hy) - a.y, sortY: hy + (d.y >= 0 ? 34 : -0.5) });
       lights.push({ x: hx + d.x * 12, y: hy + d.y * 12, z: 12, radius: 58 + tier * 14, color: 0xbff5e6, intensity: (1.3 + tier * 0.4) * (1 - s.t / s.ticks), flicker: 0 });
     }
     // (a look option awaiting its blind A/B: a small cool light the traveller carries, so they can be found in the dark)
@@ -353,7 +361,8 @@ export function createGame(o) {
     // the dying: white for a moment where they were struck, then the shape breaks into ash and sinks
     for (const dth of deaths) {
       const size = CREATURE_SIZE[dth.kind], buf = creatureBuf(dth.kind, 'recover', 0, dth.facing), step = Math.min(2, Math.floor(((dth.age - DEATH_WHITE) * 3) / (DEATH_TICKS - DEATH_WHITE)));
-      const px = Math.round(dth.x + dth.dir[0] * Math.min(4, dth.age)) - size.ox, py = Math.round(dth.y - dth.z + dth.dir[1] * Math.min(4, dth.age) * 0.6) - size.oy;
+      const slide = 10 * (1 - 0.8 ** dth.age);                       // thrown along the cut, dragging to a stop
+      const px = Math.round(dth.x + dth.dir[0] * slide) - size.ox, py = Math.round(dth.y - dth.z + dth.dir[1] * slide * 0.6) - size.oy;
       if (dth.age < DEATH_WHITE) extra.push({ sprite: sprite(`foe:${dth.kind}:recover:0:${dth.facing}`, () => buf), buf, x: px, y: py, sortY: dth.y, flash: soft ? 0.6 : 1 });
       else extra.push({ sprite: sprite(`ashes:${dth.kind}:${dth.facing}:${step}`, () => ashOf(buf, step)), buf, x: px, y: py + step, sortY: dth.y });
     }
@@ -386,6 +395,12 @@ export function createGame(o) {
       return d;
     }).concat(extra).sort((a, b) => a.sortY - b.sortY);
 
+    // hidden behind a stone or the reeds, the hero shows through as a plain shape: never lost
+    {
+      const hid = hiddenShare(pose, hero, propSprites, cam);
+      if (hid > 0.35) sprites.push({ sprite: sprite(`through:${pose.key}`, () => ghostOf(pose.buf, 2)), x: hero.x, y: hero.y });
+    }
+
     // embers and debris: drawn into one screen-sized layer on top
     if (embers.length || motes.length || fxSprite) {
       fxBuf.color.fill(0); fxBuf.data.fill(0); fxBuf.aux.fill(0);
@@ -413,10 +428,10 @@ export function createGame(o) {
       overlays.push({ sprite: teleSprite, x: cam.x, y: cam.y, groundOnly: true });
     }
     if (!o.calm && o.hud !== false) {
-      const left = sim.enemies.filter((e) => e.state !== 'dead').length, key = `${sim.hp}:${sim.wave}:${left}:${hurtFlash > 0}`;
+      const key = `${sim.hp}:${sim.wave}:${hurtFlash > 0}`;
       if (key !== hudKey) {
         hudKey = key; hudBuf.color.fill(0);
-        paintHud(hudBuf, { hp: sim.hp, maxHp: sim.maxHp, wave: sim.wave, waves: WAVES.length, left, hurtFlash });
+        paintHud(hudBuf, { hp: sim.hp, maxHp: sim.maxHp, wave: sim.wave, waves: WAVES.length, hurtFlash });
         if (!hudSprite) hudSprite = renderer.createSprite(hudBuf); else hudSprite.update(hudBuf);
       }
       // the flames jump when one is lost
@@ -567,6 +582,20 @@ function ghostOf(buf, tone) {
     if (inner === 4) g.put(x, y, { c, h: buf.heightAt(x, y), e: 0.5, n: [0, 0] });
   }
   return g;
+}
+
+/** the pixels of each hero drawing, listed once, for asking how much of it something covers */
+const heroPixels = new Map();
+/** the share (0..1) of the hero's drawing covered by props standing in front of it */
+function hiddenShare(pose, hero, props, cam) {
+  let px = heroPixels.get(pose.key);
+  if (!px) { px = []; for (let y = 0; y < pose.buf.h; y++) for (let x = 0; x < pose.buf.w; x++) if (pose.buf.covered(x, y)) px.push(x, y); heroPixels.set(pose.key, px); }
+  const front = props.filter((s) => s.sortY > hero.sortY && s.x < hero.x + pose.buf.w && s.x + s.buf.w > hero.x && s.y < hero.y + pose.buf.h && s.y + s.buf.h > hero.y);
+  if (!front.length) return 0;
+  let hid = 0;
+  for (let i = 0; i < px.length; i += 2) { const wx = hero.x + px[i], wy = hero.y + px[i + 1]; if (front.some((s) => s.buf.covered(wx - s.x, wy - s.y))) hid++; }
+  void cam;
+  return hid / (px.length / 2);
 }
 
 /** a body breaking up: its shape in ash tones, eaten away in clusters, more of it gone at each step */

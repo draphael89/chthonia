@@ -16,7 +16,8 @@ export const ENEMIES = {
     attack: { shape: 'line', reach: 84, width: 20, range: 66, telegraph: 44, lock: 22, active: 9, damage: 14, recovery: 48 },
   },
   owl: {
-    hp: 28, speed: 60, r: 6, poise: 16, band: [90, 120], spawn: 40, stagger: 30, flies: true, hover: 14,
+    // it waits close enough to be seen for what it is, not out over the water like a bird passing
+    hp: 28, speed: 60, r: 6, poise: 16, band: [62, 88], spawn: 40, stagger: 30, flies: true, hover: 14,
     // the stoop: a mark dropped on the hero, too wide to stroll out of at the last moment
     attack: { shape: 'circle', r: 24, range: 150, telegraph: 52, lock: 28, active: 6, damage: 16, recovery: 60 },
   },

@@ -113,6 +113,7 @@ export function updateEnemy(e, w) {
     } else if (a.shape === 'circle' && !a.self) {
       e.x = T.x; e.y = T.y; e.z = Math.max(0, e.z - (d.hover ?? 0) * 1.5 / Math.max(1, a.active - 2));
       reached = e.t >= a.active - 2;                                 // it lands at the end of the stoop
+      if (e.t === a.active - 2) w.emit({ type: 'land', id: e.id, kind: e.kind, x: T.x, y: T.y });
     }
     // it hurts only inside the shape that was drawn, and only once
     if (!e.landed && reached && telegraphAt(T, w.hero.x, w.hero.y) >= 0) {

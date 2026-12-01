@@ -1,5 +1,5 @@
-// What the player needs and nothing else: their life as a row of small flames, how far through
-// the waves they are, and how many of this wave still stand. Painted into an overlay buffer in
+// What the player needs and nothing else: their life as a row of small flames at the top left,
+// and how far through the waves they are at the top right. Painted into an overlay buffer in
 // exact palette colours. The danger colour is never used here: it means one thing only.
 
 import { RAMPS } from '../engine/palette.js';
@@ -10,7 +10,7 @@ const STRUCK = { o: RAMPS.bone[4], O: RAMPS.bone[5], W: RAMPS.bone[6] };
 
 /**
  * @param {import('../engine/pixelbuf.js').PixelBuf} buf screen-sized overlay buffer
- * @param {{ hp: number, maxHp: number, wave?: number, waves?: number, left?: number, hurtFlash?: number }} s
+ * @param {{ hp: number, maxHp: number, wave?: number, waves?: number, hurtFlash?: number }} s
  *   hurtFlash > 0: the flame just lost shows white for a moment
  */
 export function paintHud(buf, s) {
@@ -23,12 +23,11 @@ export function paintHud(buf, s) {
       buf.put(x0 + c, y0 + r, { c: struck ? STRUCK[ch] : on ? TONE[ch] : OUT[ch] });
     }
   }
-  // the waves: a short tick for each, bright once it is behind you, the one in front of you taller
+  // the waves, in the opposite corner so they are never read as something the hero spends: a
+  // short tick for each, bright once it is behind you, the one in front of you taller
   for (let i = 0; i < (s.waves ?? 0); i++) {
-    const x = 6 + i * 3, done = i < (s.wave ?? 0) - 1, now = i === (s.wave ?? 0) - 1;
+    const x = buf.w - 6 - ((s.waves ?? 0) - i) * 3, done = i < (s.wave ?? 0) - 1, now = i === (s.wave ?? 0) - 1;
     const c = done ? RAMPS.bone[4] : now ? RAMPS.bone[6] : RAMPS.stone[2];
-    buf.put(x, 15, { c }); buf.put(x, 14, { c }); if (now) { buf.put(x, 13, { c }); buf.put(x + 1, 14, { c: RAMPS.bone[3] }); }
+    buf.put(x, 9, { c }); buf.put(x, 8, { c }); if (now) { buf.put(x, 7, { c }); buf.put(x, 6, { c }); }
   }
-  // this wave: one small mark per enemy still standing
-  for (let i = 0; i < (s.left ?? 0); i++) { buf.put(6 + i * 4, 19, { c: RAMPS.bone[4] }); buf.put(7 + i * 4, 19, { c: RAMPS.bone[2] }); }
 }

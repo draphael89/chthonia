@@ -22,6 +22,11 @@
 //                the blade tip's ground position (from the feet, ground px) lies inside the
 //                verb's sector: within the half-angle of the facing, no nearer than 40% of the
 //                reach and no further than reach + 4. Control: the tip moved 12 px outward fails.
+//   windup       the heavy's coil (heavy 1) reads as a big one: its silhouette differs from the
+//                nearest of idle 0 and the three lights' first drawings by at least 60 px in
+//                every facing. Control: the coil against itself (0 px) must fail.
+//   bigarc       the heavy's smear covers at least 1.6 times light3's in every facing. Control:
+//                light3's against itself (1.0) must fail.
 //   backs        a target, reported (MISS) but not gating yet: the back three facings differ in
 //                silhouette with the sword hidden (IoU of idle 3 vs 4 and 4 vs 5 under 0.70).
 //                Control: a facing against itself must fail.
@@ -175,6 +180,23 @@ export function speckles(d, recolour = []) {
   // catches are listed (a verb it misses lands well short of its reach)
   const caughtBy = Object.keys(ATTACKS).filter((name) => [...Array(8).keys()].some((facing) => judge(name, facing, 12).out > 0)), caught = caughtBy.length > 0;
   result('arc', !bad.length && caught, !caught ? 'tips pushed 12 px outward still landed inside, so this check is broken' : bad.length ? `tip outside the hit sector: ${bad.join(', ')}` : `every active tip inside its verb's sector in all 8 facings; worst per verb: ${worst.join('; ')}; pushed 12 px outward it fails as it should (on ${caughtBy.join(', ')})`);
+}
+
+// ---- windup and bigarc ----
+{
+  const sil = (anim, frame, facing) => { const b = bakeArt('hero.wayfarer', { anim, frame, facing }, 1), s = new Set(); for (let i = 0; i < b.w * b.h; i++) if (b.color[i * 4 + 3]) s.add(i); return s; };
+  const diff = (A, B) => { let n = 0; for (const k of A) if (!B.has(k)) n++; for (const k of B) if (!A.has(k)) n++; return n; };
+  const area = (anim, facing) => { const b = bakeArt('hero.slash', { anim, frame: 0, facing }, 1); let n = 0; for (let i = 3; i < b.color.length; i += 4) if (b.color[i]) n++; return n; };
+  const wind = [], arc = [];
+  for (let facing = 0; facing < 8; facing++) {
+    const h = sil('heavy', 1, facing);
+    wind.push(Math.min(...[['idle', 0], ['light1', 0], ['light2', 0], ['light3', 0]].map(([a, f]) => diff(h, sil(a, f, facing)))));
+    arc.push(area('heavy', facing) / area('light3', facing));
+  }
+  const wCtl = diff(sil('heavy', 1, 2), sil('heavy', 1, 2)), aCtl = area('light3', 2) / area('light3', 2);
+  const wMin = Math.min(...wind), aMin = Math.min(...arc);
+  result('windup', wMin >= 60 && !(wCtl >= 60), !(wCtl < 60) ? 'the coil against itself passed, so this check is broken' : `heavy 1 against the nearest of idle and the lights' first drawings, per facing: ${wind.join(' ')} px (least ${wMin}, F${wind.indexOf(wMin)}; target 60); against itself ${wCtl} and fails as it should`);
+  result('bigarc', aMin >= 1.6 && !(aCtl >= 1.6), !(aCtl < 1.6) ? "light3's smear against itself passed, so this check is broken" : `heavy smear area over light3's, per facing: ${arc.map((r) => r.toFixed(2)).join(' ')} (least ${aMin.toFixed(2)}, F${arc.indexOf(aMin)}; target 1.6); light3 against itself ${aCtl.toFixed(2)} and fails as it should`);
 }
 
 // ---- backs ----

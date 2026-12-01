@@ -128,7 +128,7 @@ const dE = (a, b) => { const p = lab(a), q = lab(b); return Math.hypot(p[0] - q[
 {
   const colours = (buf) => { const set = new Set(); for (let i = 0; i < buf.w * buf.h; i++) if (buf.color[i * 4 + 3]) set.add((buf.color[i * 4] << 16) | (buf.color[i * 4 + 1] << 8) | buf.color[i * 4 + 2]); return set; };
   const hud = new PixelBuf(384, 216), bad = [];
-  for (const st of [{ hp: 100, hurtFlash: 0 }, { hp: 37, hurtFlash: 9 }, { hp: 0, hurtFlash: 3 }]) { paintHud(hud, { maxHp: 100, wave: 5, waves: WAVES.length, left: 6, ...st }); }
+  for (const st of [{ hp: 100, hurtFlash: 0 }, { hp: 37, hurtFlash: 9 }, { hp: 0, hurtFlash: 3 }]) { paintHud(hud, { maxHp: 100, wave: 5, waves: WAVES.length, ...st }); }
   const hudC = colours(hud);
   for (const c of hudC) { if (DANGER.includes(c)) bad.push(`the hud uses the danger colour ${c.toString(16)}`); else if (!PALETTE.includes(c)) bad.push(`the hud uses ${c.toString(16)}, which is not in the palette`); }
   const tele = new PixelBuf(384, 216);

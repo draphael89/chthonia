@@ -62,7 +62,7 @@ export function paintTelegraphs(buf, cam, list, tick = 0) {
       const done = t.shape === 'circle' ? 1 - f <= t.progress : f <= t.progress, lead = Math.abs((t.shape === 'circle' ? 1 - f : f) - t.progress) < 1.5 / R;
       let c = -1;
       if (edge) c = t.flash || justLocked ? WHITE : locked ? EDGE : ((wx + wy) & 1) ? LOOSE : -1;
-      else if (t.flash) c = (wx + wy) & 1 ? HOT : EDGE;
+      else if (t.flash) c = (wx + wy) & 1 ? HOT : -1;                // the strike: a bright weave, never a slab, so what stands in it is still seen
       else if (lead && locked) c = HOT;
       else if (done) c = (wx + wy) & 1 ? (locked ? LOOSE : FILL) : -1;  // filled: a bright weave once it is a promise
       else if (((wx + wy * 2) & 3) === 0) c = HINT;                  // the part still to fill: a faint lattice
