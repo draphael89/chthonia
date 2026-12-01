@@ -840,8 +840,16 @@ What the two rounds say, with confidence:
 - It reads as planted: one judge, both rounds, with the old stride as the control. Medium.
 - The legs it takes are not preferred to the old ones in stills and strips: one judge
   unanimous twice (16 of 16 answers, controls right), the other on the south strip twice.
-  Medium to high. Neither judge saw it move: the question of whether a planted foot is
-  worth a less compact leg at 60 ticks a second is one for a person watching the clip.
+  Medium, and what it covers is the shape of the leg, not the slide. A fault in my sets: the
+  old-against-new strips in both rounds were cropped round the hero on every tick, so the
+  floor moves under both halves and a slide cannot be seen in them; only the marked strips
+  had a fixed camera, and Neon never had those (its first call, the one with them, timed
+  out). The worker's brief said the camera does not move, which was untrue of the pair
+  strips, and its reasons for the old south strip ("boots planted", "a steady floor line")
+  describe what that crop makes. Neon's answers alone send both facings back and its reasons
+  are about the leg, so the outcome stands and the round is not re-judged. Neither judge saw
+  it move: whether a planted foot is worth a less compact leg at 60 ticks a second is a
+  question for a person watching the clip.
 - Open: the boot's pale wrap dithers in dim light (a judge called it "checkered"); it does
   the same in the old frames at that spot, and shows more on a longer leg. With the planted
   stride the footfalls come a quarter quicker heading south and north than east and west.
