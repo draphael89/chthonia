@@ -19,7 +19,7 @@ import { bakeRoom } from '../world/bake.js';
 import { bakeArt, getArt } from '../art/registry.js';
 import { ANIMS } from '../art/pieces/hero/wayfarer.js';
 import { CREATURE_ANIMS, CREATURE_SIZE } from '../art/pieces/mictlan/creatures.js';
-import { facingVec } from './player.js';
+import { facingVec, smearHidden, SMEAR_OVER } from './player.js';
 import { VERBS, HITS, FEEDBACK } from './tuning.js';
 import { ENEMIES, WAVES } from './fight-tuning.js';
 import { createSim } from './sim.js';
@@ -115,11 +115,13 @@ export function createGame(o) {
   let embers = [], fxRng = createRng(1);
   const fxBuf = new PixelBuf(VIEW_W, VIEW_H), teleBuf = new PixelBuf(VIEW_W, VIEW_H), hudBuf = new PixelBuf(VIEW_W, VIEW_H);
   let fxSprite = null, teleSprite = null, hudSprite = null, hudKey = '';
+  /** the swing's arc drawings, and the one arc redrawn with what a cover stone hides left out */
+  const slashBufs = new Map(); let cutSprite = null, cutKey = '';
   let lastShift = { x: 0, y: 0 };
 
   function enterRoom(seed) {
     world = bakeRoom(buildRoom(seed));
-    renderer.disposeSprites(); spriteCache.clear(); fxSprite = teleSprite = hudSprite = null; hudKey = '';
+    renderer.disposeSprites(); spriteCache.clear(); fxSprite = teleSprite = hudSprite = cutSprite = null; hudKey = cutKey = '';
     renderer.setLayer(world.layer);
     renderer.setOccluders(world.occ);
     propSprites = world.sprites.map((s) => ({ ...s, sprite: renderer.createSprite(s.buf), frameSprites: s.frames?.map((f) => renderer.createSprite(f)) }));
@@ -341,8 +343,23 @@ export function createGame(o) {
     if (player.smear) {
       const s = player.smear, frame = s.t < s.active ? 0 : 1, key = `slash:${s.anim}:${frame}:${s.facing}`, a = getArt('hero.slash').anchor, tier = HITS[s.verb]?.tier ?? 0;
       const d = facingVec(s.facing);
-      // the swing is drawn over whatever stands just in front of the hero: a blow hidden behind a stone did not happen, to the eye
-      extra.push({ sprite: sprite(key, () => bakeArt('hero.slash', { anim: s.anim, frame, facing: s.facing }, 1)), x: Math.round(hx) - a.x, y: Math.round(hy) - a.y, sortY: hy + (d.y >= 0 ? 34 : -0.5) });
+      // the swing is drawn over low things just in front of the hero, but never across stone tall enough to be cover:
+      // the pixels of the arc such a stone hides are left out (smearHidden says why)
+      const sx = Math.round(hx) - a.x, sy = Math.round(hy) - a.y;
+      let arc = slashBufs.get(key); if (!arc) { arc = bakeArt('hero.slash', { anim: s.anim, frame, facing: s.facing }, 1); slashBufs.set(key, arc); }
+      const hid = d.y >= 0 ? smearHidden(arc, sx, sy, hy, propSprites) : [];
+      let drawn;
+      if (hid.length) {
+        const ck = `${key}:${sx}:${sy}`;
+        if (ck !== cutKey) {
+          const cut = new PixelBuf(arc.w, arc.h); cut.blit(arc, 0, 0);
+          for (let i = 0; i < hid.length; i += 2) cut.clear(hid[i], hid[i + 1]);
+          if (cutSprite) cutSprite.update(cut); else cutSprite = renderer.createSprite(cut);
+          cutKey = ck;
+        }
+        drawn = cutSprite;
+      } else drawn = sprite(key, () => arc);
+      extra.push({ sprite: drawn, x: sx, y: sy, sortY: hy + (d.y >= 0 ? SMEAR_OVER : -0.5) });
       lights.push({ x: hx + d.x * 12, y: hy + d.y * 12, z: 12, radius: 58 + tier * 14, color: 0xbff5e6, intensity: (1.3 + tier * 0.4) * (1 - s.t / s.ticks), flicker: 0 });
     }
     // A small cool light the traveller carries, so they can be found in the dark. Off unless asked

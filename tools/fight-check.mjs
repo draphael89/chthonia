@@ -21,6 +21,11 @@
 //              from the heavy and from the quick cut, on seeds 7 and 21; one behind a low stone
 //              is cut; one showing round the outcrop's edge is cut; on open ground it is cut;
 //              control: with the room's cover taken away the sheltered one is cut too
+//              a centipede's lunge at a hero behind the outcrop strikes and does not hurt (its
+//              body stops at the stone); control: the same lunge on open ground hurts;
+//              and the blocked swing's arc is not drawn across the stone: every pixel of the
+//              heavy's arc that the outcrop covers is left out; control: with the outcrop not
+//              marked tall, the arc is drawn across it
 
 import { createSim } from '../src/game/sim.js';
 import { buildRoom } from '../src/world/room.js';
@@ -28,6 +33,9 @@ import { spawnEnemy, beginAttack } from '../src/game/enemies.js';
 import { ENEMIES, TOKENS, WAVES, tokensFor, validateFight } from '../src/game/fight-tuning.js';
 import { VERBS, HERO_STATS } from '../src/game/tuning.js';
 import { createRng } from '../src/engine/rng.js';
+import { bakeRoom } from '../src/world/bake.js';
+import { bakeArt, getArt } from '../src/art/registry.js';
+import { smearHidden } from '../src/game/player.js';
 import { skilled } from './bots.mjs';
 
 let failed = 0;
@@ -175,9 +183,42 @@ function run(S, e, n = 220, each = () => still) { let k = 0; while (k++ < n && !
     else { const r = swing(seed, ...low, 'heavy'); if (r.hp !== full - 34) problems.push(`seed ${seed}: over a low stone at x ${low[0][0]} the heavy left ${r.hp}`); }
     if (!edge) problems.push(`seed ${seed}: no spot found where an enemy shows round the outcrop's edge, so that case is untested`);
     else { const r = swing(seed, ...edge, 'heavy'); if (r.hp !== full - 34) problems.push(`seed ${seed}: an enemy showing round the edge (hero ${edge[0]}, enemy ${edge[1]}) kept ${r.hp}`); }
-    said.push(`seed ${seed}: behind the outcrop ${k.hp} and ${j.hp} of ${full}, in the open ${ko.hp} and ${jo.hp}`);
+    // the other way round: a centipede's lunge is swept by its body, and its body stops at the stone
+    const lunge = (hero, foe) => {
+      const S = createSim({ seed, room: buildRoom(seed), waves: false }); S.player.place(hero[0], hero[1]); S.phase = 'fight';
+      const e = spawnEnemy(S.nextId++, 'centipede', foe[0], foe[1], createRng(3)); e.age = 999; S.enemies.push(e);
+      let strikes = 0; for (let t = 0; t < 400; t++) { S.step(still); strikes += S.events.filter((x) => x.type === 'strike').length; }
+      return { strikes, hurts: S.stats.hurts };
+    };
+    const lb = lunge(behind[0], [behind[0][0], behind[0][1] + 50]), lo = lunge(open[0], [open[0][0], open[0][1] + 50]);
+    if (!lo.hurts) problems.push(`seed ${seed}: on open ground the centipede's lunge never hurt (${lo.strikes} strikes), so the lunge case proves nothing`);
+    if (!lb.strikes) problems.push(`seed ${seed}: the centipede never lunged at the hero behind the outcrop, so that case is untested`);
+    else if (lb.hurts) problems.push(`seed ${seed}: a centipede's lunge hurt the hero through the outcrop ${lb.hurts} times`);
+    // the arc of the blocked heavy, as the game draws it: what the outcrop covers must be left out
+    const props = bakeRoom(buildRoom(seed)).sprites, arc = bakeArt('hero.slash', { anim: VERBS.heavy.anim, frame: 0, facing: 0 }, 1), anchor = getArt('hero.slash').anchor;
+    /** arc pixels still drawn over a cover stone standing in front of a hero at (hx, hy), with `hidden` left out; counted here on its own, not by the game's code */
+    const across = (hx, hy, hidden, list) => {
+      const ax = hx - anchor.x, ay = hy - anchor.y, gone = new Set(); let n = 0;
+      for (let i = 0; i < hidden.length; i += 2) gone.add(hidden[i + 1] * arc.w + hidden[i]);
+      for (let y = 0; y < arc.h; y++) for (let x = 0; x < arc.w; x++) {
+        if (!arc.covered(x, y) || gone.has(y * arc.w + x)) continue;
+        if (list.some((q) => q.tall && q.sortY > hy && q.buf.covered(ax + x - Math.round(q.x), ay + y - Math.round(q.y)))) n++;
+      }
+      return n;
+    };
+    const [bx, by] = behind[0], at = [bx - anchor.x, by - anchor.y];
+    const crossing = across(bx, by, [], props), left = across(bx, by, smearHidden(arc, ...at, by, props), props);
+    const plain = props.map((q) => ({ ...q, tall: false })), leftControl = across(bx, by, smearHidden(arc, ...at, by, plain), props);
+    // far from any tall stone the arc is whole
+    let far = null; for (let x = 120; x <= 260 && !far; x += 4) if (!props.some((q) => q.tall && q.x < x + 60 && q.x + q.buf.w > x - 60 && q.y < by + 60 && q.y + q.buf.h > by - 60)) far = x;
+    if (crossing < 20) problems.push(`seed ${seed}: the heavy's arc only crosses the outcrop on ${crossing} pixels, so the drawing case is untested`);
+    else if (left) problems.push(`seed ${seed}: ${left} of ${crossing} pixels of the blocked heavy's arc are still drawn across the outcrop`);
+    if (leftControl !== crossing) problems.push(`seed ${seed}: with the outcrop not marked tall the arc should be drawn across it whole (${crossing} pixels), but ${leftControl} are, so this check proves nothing`);
+    if (far === null) problems.push(`seed ${seed}: no spot far from tall stone found, so the whole arc is untested`);
+    else if (smearHidden(arc, far - anchor.x, by - anchor.y, by, props).length) problems.push(`seed ${seed}: at x ${far}, far from any tall stone, part of the arc is left out`);
+    said.push(`seed ${seed}: behind the outcrop ${k.hp} and ${j.hp} of ${full}, in the open ${ko.hp} and ${jo.hp}, all ${crossing} pixels of the arc that cross the outcrop left out, and ${lb.strikes} lunges at the hero behind it hurt ${lb.hurts} times (in the open ${lo.hurts} of ${lo.strikes})`);
   }
-  result('cover', !problems.length, problems.length ? problems.join('; ') : `${said.join('; ')}; over a low stone and round the outcrop's edge the heavy lands; with the cover taken away the sheltered one is cut, as it should be`);
+  result('cover', !problems.length, problems.length ? problems.join('; ') : `${said.join('; ')}; over a low stone and round the outcrop's edge the heavy lands; with the cover taken away the sheltered one is cut, and with the outcrop not marked tall the arc is drawn across it, as they should be`);
 }
 
 if (failed) { console.log(`\n${failed} check(s) failed`); process.exit(1); }

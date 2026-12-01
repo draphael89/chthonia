@@ -9,6 +9,31 @@ const FEET = { hw: 4, up: 3, down: 1 };   // collision box around the feet point
 /** px to either side that the hero will step round a corner without being steered */
 const CORNER = 6;
 /** facing 0..7 -> unit vector on the ground (0 = south, 2 = east, 4 = north, 6 = west) */
+/** how far in front of the hero (px down-screen) a swing's arc is drawn over what stands there */
+export const SMEAR_OVER = 34;
+/**
+ * A swing's arc is drawn over whatever low thing stands just in front of the hero: a blow hidden
+ * behind a rock did not happen, to the eye. Stone tall enough to be cover is the exception. The
+ * blade does not pass it, so its arc must not be seen across it. This lists the arc's pixels that
+ * such a stone, standing in front of the hero, covers; the game leaves them out of the drawing.
+ * (A stone further forward than SMEAR_OVER is drawn over the arc anyway, by its place in the order.)
+ * @param {{ w: number, h: number, covered(x: number, y: number): boolean }} arc the arc's drawing
+ * @param {number} ax @param {number} ay where its top-left pixel is in the room
+ * @param {number} hy the hero's feet
+ * @param {{ tall?: boolean, sortY: number, x: number, y: number, buf: { w: number, h: number, covered(x: number, y: number): boolean } }[]} props
+ * @returns {number[]} x, y pairs in the arc's own pixels
+ */
+export function smearHidden(arc, ax, ay, hy, props) {
+  const out = [];
+  for (const p of props) {
+    if (!p.tall || p.sortY <= hy || p.sortY > hy + SMEAR_OVER) continue;
+    const px = Math.round(p.x), py = Math.round(p.y);
+    const x0 = Math.max(ax, px), x1 = Math.min(ax + arc.w, px + p.buf.w), y0 = Math.max(ay, py), y1 = Math.min(ay + arc.h, py + p.buf.h);
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (arc.covered(x - ax, y - ay) && p.buf.covered(x - px, y - py)) out.push(x - ax, y - ay);
+  }
+  return out;
+}
+
 export const facingVec = (f) => { const a = f * (Math.PI / 4); return { x: Math.sin(a), y: Math.cos(a) }; };
 const facingOf = (x, y) => ((Math.round(Math.atan2(x, y) / (Math.PI / 4)) % 8) + 8) % 8;
 
