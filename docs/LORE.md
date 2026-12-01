@@ -152,6 +152,8 @@ one breaks it goes to ash, and nothing in the game fights, mocks or loots a dead
 - *Fire is what your kin burn for you.* Mictlan has no light; the only fires on the road are
   offerings arriving. Built on fol. 26r (the burnings "arrived with Mictlan tecutli").
 - The far bank shows other small fires: other families, other dead.
+- The traveller carries a small cool light of their own, so the player can find them in the
+  dark. No source gives the dead a light in Mictlan; this is the Bardo's, and the game's.
 - The hero comes from the Bardo and is not Mexica. They walk this road as a guest.
 - Deities offer boons. The sources show these beings giving and afflicting (Tezcatlipoca
   "both afflicts and bestows", FC 1 ch. 3), but a choice of three gifts is a game's device.
