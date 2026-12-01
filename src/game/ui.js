@@ -196,6 +196,8 @@ export function createUI(opts = {}) {
     stage.style.top = `${dy}px`;
     stage.style.width = `${dw}px`;
     stage.style.height = `${dh}px`;
+    const bottomMargin = ch - (dy + dh);
+    stage.classList.toggle('chrome-below', bottomMargin >= 30);
   }
 
   function setChromeHidden(hidden) {
@@ -233,7 +235,9 @@ export function createUI(opts = {}) {
       return;
     }
     const nx = Math.max(0.14, Math.min(0.86, pos?.nx ?? 0.5));
-    const ny = Math.max(0.14, Math.min(0.88, pos?.ny ?? 0.5));
+    let ny = Math.max(0.14, Math.min(0.88, pos?.ny ?? 0.5));
+    const flipBelow = ny < 0.36;
+    if (bannerTicks > 0 && ny < 0.36) ny = 0.36;
     const key = `${prompt.key ?? 'E'}|${prompt.label}|${prompt.sub ?? ''}`;
     if (key !== lastPromptKey) {
       lastPromptKey = key;
@@ -242,6 +246,7 @@ export function createUI(opts = {}) {
       promptEl.appendChild(el('span', '', prompt.label));
       if (prompt.sub) promptEl.appendChild(el('span', 'prompt-sub', prompt.sub));
     }
+    promptEl.classList.toggle('below', flipBelow);
     promptEl.style.left = `${(nx * 100).toFixed(2)}%`;
     promptEl.style.top = `${(ny * 100).toFixed(2)}%`;
     promptEl.classList.add('visible');
@@ -688,9 +693,17 @@ export function createUI(opts = {}) {
 
     // Boons, Synergies & Artifacts strip
     const boons = run.boons ?? [], syns = run.synergies ?? [], arts = run.artifacts ?? [];
+    const synNameMap = Object.fromEntries(ALL_SYNERGY_FALLBACK.map((s) => [s.id, s.name]));
+    if (cfg.synergies) {
+      for (const s of Object.values(cfg.synergies)) if (s?.id && s?.name) synNameMap[s.id] = s.name;
+    }
     if (boons.length || syns.length || arts.length) {
       const strip = el('div', 'chip-strip');
-      for (const s of syns) strip.appendChild(el('span', 'px-chip syn', `✦ ${typeof s === 'string' ? s.replace(/^syn_/, '').replace(/_/g, ' ') : s.name}`));
+      for (const s of syns) {
+        const sid = typeof s === 'string' ? s : s.id;
+        const sName = (typeof s === 'object' && s?.name) ? s.name : (synNameMap[sid] ?? String(sid ?? '').replace(/^syn_/, '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
+        strip.appendChild(el('span', 'px-chip syn', `✦ ${sName.toUpperCase()}`));
+      }
       for (const b of boons) strip.appendChild(el('span', 'px-chip', typeof b === 'string' ? b : (b.name ?? b.id)));
       for (const a of arts) strip.appendChild(el('span', 'px-chip art', typeof a === 'string' ? a : (a.name ?? a.id)));
       panel.appendChild(strip);

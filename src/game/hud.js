@@ -391,7 +391,7 @@ export function paintHud(buf, s) {
     }
   }
 
-  // ---- Bottom-Left: Active Boons, Synergies & Artifact Strip ---------------------------
+  // ---- Under Top-Left Plate: Active Boons, Synergies & Artifact Strip (never overlaps bottom controls or Boss bar) ----
   const boons = s.boons ?? [];
   const synergies = s.synergies ?? [];
   const artifacts = s.artifacts ?? [];
@@ -404,8 +404,8 @@ export function paintHud(buf, s) {
     const entries = [...deityCounts.entries()];
     const hasSyn = synergies.length > 0;
     const hasArt = artifacts.length > 0;
-    let x = 6;
-    const y = buf.h - 16;
+    let x = 5;
+    const y = hasExtended ? 30 : 21;
     for (const [deity, count] of entries) {
       drawPlate(buf, x, y, 11, 11, DEITY_TONES[deity]?.[2] ?? RAMPS.stone[3], RAMPS.void[0], RAMPS.stone[1]);
       if (DEITY_GLYPHS[deity]) paintGlyph(buf, DEITY_GLYPHS[deity], x + 3, y + 3, DEITY_TONES[deity]);
@@ -430,7 +430,7 @@ export function paintHud(buf, s) {
   // ---- Bottom-Center: Boss Health + Poise Bar ------------------------------------------
   if (s.boss && s.boss.hp > 0) {
     const b = s.boss;
-    const bw = 172, bx0 = Math.round((buf.w - bw) / 2), by0 = buf.h - 21;
+    const bw = 172, bx0 = Math.round((buf.w - bw) / 2), by0 = buf.h - 23;
     const name = (b.name ?? 'XOCHITONAL') + ((b.phase ?? 1) >= 2 ? ' II' : '');
     paintPixelText(buf, name, buf.w / 2, by0 - 7, (b.phase ?? 1) >= 2 ? RAMPS.amber[4] : RAMPS.bone[6], { align: 'center', outline: RAMPS.void[0] });
     drawPlate(buf, bx0, by0, bw, 13, (b.phase ?? 1) >= 2 ? RAMPS.amber[3] : j[Math.min(4, j.length - 1)], RAMPS.void[0], RAMPS.stone[1]);

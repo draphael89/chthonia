@@ -46,7 +46,7 @@
 
   /* Viewport-synced overlay stage aligned strictly to the letterboxed WebGL game frame */
   #ui-stage {
-    position: fixed; inset: 0; pointer-events: none; overflow: hidden;
+    position: fixed; inset: 0; pointer-events: none; overflow: visible;
     z-index: 10;
   }
   #ui-stage.hidden-chrome #hud,
@@ -64,9 +64,9 @@
       0 8px 24px rgba(0, 0, 0, 0.65);
   }
 
-  /* Subtle bottom-right status whisper & bottom-left control strip inside frame */
+  /* Subtle bottom-right status whisper & bottom-left control strip (sits below canvas when letterboxed!) */
   #hud {
-    position: absolute; bottom: 8px; right: 12px;
+    position: absolute; bottom: 6px; right: 10px;
     padding: 3px 8px;
     background: rgba(8, 7, 12, 0.72);
     border: 1px solid var(--stone);
@@ -79,7 +79,7 @@
   #hud:empty { display: none; }
 
   #help {
-    position: absolute; left: 12px; bottom: 8px;
+    position: absolute; left: 10px; bottom: 6px;
     padding: 3px 8px;
     background: rgba(8, 7, 12, 0.68);
     border: 1px solid rgba(45, 49, 61, 0.8);
@@ -89,6 +89,12 @@
     pointer-events: none;
     transition: opacity 0.2s ease;
   }
+  #ui-stage.chrome-below #hud,
+  #ui-stage.chrome-below #help {
+    top: calc(100% + 6px); bottom: auto;
+  }
+  #ui-stage.chrome-below #hud { right: 0; }
+  #ui-stage.chrome-below #help { left: 0; }
   #ui-stage.modal-open #hud,
   #ui-stage.modal-open #help { opacity: 0; }
   #help kbd {
@@ -136,6 +142,7 @@
     display: none; pointer-events: none;
   }
   #ui-prompt.visible { display: flex; align-items: center; gap: 7px; }
+  #ui-prompt.below { transform: translate(-50%, 14px); }
   #ui-prompt .prompt-key {
     display: inline-block; padding: 1px 5px;
     background: var(--turq-dark); border: 1px solid var(--turq-hi);
@@ -147,7 +154,7 @@
 
   /* Modal backdrop & container */
   #ui-modal {
-    position: absolute; inset: 0;
+    position: absolute; inset: 0; overflow: hidden;
     display: none; align-items: center; justify-content: center;
     padding: 20px;
     background: rgba(8, 7, 12, 0.78);

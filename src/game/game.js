@@ -630,6 +630,7 @@ export function createGame(o) {
     }
     ui.openRunSummary({
       won, run: run ?? { seed: runSeed, weapon: activeWeapon, chalchihuitl: 0, stats: sim?.stats ?? {} }, meta, seed: runSeed,
+      synergies: ext.boons?.SYNERGIES,
       onBardo: () => vfx.triggerTransition(() => enterBardo()),
       onNewRun: () => {
         const nextSeed = hashInts(runSeed, ticks, 0x9e37);
@@ -1336,7 +1337,9 @@ export function createGame(o) {
       const lowPulse = sim.hp / Math.max(1, sim.maxHp) <= 0.3 || riposteReady || mode === 'run';
       const pulseKey = lowPulse ? (ticks >> 3) : 0;
       const hudState = {
-        hp: sim.hp, maxHp: sim.maxHp, wave: sim.wave, waves: mode === 'arena' ? WAVES.length : 0, hurtFlash: vfx.hurtFlash,
+        hp: sim.hp, maxHp: sim.maxHp, wave: sim.wave,
+        waves: (mode === 'arena' && !sim.boss && world.room.archetype === 'near_bank') ? WAVES.length : 0,
+        hurtFlash: vfx.hurtFlash,
         mode, weapon: player.weapon ?? activeWeapon, temperTier: run?.tempers?.[player.weapon ?? activeWeapon] ?? meta.tempers?.[player.weapon ?? activeWeapon] ?? 0,
         dodgeCharges: player.dodgeCharges ?? (player.cooldown === 0 ? 1 : 0),
         maxDodgeCharges: player.maxDodgeCharges ?? 1,
@@ -1427,6 +1430,8 @@ export function createGame(o) {
       else if (mode === 'run') {
         const node = run && ext.run ? ext.run.currentNode(run) : null;
         text = world?.room?.title ? world.room.title.toLowerCase() : (node ? `depth ${node.depth + 1}` : '');
+      } else if (sim.boss || (world?.room?.archetype && world.room.archetype !== 'near_bank')) {
+        text = world?.room?.title ? world.room.title.toLowerCase() : 'ford of xochitonal';
       } else {
         text = sim.result === 'dead' ? (over > 80 ? 'You fell on the bank.  J: rise' : 'You fell on the bank.')
           : sim.result === 'won' ? (over > 80 ? 'The bank is quiet.  J: call them again' : 'The bank is quiet.')
