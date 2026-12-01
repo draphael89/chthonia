@@ -82,17 +82,35 @@ registerArt({
   anchor: { x: 12, y: 6 },
   params: { dir: 2, fade: 0 },
   variants: [{ dir: 2, fade: 0 }, { dir: 0, fade: 0 }, { dir: 3, fade: 1 }, { dir: 5, fade: 2 }],
-  notes: 'Where a heavy blow landed: earth gouged along the swing, dark in the cut with a paler thrown lip on the far side. It weathers out in two fades.',
+  notes: 'Where a heavy blow landed: a shallow crescent of darker earth, lying across the swing, never along it, so it cannot be taken for a standing thing. It weathers out in two fades.',
   bake(p) {
+    // across the blow: the arc the blade drew on the ground, wide and flat
     const b = new PixelBuf(24, 12), a = Math.atan2(Math.cos(p.dir * Math.PI / 4) * 0.5, Math.sin(p.dir * Math.PI / 4)), ux = Math.cos(a), uy = Math.sin(a);
-    const cut = p.fade === 0 ? R('silt', 0) : p.fade === 1 ? R('silt', 1) : R('silt', 2), lip = p.fade === 0 ? R('silt', 5) : R('silt', 4), len = 8 - p.fade;
+    const cut = p.fade === 0 ? R('silt', 1) : p.fade === 1 ? R('silt', 2) : R('silt', 3), len = 7 - p.fade;
     for (let t = -len; t <= len; t += 0.5) {
-      const w = 1.6 * (1 - Math.abs(t) / (len + 1)), x = 12 + ux * t, y = 6 + uy * t;
-      for (let o = -w; o <= w; o += 0.5) b.put(Math.round(x - uy * o), Math.round(y + ux * o * 0.6), { c: cut, h: 0, n: [0, 0] });
-      // the thrown lip, on the side the blow travelled toward, only along the middle of the cut
-      if (p.fade < 2 && Math.abs(t) < len * 0.6) { const lx = Math.round(x + ux * 1.2 - uy * (w + 1)), ly = Math.round(y + uy * 1.2 + ux * (w + 1) * 0.6); if (!b.covered(lx, ly)) b.put(lx, ly, { c: lip, h: 1, n: [0, 0] }); }
+      const bow = 2.2 * (1 - (t / len) ** 2), x = 12 - uy * t + ux * bow, y = 6 + ux * t * 0.6 + uy * bow * 0.6;
+      b.put(Math.round(x), Math.round(y), { c: cut, h: 0, n: [0, 0] });
+      if (Math.abs(t) < len * 0.55) b.put(Math.round(x - ux), Math.round(y - uy * 0.6), { c: cut, h: 0, n: [0, 0] });
     }
     return b;
   },
 });
 
+const GLINT_FRAMES = 3;
+registerArt({
+  id: 'fx.glint',
+  kind: 'fx',
+  size: { w: 11, h: 11 },
+  anchor: { x: 5, y: 5 },
+  params: { frame: 0 },
+  frames: GLINT_FRAMES,
+  variants: [{ frame: 0 }, { frame: 1 }, { frame: 2 }],
+  notes: 'The glint on an enemy at the moment its attack stops following you: a small ember cross that opens and goes. Ember, not white: white means a blow landed.',
+  bake(p) {
+    const b = new PixelBuf(11, 11), arm = [2, 4, 3][p.frame], core = [R('ember', 8), R('ember', 7), R('ember', 5)][p.frame], tip = [R('ember', 6), R('ember', 5), R('ember', 4)][p.frame];
+    const put = (x, y, c) => b.put(x, y, { c, h: 14, e: 1, n: [0, 0] });
+    for (let k = -arm; k <= arm; k++) { put(5 + k, 5, Math.abs(k) < arm ? core : tip); put(5, 5 + k, Math.abs(k) < arm ? core : tip); }
+    if (p.frame < 2) { put(4, 4, tip); put(6, 4, tip); put(4, 6, tip); put(6, 6, tip); }
+    return b;
+  },
+});

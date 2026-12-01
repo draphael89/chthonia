@@ -29,7 +29,7 @@ export function spawnEnemy(id, kind, x, y, rng) {
 function shapeFor(e, d, dir, at) {
   const a = d.attack;
   // a circle is either dropped on the hero (the diver's mark) or swept around the enemy itself
-  if (a.shape === 'circle') return a.self ? { shape: 'circle', x: e.x, y: e.y, r: a.r } : { shape: 'circle', x: at[0], y: at[1], r: a.r };
+  if (a.shape === 'circle') return a.self ? { shape: 'circle', self: true, x: e.x, y: e.y, r: a.r } : { shape: 'circle', self: false, x: at[0], y: at[1], r: a.r };
   if (a.shape === 'line') return { shape: 'line', x: e.x, y: e.y, dir, reach: a.reach, width: a.width };
   return { shape: 'cone', x: e.x, y: e.y, dir, reach: a.reach, half: (a.half * Math.PI) / 180 };
 }
@@ -95,8 +95,8 @@ export function updateEnemy(e, w) {
       e.x += (e.tele.x - e.x) * 0.1; e.y += (e.tele.y - e.y) * 0.1; e.z += ((d.hover ?? 0) * 1.5 - e.z) * 0.1;
     }
     e.tele.progress = Math.min(1, e.t / a.telegraph);
-    e.tele.flash = a.telegraph - e.t <= 4;
-    if (e.t >= a.telegraph) { go('active'); w.emit({ type: 'strike', id: e.id, kind: e.kind, x: e.x, y: e.y }); }
+    // the shape turns pale on exactly the ticks it can hurt, never before: what is seen and what is true are one tick
+    if (e.t >= a.telegraph) { go('active'); e.tele.flash = true; w.emit({ type: 'strike', id: e.id, kind: e.kind, x: e.x, y: e.y }); }
     return;
   }
 

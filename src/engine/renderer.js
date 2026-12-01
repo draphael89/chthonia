@@ -38,7 +38,7 @@ uniform sampler2D u_color, u_data, u_aux, u_extra, u_layerAux;
 uniform ivec2 u_origin, u_size, u_cam, u_layerSize;
 uniform int u_th, u_id, u_baseY, u_reflect;
 uniform bool u_hasExtra;
-uniform float u_sway, u_time, u_flash;
+uniform float u_sway, u_time, u_flash, u_stand;
 layout(location = 0) out vec4 o_color;
 layout(location = 1) out vec4 o_data;
 layout(location = 2) out vec4 o_aux;
@@ -82,10 +82,13 @@ void main() {
   // a struck thing goes white for a few ticks: the oldest way to say a hit landed
   // (a negative flash dims toward black instead: the blink of someone who cannot be hit just now)
   o_color = vec4(mix(c.rgb, u_flash >= 0.0 ? vec3(1.0) : vec3(0.0), abs(u_flash)), 1.0);
-  o_data = vec4(d.r, max(d.g, max(u_flash, 0.0)), d.b, d.a);
+  // (the flash glows a little, not fully: a struck body goes white inside its own outline, without a halo that hides it)
+  o_data = vec4(d.r, max(d.g, max(u_flash, 0.0) * 0.4), d.b, d.a);
   vec4 a = texelFetch(u_aux, local, 0);
   o_aux = vec4(a.r, a.g, float(u_id) / 255.0, a.a);
-  o_extra = u_hasExtra ? texelFetch(u_extra, local, 0) : vec4(0.502, 0.502, 0.0, 0.0);
+  // blue of the fourth target: 1 where something stands (a sprite), 0 on the ground and whatever lies flat on it
+  vec4 ex = u_hasExtra ? texelFetch(u_extra, local, 0) : vec4(0.502, 0.502, 0.0, 0.0);
+  o_extra = vec4(ex.rg, u_stand, ex.a);
 }`;
 
 // Occluders. Static ones come from the room's baked map (r = height, g = id); a moving actor
@@ -333,7 +336,7 @@ void main() {
 // reserved danger hue reaches the screen.
 const FS_OVERLAY = `#version 300 es
 precision highp float; precision highp int;
-uniform sampler2D u_color, u_aux, u_gdata;
+uniform sampler2D u_color, u_gextra;
 uniform ivec2 u_origin, u_size, u_cam;
 uniform int u_th;
 uniform bool u_groundOnly;
@@ -345,8 +348,8 @@ void main() {
   vec4 c = texelFetch(u_color, local, 0);
   if (c.a < 0.5) discard;
   // a telegraph is painted on the ground: anything standing there stays in front of it
-  // (whatever has a shadow id of its own, or stands more than a few pixels tall: a stone, a reed, a body)
-  if (u_groundOnly && (floor(texelFetch(u_aux, ivec2(gl_FragCoord.xy), 0).b * 255.0 + 0.5) != 0.0 || texelFetch(u_gdata, ivec2(gl_FragCoord.xy), 0).r * 255.0 > 4.5)) discard;
+  // (a stone, a reed, a body: every sprite marks its pixels as standing unless it is drawn as flat)
+  if (u_groundOnly && texelFetch(u_gextra, ivec2(gl_FragCoord.xy), 0).b > 0.5) discard;
   o = vec4(c.rgb, 1.0);
 }`;
 
@@ -497,7 +500,7 @@ export function createRenderer(canvas, opts = {}) {
 
     /**
      * @param {{ cam: { x: number, y: number }, time: number,
-     *   sprites: Array<{ sprite: any, x: number, y: number, id?: number, sway?: number, baseY?: number, flash?: number }>,
+     *   sprites: Array<{ sprite: any, x: number, y: number, id?: number, sway?: number, baseY?: number, flash?: number, flat?: boolean }>,
      *   reflections?: Array<{ sprite: any, x: number, y: number }>,   mirror images, drawn only onto water
      *   overlays?: Array<{ sprite: any, x: number, y: number, groundOnly?: boolean }>,
      *   casters?: Array<{ x: number, y: number, rx: number, ry: number, h: number, id: number }>,
@@ -527,7 +530,7 @@ export function createRenderer(canvas, opts = {}) {
       gl.uniform1f(P.gbuffer.u.u_time, f.time ?? 0);
       if (layer) { bind(P.gbuffer, 4, 'u_layerAux', layer.aux); gl.uniform2i(P.gbuffer.u.u_layerSize, layer.w, layer.h); }
       /** o: { id, sway (0..1 strength), baseY (sprite-local row of its root), reflect (bool) } */
-      const draw = (prog, tex, x, y, o = {}) => {
+      const draw = (prog, tex, x, y, o = {}, stand = 0) => {
         const sx = x - cam.x, sy = y - cam.y, pad = o.sway ? 4 : 0;
         if (sx >= VIEW_W || sy >= VIEW_H || sx + tex.w <= 0 || sy + tex.h <= 0) return;
         bind(prog, 0, 'u_color', tex.color);
@@ -538,6 +541,7 @@ export function createRenderer(canvas, opts = {}) {
           gl.uniform1f(prog.u.u_sway, o.sway ?? 0); gl.uniform1i(prog.u.u_baseY, o.baseY ?? tex.h);
           gl.uniform1i(prog.u.u_reflect, o.reflect ? 1 : 0);
           gl.uniform1f(prog.u.u_flash, o.flash ?? 0);
+          gl.uniform1f(prog.u.u_stand, stand);
         }
         gl.uniform2i(prog.u.u_origin, x, y); gl.uniform2i(prog.u.u_size, tex.w, tex.h);
         const x0 = Math.max(0, sx - pad), x1 = Math.min(VIEW_W, sx + tex.w + pad);
@@ -548,7 +552,8 @@ export function createRenderer(canvas, opts = {}) {
       // reflections go straight onto the water, under everything that stands
       for (const s of f.reflections ?? []) draw(P.gbuffer, s.sprite.tex, Math.round(s.x), Math.round(s.y), { reflect: true });
       stats.sprites = 0;
-      for (const s of f.sprites) { draw(P.gbuffer, s.sprite.tex, Math.round(s.x), Math.round(s.y), s); stats.sprites++; }
+      // every sprite stands on the ground unless it says it lies flat on it (a shadow, an ash heap, debris)
+      for (const s of f.sprites) { draw(P.gbuffer, s.sprite.tex, Math.round(s.x), Math.round(s.y), s, s.flat ? 0 : 1); stats.sprites++; }
 
       // 2. occluders
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbOcc);
@@ -633,8 +638,7 @@ export function createRenderer(canvas, opts = {}) {
         gl.useProgram(P.overlay.p);
         gl.uniform2i(P.overlay.u.u_cam, cam.x, cam.y);
         gl.uniform1i(P.overlay.u.u_th, VIEW_H);
-        bind(P.overlay, 1, 'u_aux', gAux);
-        bind(P.overlay, 2, 'u_gdata', gData);
+        bind(P.overlay, 1, 'u_gextra', gExtra);
         for (const s of f.overlays) { gl.uniform1i(P.overlay.u.u_groundOnly, s.groundOnly ? 1 : 0); draw(P.overlay, s.sprite.tex, Math.round(s.x), Math.round(s.y)); }
       }
 

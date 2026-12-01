@@ -13,7 +13,7 @@ import { createLoop, STEP } from '../engine/loop.js';
 import { createAudio } from '../engine/audio.js';
 import { PixelBuf } from '../engine/pixelbuf.js';
 import { createRng, hashInts } from '../engine/rng.js';
-import { RAMPS } from '../engine/palette.js';
+import { RAMPS, DANGER } from '../engine/palette.js';
 import { buildRoom } from '../world/room.js';
 import { bakeRoom } from '../world/bake.js';
 import { bakeArt, getArt } from '../art/registry.js';
@@ -39,7 +39,9 @@ const MIST = { amount: 0.3, top: 9, color: [0.42, 0.52, 0.6] };
 const HERO_LIGHT = { z: 9, radius: 28, color: 0x9fd4f2, intensity: 0.9 };
 /** shadow id of the hero: its own footprint never shadows it */
 const HERO_ID = 255;
-const GHOST_EVERY = 3, GHOST_LIFE = 11;
+const GHOST_EVERY = 3, GHOST_LIFE = 7;
+/** a struck body is drawn shoved this many px along the blow, by tier, easing back over RECOIL_TICKS; white for FLASH_FULL ticks, half for FLASH_HALF more */
+const RECOIL = [4, 6, 10], RECOIL_TICKS = 10, FLASH_FULL = 2, FLASH_HALF = 2;
 /** a death, in this file's ticks: the body white for WHITE of them, then breaking up in three steps to DEATH_TICKS */
 const DEATH_WHITE = 3, DEATH_TICKS = 18;
 /** which swing sound each verb makes, and how it is pitched and weighted */
@@ -50,11 +52,12 @@ const TELE_RATE = { centipede: 1, owl: 1.3, scorpion: 0.7 };
 /**
  * @param {{ canvas: HTMLCanvasElement, seed: number, view?: string, paused?: boolean, scale?: number, res?: { w: number, h: number },
  *   lightGain?: number, lightRadius?: number, ambient?: number[], dither?: number, fx?: Record<string, boolean>, mute?: boolean,
- *   calm?: boolean, motion?: 'full' | 'reduced', hud?: boolean, heroLight?: number, demo?: boolean,
+ *   calm?: boolean, motion?: 'full' | 'reduced', hud?: boolean, heroLight?: number, demo?: boolean, telegraphs?: boolean,
  *   onStatus?: (s: { seed: number, state: string, text: string }) => void }} o
  *   calm: the room with nothing in it (for looking at the art). demo: a rule-made player fights
  *   until a key is pressed, then a fresh fight is the player's. heroLight: scales the light the
- *   hero carries (0 switches it off). motion 'reduced': no shake, no
+ *   hero carries (0 switches it off). telegraphs false: enemy attacks are not drawn (only for
+ *   the control of tools/seen-check.mjs, which must then fail). motion 'reduced': no shake, no
  *   kick, softer flashes, and the world holds half as long on a blow.
  */
 export function createGame(o) {
@@ -233,6 +236,8 @@ export function createGame(o) {
     sim.step(auto && !sim.result ? auto(sim, autoMem) : { axis: input.axis(), attack: input.pressed('attack'), heavy: input.pressed('heavy'), dodge: input.pressed('dodge') });
     advanced = sim.tick !== was;
     for (const ev of sim.events) onEvent(ev);
+    // the moment an attack stops following: an ember glint on the body that made the promise
+    if (advanced) for (const e of sim.enemies) if (e.tele?.locked && e.tele.lockTick === sim.tick) bursts.push({ art: 'fx.glint', x: e.x, y: e.y - CREATURE_SIZE[e.kind].oy * 0.45 - e.z, frames: 3, per: 3, age: 0, params: {}, top: true });
 
     if (advanced) {
       // the swing is heard as the blade goes live, whether or not it finds anything
@@ -347,19 +352,24 @@ export function createGame(o) {
       if (e.state === 'dead') continue;                              // its death is drawn below, on this file's clock
       const ex = e.px + (e.x - e.px) * al, ey = e.py + (e.y - e.py) * al, ez = e.pz + (e.z - e.pz) * al;
       const [anim, frame] = enemyDrawing(e), buf = creatureBuf(e.kind, anim, frame, e.facing);
-      // a struck body is shoved along the blow and shudders for as long as the world holds
-      const fl = flinch.get(e.id), push = fl && !soft ? Math.max(0, 3 + fl.tier * 1.5 - (ticks - fl.t) * 0.55) : 0;
-      const jolt = e.flash > 0 && sim.hitstop > 0 && !soft ? ((ticks & 1) ? 1 : -1) : e.state === 'stagger' && e.t < 10 ? ((ticks >> 1) & 1) : 0;
+      // a struck body is thrown back along the blow and eases home, whatever its weight, and shudders
+      // for as long as the world holds; it is white for two ticks and half white for two more, on this
+      // file's clock, so the body under the flash is seen again while the world is still holding
+      const fl = flinch.get(e.id), since = fl ? ticks - fl.t : 99, k = Math.min(1, since / RECOIL_TICKS), push = fl && !soft ? RECOIL[fl.tier] * (1 - k) * (1 - k) : 0;
+      const jolt = since < 6 && sim.hitstop > 0 && !soft ? ((ticks & 1) ? 1 : -1) : e.state === 'stagger' && e.t < 10 ? ((ticks >> 1) & 1) : 0;
       const open = e.state === 'recover' || e.state === 'stagger', waking = e.state === 'recover' && d.attack.recovery - e.t <= 8 && ((ticks >> 1) & 1) === 1;
-      const id = 200 + (e.id % 45);
+      const id = 200 + (e.id % 45), bx = Math.round(ex + (fl ? fl.dir[0] * push : 0)) - size.ox + jolt, by = Math.round(ey - ez + (fl ? fl.dir[1] * push * 0.6 : 0)) - size.oy + (open ? 1 : 0);
+      // open to be hit: a pale line round the body, the same for every creature, flickering as the window closes
+      if (open && !waking) extra.push({ sprite: sprite(`open:${e.kind}:${anim}:${frame}:${e.facing}`, () => outlineOf(buf)), buf, x: bx, y: by, sortY: ey - 0.05 });
       extra.push({
-        sprite: sprite(`foe:${e.kind}:${anim}:${frame}:${e.facing}`, () => buf), buf, x: Math.round(ex + (fl ? fl.dir[0] * push : 0)) - size.ox + jolt, y: Math.round(ey - ez + (fl ? fl.dir[1] * push * 0.6 : 0)) - size.oy + (open ? 1 : 0), sortY: ey, id,
-        flash: e.flash > 0 ? (soft ? 0.5 : 1) : e.state === 'spawn' ? 0.5 : waking ? 0.3 : 0,
+        sprite: sprite(`foe:${e.kind}:${anim}:${frame}:${e.facing}`, () => buf), buf, x: bx, y: by, sortY: ey, id,
+        // (white means struck and nothing else; something still rising is dim)
+        flash: since < FLASH_FULL ? (soft ? 0.5 : 1) : since < FLASH_FULL + FLASH_HALF ? (soft ? 0.25 : 0.5) : e.state === 'spawn' ? -0.4 : 0,
       });
       if (d.flies) {
         // what flies is placed by its shadow: smaller and fainter the higher it is
         const rx = Math.max(3, Math.round(8 - ez * 0.18)), ry = Math.max(1, Math.round(rx * 0.4)), sa = getArt('fx.shadow').anchor;
-        extra.push({ sprite: sprite(`shadow:${rx}:${ry}`, () => bakeArt('fx.shadow', { rx, ry }, 1)), x: Math.round(ex) - sa.x, y: Math.round(ey) - sa.y, sortY: ey - 0.6 });
+        extra.push({ sprite: sprite(`shadow:${rx}:${ry}`, () => bakeArt('fx.shadow', { rx, ry }, 1)), x: Math.round(ex) - sa.x, y: Math.round(ey) - sa.y, sortY: ey - 0.6, flat: true });
       } else casters.push({ x: Math.round(ex), y: Math.round(ey) - 1, rx: d.r * 0.9, ry: d.r * 0.45, h: e.kind === 'scorpion' ? 12 : 6, id });
     }
     // the dying: white for a moment where they were struck, then the shape breaks into ash and sinks
@@ -374,13 +384,13 @@ export function createGame(o) {
       if (b.age < 0) continue;
       const frame = Math.min(b.frames - 1, Math.floor(b.age / b.per)), art = getArt(b.art), key = `${b.art}:${frame}:${b.params.tier ?? 0}:${b.params.dir ?? 0}`;
       // the star of contact is drawn over the body for its one frame; after that the rays fly from behind it
-      extra.push({ sprite: sprite(key, () => bakeArt(b.art, { ...b.params, frame }, 1)), x: Math.round(b.x) - art.anchor.x, y: Math.round(b.y) - art.anchor.y, sortY: b.y + (b.top ? (frame === 0 ? 12 : -0.4) : 0.4) });
+      extra.push({ sprite: sprite(key, () => bakeArt(b.art, { ...b.params, frame }, 1)), x: Math.round(b.x) - art.anchor.x, y: Math.round(b.y) - art.anchor.y, sortY: b.y + (b.top ? (frame === 0 ? 12 : -0.4) : 0.4), flat: true });
     }
     // what lies on the ground lies under everything that stands
     for (const dc of decals) {
       if (dc.age < 0) continue;
       const k = dc.age / dc.life, fade = k < 0.6 ? 0 : k < 0.85 ? 1 : 2, art = getArt(dc.art), key = `${dc.art}:${dc.params.size ?? 0}:${dc.params.dir ?? 0}:${fade}`;
-      extra.push({ sprite: sprite(key, () => bakeArt(dc.art, { ...dc.params, fade }, 1)), x: Math.round(dc.x) - art.anchor.x, y: Math.round(dc.y) - art.anchor.y, sortY: -1e6 + dc.y });
+      extra.push({ sprite: sprite(key, () => bakeArt(dc.art, { ...dc.params, fade }, 1)), x: Math.round(dc.x) - art.anchor.x, y: Math.round(dc.y) - art.anchor.y, sortY: -1e6 + dc.y, flat: true });
     }
 
     const margin = 48;
@@ -420,12 +430,12 @@ export function createGame(o) {
         fxBuf.put(x, y, spec); if (k < 0.4) fxBuf.put(x + 1, y, spec);   // two pixels while it is fresh, one as it dies
       }
       if (!fxSprite) fxSprite = renderer.createSprite(fxBuf); else fxSprite.update(fxBuf);
-      sprites.push({ sprite: fxSprite, x: cam.x, y: cam.y });
+      sprites.push({ sprite: fxSprite, x: cam.x, y: cam.y, flat: true });
     }
 
     // what is about to hurt, on the ground, in the one colour that means it; then the hud over everything
     const overlays = [];
-    if (telegraphs.length) {
+    if (telegraphs.length && o.telegraphs !== false) {
       teleBuf.color.fill(0);
       paintTelegraphs(teleBuf, cam, telegraphs, sim.tick);
       if (!teleSprite) teleSprite = renderer.createSprite(teleBuf); else teleSprite.update(teleBuf);
@@ -563,6 +573,19 @@ export function createGame(o) {
       c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(f.rgba.buffer), f.w, f.h), 0, 0);
       return c.toDataURL('image/png');
     },
+    /**
+     * How many pixels of the frame as drawn, within r px of the hero's feet, are in a danger tone.
+     * tools/seen-check.mjs uses it to prove a hit was drawn before it landed.
+     */
+    dangerNear(r = 9) {
+      render(1);
+      const f = renderer.readFrame(), cx = Math.round(player.x - cam.x), cy = Math.round(player.y - cam.y); let n = 0;
+      for (let y = Math.max(0, cy - r); y <= Math.min(f.h - 1, cy + r); y++) for (let x = Math.max(0, cx - r); x <= Math.min(f.w - 1, cx + r); x++) {
+        const i = (y * f.w + x) * 4, c = (f.rgba[i] << 16) | (f.rgba[i + 1] << 8) | f.rgba[i + 2];
+        if (DANGER.includes(c)) n++;
+      }
+      return n;
+    },
     teleport(x, y, facing) { player.place(x, y); if (facing !== undefined) player.facing = facing; snapCamera(); return game.info(); },
     /** hand the controls to a rule-made player ('skilled', 'attack', 'heavy', 'dash', 'random'), or back to the keys (null) */
     autoplay(name) { auto = name === 'skilled' ? skilled : MASHERS[name] ?? null; autoMem = { seed: runSeed }; return !!auto; },
@@ -600,6 +623,16 @@ function hiddenShare(pose, hero, props, cam) {
   for (let i = 0; i < px.length; i += 2) { const wx = hero.x + px[i], wy = hero.y + px[i + 1]; if (front.some((s) => s.buf.covered(wx - s.x, wy - s.y))) hid++; }
   void cam;
   return hid / (px.length / 2);
+}
+
+/** a pale line round a drawing, one pixel outside it: an enemy that can be hit freely right now */
+function outlineOf(buf) {
+  const g = new PixelBuf(buf.w, buf.h), c = RAMPS.bone[5];
+  for (let y = 0; y < buf.h; y++) for (let x = 0; x < buf.w; x++) {
+    if (buf.covered(x, y)) continue;
+    if (buf.covered(x + 1, y) || buf.covered(x - 1, y) || buf.covered(x, y + 1) || buf.covered(x, y - 1)) g.put(x, y, { c, h: 6, e: 0.45, n: [0, 0] });
+  }
+  return g;
 }
 
 /** a body breaking up: its shape in ash tones, eaten away in clusters, more of it gone at each step */

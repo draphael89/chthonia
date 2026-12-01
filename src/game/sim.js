@@ -199,7 +199,8 @@ export function createSim(o) {
     for (let i = 0; i < alive.length; i++) {
       const a = alive[i], ra = ENEMIES[a.kind].r;
       for (let j = i + 1; j < alive.length; j++) {
-        const b = alive[j], dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy) || 0.01, need = ra + ENEMIES[b.kind].r;
+        // (two big bodies keep further apart than they strictly must, so two never read as one)
+        const b = alive[j], dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy) || 0.01, rb = ENEMIES[b.kind].r, need = (ra + rb) * (ra >= 10 && rb >= 10 ? 1.7 : 1.15);
         if (dist < need && a.state !== 'active' && b.state !== 'active') { const k = (need - dist) * 0.25 / dist; nudge(a, -dx * k, -dy * k); nudge(b, dx * k, dy * k); }
       }
       const dx = a.x - player.x, dy = a.y - player.y, dist = Math.hypot(dx, dy) || 0.01, need = ra + 4;

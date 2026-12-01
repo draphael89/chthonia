@@ -82,5 +82,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (let f = 0; f < 8; f++) for (const s of WANT) if (!seen.has(`${f}:${s}`)) missing.push(`facing ${f}: ${s}`);
   console.log(JSON.stringify({ seed, ticks, seconds: +(ticks / 60).toFixed(1), starts: steps.filter((s) => s.teleport).map((s) => `${s.teleport.facing}@${s.teleport.x},${s.teleport.y}`), ticksBlocked: stuck }));
   if (missing.length || stuck || ticks > 1800) { console.log(`FAIL  ${missing.join('; ') || (stuck ? `the hero was blocked for ${stuck} ticks` : 'longer than 30 s')}`); process.exit(1); }
-  console.log('PASS  idle, run, dodge and all three swings seen in all 8 facings; the hero is never blocked');
+  console.log('PASS  idle, run, the three cuts, the heavy, the dodge and the dash strike seen in all 8 facings; the hero is never blocked');
 }
