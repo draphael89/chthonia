@@ -635,3 +635,50 @@ Targets, written before the change:
    cue; ordered strips of the eight run drawings, old and new unlabelled: does the face
    change between footfalls; and old against new in both orders with two judges, target 5 of
    6 each. A loss goes at the top of the report and the revision is returned all the same.
+
+*Round 1, at `f585f47`.* What was built: `level` (run and idle: the head neither turns nor
+shifts with the shoulders' twist and moves by whole pixels only); side-on, the face turned
+0.6 rad to the viewer with one patch of shadow under the dome and a two-pixel cheek inside
+it, as the review asked; and a pixel out of the north-west shoulder. Against the targets:
+1. Steady: west 0 or 1 pixel, east 0. North-west 1 pixel in seven drawings and 4 in drawing
+   4 as the target is written; all four are where the cowl's point swings across the back of
+   the head, which `hero-check gaze` does not count (1 by the check). With `level` off the
+   same poses differ on 16, 18 and 11.
+2. The stop: the idle head stays on one row; it is the run's head within 1 pixel.
+3. The opening: 12 pixels of shadow in one patch round a cheek of 2 (strict profile: 3 in 2
+   patches, no cheek). Met as written, and then lost blind in shade: see below.
+4. No beak: the head reaches 3 pixels forward, as before.
+5. North-west: ground shows between hood and shoulder in 8 of 8 run drawings (0 before).
+6. Nothing else moves: partly missed. Legs, sash and tail are untouched; the tunic changes
+   by 1 pixel in one drawing and the cape by up to 13 where the head and cowl sit on it.
+   160 of 376 drawings changed: run and idle in all eight facings, every other verb in east
+   and west.
+7. Judges (a fresh Claude worker and Gemini Neon; the worker noticed that the pairs come
+   twice and kept its picks the same across the two, so its agreement between orders was by
+   construction, not a test):
+   - *Strips.* Both called all three old strips "redrawn every step" and the new ones "small
+     changes" (Neon: east "same drawing"); the changes they name in the new ones are the
+     light changing along the run and the cowl's tail. Won.
+   - *Old against new, eight pairs.* New preferred in 4 of 8 by each judge: lost against a
+     target of 7. Both prefer new by the pyre (west run), and in both sword cuts, where the
+     old head is "a blank dome" and the new one shows a face. Both prefer OLD in shade: west
+     run, east run, east stop. Their reasons agree: the old strict profile shows "a warm
+     cream-and-tan face opening with a dark front pixel" that "reads immediately as a
+     profile", and the new opening is "visor-like", "a hole more than a face", its cheek "a
+     lone speck"; in the west run in shade the dark opening reaches the outline and "blends
+     into the dark wall" (Neon), and the rim behind it is "a tan strip mid-head" (Claude).
+     North-west: Neon prefers the new one for the shoulder ("separating from the tan
+     shoulder"), Claude calls it the same.
+   - *Cold read of direction.* Old 2 of 6 right with each judge, new 3 and 2 of 6, every
+     miss one step off, and the cue most often named is the body's lean, not the head. The
+     question does not measure the head, so it is not asked again. What it did show: a face
+     was seen in 1 and 2 of 6 old stills, and in 4 and 4 of 6 new ones.
+
+*One fix round, and the rule for it, written before it is judged.* The steady head and the
+notch stay. The side-on face gets one candidate, drawn from the judges' words: the cheek at
+the leading edge with the eye in front of it, the shadow behind and under, the brow rim
+kept, no rim strip behind the opening. The shadow with the cheek inside it is what the
+review asked for, so the candidate replaces it only if both judges prefer the candidate to
+it in most pairs AND the candidate does no worse against the old head than 4 of 8 with
+either judge. Otherwise round 1 stands as committed. Either way the round stops there, the
+loss is reported first, and which face to keep is asked.
