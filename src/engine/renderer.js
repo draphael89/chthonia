@@ -571,6 +571,8 @@ export function createRenderer(canvas, opts = {}) {
       return s;
     },
     disposeSprites() { for (const s of [...live]) s.dispose(); },
+    /** how many sprites hold textures just now (tools: a change of place must not leave any behind) */
+    get liveSprites() { return live.size; },
 
     /**
      * @param {{ cam: { x: number, y: number }, time: number,

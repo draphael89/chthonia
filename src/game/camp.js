@@ -41,14 +41,14 @@ export function createCamp(o) {
     /** ticks into the descent's fade, 0..CAMP.fade */
     fade: 0,
     player, woke: o.woke,
-    zone: /** @type {'hearth' | 'stair' | 'south' | 'elsewhere'} */ (zoneAt(player.x, player.y)),
+    /** where the traveller's feet are just now: 'hearth', 'stair' (the hearth's stair), 'south' (the south terrace or the stair down), 'elsewhere' */
+    get zone() { return zoneAt(player.x, player.y); },
     /** one tick. `input`: { axis, dodge } (a swing does nothing here) */
     step(input) {
       if (camp.phase === 'gone') return;
       camp.tick++;
       const going = camp.phase === 'descending';
       player.update(STEP, { axis: going ? SOUTH : input.axis, attack: false, heavy: false, dodge: going ? false : !!input.dodge, aim: null, aimGap: null, consume: () => {} }, solidAt);
-      camp.zone = zoneAt(player.x, player.y);
       if (going) { camp.fade = Math.min(CAMP.fade, camp.fade + 1); if (camp.fade >= CAMP.fade) camp.phase = 'gone'; }
       else if (onDown(player.x, player.y)) camp.phase = 'descending';
     },
