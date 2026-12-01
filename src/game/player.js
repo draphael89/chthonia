@@ -71,6 +71,8 @@ export function createPlayer() {
     /** the swing's smear: which verb, and how many ticks it has been showing */
     smear: null,
     art: 'hero.wayfarer',
+    /** drawn without the sword (tools only: a cold read of which way the figure faces, `?sword=0`) */
+    bare: false,
 
     place(x, y) { p.x = p.px = x; p.y = p.py = y; p.vx = p.vy = 0; p.state = 'idle'; p.t = 0; },
 
@@ -204,9 +206,9 @@ export function createPlayer() {
 
     /** baked figure for the current drawing (cached) */
     pose() {
-      const a = p.anim(), key = `${a.anim}:${a.frame}:${a.facing}`;
+      const a = p.anim(), key = `${a.anim}:${a.frame}:${a.facing}${p.bare ? ':bare' : ''}`;
       let buf = cache.get(key);
-      if (!buf) { buf = bakeArt(p.art, a, 1); cache.set(key, buf); }
+      if (!buf) { buf = bakeArt(p.art, p.bare ? { ...a, noSword: true } : a, 1); cache.set(key, buf); }
       return { key, buf, anchor: getArt(p.art).anchor, ...a };
     },
 
@@ -220,8 +222,8 @@ export function createPlayer() {
       if (!queue) { queue = []; for (const name of Object.keys(anims)) for (let f = 0; f < (anims[name]?.frames ?? 0); f++) for (let facing = 0; facing < 8; facing++) queue.push({ anim: name, frame: f, facing }); }
       const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
       while (queue.length) {
-        const a = queue.shift(), key = `${a.anim}:${a.frame}:${a.facing}`;
-        if (!cache.has(key)) cache.set(key, bakeArt(p.art, a, 1));
+        const a = queue.shift(), key = `${a.anim}:${a.frame}:${a.facing}${p.bare ? ':bare' : ''}`;
+        if (!cache.has(key)) cache.set(key, bakeArt(p.art, p.bare ? { ...a, noSword: true } : a, 1));
         if (typeof performance !== 'undefined' && performance.now() - t0 > budgetMs) break;
       }
       return queue.length;

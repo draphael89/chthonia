@@ -41,6 +41,12 @@ const rot = (p, a) => [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(
  * @property {number[]} tails  where the sash's long tail streams (direction)
  * @property {number[]} tip    the hood's tail, from the back of the head
  * @property {number} [look]   the head turned this far (radians) beyond the shoulders' twist
+ * @property {boolean} [level]  the head keeps its own line: it neither turns nor shifts with the
+ *                              shoulders' twist (a runner's shoulders counter the hips; the gaze does
+ *                              not), and it moves by whole pixels only, so its drawing is one cluster
+ *                              carried through the bob and into the stop, never redrawn at each footfall
+ * @property {number} [faceTurn] how far the face turns to the viewer side-on, instead of FACE_TURN (the
+ *                              checks pass 0 for a control: the strict profile)
  * @property {boolean} [twoHand]  the left hand on the grip below the right
  * @property {boolean} [glint]  a star of light at the blade's tip
  * @property {number[]} [swordTo] a point on the figure's own ground frame the blade points at
@@ -62,7 +68,7 @@ const P = (o) => ({ ...STAND, ...o });
 function idlePose(f) {
   // breath: the chest rises over two frames and settles over two; the cloth follows a beat late
   const b = [0, 0.45, 0.6, 0.2][f % 4], late = [0.2, 0, 0.45, 0.6][f % 4];
-  return P({ bob: b * 0.7, handL: [-4.6, 0.2, 10.4 + b * 0.4], handR: [3.9, 2.2, 13.6 + b * 0.5], sword: [0.24, -0.46 - late * 0.03, 0.86], tails: [-0.6 + late * 0.12, -0.45, -0.66 - late * 0.1], tip: [-1.2 + late * 0.2, -1.3, -2.8 + late * 0.3] });
+  return P({ level: true, bob: b * 0.7, handL: [-4.6, 0.2, 10.4 + b * 0.4], handR: [3.9, 2.2, 13.6 + b * 0.5], sword: [0.24, -0.46 - late * 0.03, 0.86], tails: [-0.6 + late * 0.12, -0.45, -0.66 - late * 0.1], tip: [-1.2 + late * 0.2, -1.3, -2.8 + late * 0.3] });
 }
 
 // the idle gesture: the free hand finds the sash knot as the traveller settles, gives it a
@@ -80,7 +86,7 @@ function runPose(f) {
   const foot = (side, ph) => [side * 1.6, Math.cos(ph) * 5.8, Math.max(0, -Math.sin(ph)) * 3.6];
   return P({
     // two bounces a cycle: down on each contact, up through each passing; shoulders counter the hips
-    bob: Math.abs(s) * 1.8 - 0.8, crouch: 0.8, lean: 0.36, twist: -c * 0.3, drop: 0,
+    bob: Math.abs(s) * 1.8 - 0.8, crouch: 0.8, lean: 0.36, twist: -c * 0.3, drop: 0, level: true,
     footR: foot(1, p), footL: foot(-1, p + Math.PI),
     handL: [-4.2, c * 3.8 + 0.4, 10.4 + Math.abs(s) * 0.8],          // swings with the right foot
     handR: [4.8, -1.4 - c * 1.6, 9.8 + Math.abs(s) * 0.5],            // the sword arm rides back and low
@@ -257,6 +263,10 @@ const C = {
 };
 /** emissive (0..255) on the hood's outline: above the light pass's rim cut-off (0.3), so no rim */
 const HOOD_LINE_E = 82;
+/** how far (radians) the face turns toward the viewer under the cowl when the figure is seen side-on */
+const FACE_TURN = 0.6;
+/** the turned face: how high the opening reaches, and the cheek's patch (across from, across to, up from, up to) */
+const OPEN_TOP = 1.9, CHEEK = [1.25, 2.1, -1.1, 0.6];
 /** where the hood's light comes from: the viewer's upper left */
 const HOOD_KEY = V.unit([-0.55, 0.45, 0.7]);
 const rampIndex = new Map();
@@ -353,15 +363,39 @@ export function buildFigure(pose, facing) {
   // dark recess on the front edge with one cheek catching light inside it; the hood is shaded
   // in three planes (lit toward the viewer's upper left, a mid, and a cool shadow side two
   // steps down); the cowl comes to a point at the back that hangs, or trails in a run.
-  const hc = up([0, 1.0, HEAD - 0.2]), cheekSide = sideNear > 0.15 ? 1 : -1;
+  // (`level`: the head is placed and turned as if the shoulders were square; the cowl's point
+  // below still swings with them, a beat behind)
+  const headTwist = pose.level ? 0 : pose.twist;
+  const upHead = (p) => { const q = rot(p, headTwist), dz = q[2] - HIP; return [q[0], q[1] + dz * Math.sin(pose.lean), HIP + lift + dz * Math.cos(pose.lean)]; };
+  let hc = upHead([0, 1.0, HEAD - 0.2]); const cheekSide = sideNear > 0.15 ? 1 : -1;
+  // whole pixels only: the head sits on the pixel grid exactly as it does standing at rest, so
+  // every level drawing of a facing shows the same head, moved and never reshaped
+  let nudge = [0, 0, 0];
+  if (pose.level) {
+    const on = (p) => { const q = w(p); return [q[0], q[1] * KY - q[2]]; };
+    const rest = on([0, 1.0 + (HEAD - 0.2 - HIP) * Math.sin(STAND.lean), HIP + (HEAD - 0.2 - HIP) * Math.cos(STAND.lean)]), at = on(hc);
+    const snap = (v, r) => Math.round(v - r) + r;
+    nudge = fr.l([snap(at[0], rest[0]) - at[0], 0, -(snap(at[1], rest[1]) - at[1])]);
+    hc = V.add(hc, nudge);
+  }
   const hoodTone = (n) => { const d = V.dot(n, HOOD_KEY); return d > 0.66 ? C.hoodHi : d > 0.32 ? C.hood : C.hoodFar; };
   // where the face points: with the shoulders, plus `look` when the head stays on the target
-  const faceYaw = pose.twist * 0.6 + (pose.look ?? 0), headYaw = pose.twist + (pose.look ?? 0);
+  // seen side-on, the face is turned a little toward the viewer under the cowl: in a strict
+  // profile the opening is a sliver on the leading edge and the pale crown runs straight into
+  // the shoulder; turned, it is a dark opening with a cheek in it, and it says where the
+  // traveller looks without the sword's help. The cowl itself does not turn.
+  const toViewer = Math.abs(sideNear) > 0.9 ? -Math.sign(sideNear) * (pose.faceTurn ?? FACE_TURN) : 0;
+  const faceYaw = headTwist * 0.6 + (pose.look ?? 0) + toViewer, headYaw = pose.twist + (pose.look ?? 0);
   ell('head', hc, [HEAD_R, HEAD_R * 0.97, HEAD_R], (h) => {
     const l = fr.l(V.sub(h.p, w(hc)));
     const lt = rot(l, -faceYaw);
-    if (lt[1] > 1.0 && lt[2] < 1.15 && lt[2] > -2.4 && Math.abs(lt[0]) < 2.7) {
-      if (lt[1] > 2.05 && lt[2] > -1.35 && lt[2] < 0.35 && lt[0] * cheekSide > 0.1 && lt[0] * cheekSide < 1.7) return { c: C.cheek };
+    // turned to the viewer the opening is taller (the shadow starts right under the pale dome, with
+    // no rim between them) and the cheek sits inside it, shadow on every side, a step darker than
+    // the cheek of the front views: that tone is also the hood's shadow side, and in the dark it
+    // comes out as light as the dome, so a cheek in it would read as a piece of hood
+    if (lt[1] > 1.0 && lt[2] < (toViewer ? OPEN_TOP : 1.15) && lt[2] > -2.4 && Math.abs(lt[0]) < 2.7) {
+      const cs = lt[0] * cheekSide;
+      if (toViewer ? cs > CHEEK[0] && cs < CHEEK[1] && lt[2] > CHEEK[2] && lt[2] < CHEEK[3] : lt[1] > 2.05 && lt[2] > -1.35 && lt[2] < 0.35 && cs > 0.1 && cs < 1.7) return { c: toViewer ? C.face : C.cheek };
       return { c: C.faceLo };                                              // the recess
     }
     if (lt[1] > 0.55 && lt[2] < 1.8) return { c: C.hoodRim };             // the opening's rim
@@ -372,7 +406,7 @@ export function buildFigure(pose, facing) {
   ell('head', V.add(hc, rot([0, HEAD_R * 0.9, -0.2], faceYaw)), [0.5, 0.8, 0.6], () => ({ c: C.faceLo }));
   // the cowl's point: off the back of the crown, down and a little left, then hanging (or
   // trailing behind a run) a beat behind the head
-  const cw0 = up([-1.9, -HEAD_R * 0.5, HEAD - 0.2]), cw1 = V.add(cw0, rot([-1.6, -0.9, -1.5], headYaw));
+  const cw0 = V.add(upHead([-1.9, -HEAD_R * 0.5, HEAD - 0.2]), nudge), cw1 = V.add(cw0, rot([-1.6, -0.9, -1.5], headYaw));
   const cw2 = V.add(cw1, rot([-0.3 + pose.tip[0] * 0.25, -0.5 + pose.tip[1] * 0.35, -0.6 + pose.tip[2] * 0.45], pose.twist));
   // a step down from the dome, so it reads as its own fold even where it hangs in front of it
   cap('hood', cw0, cw1, 0.95, () => ({ c: C.hoodFar }));
@@ -460,12 +494,35 @@ function tidy(buf, cast, keep = []) {
   }
 }
 
+/**
+ * Seen from behind and to the right (the figure heading north-west), the hood sits straight on
+ * the trailing shoulder and the two read as one pale shape. A pixel artist takes one pixel out
+ * of the shoulder where it meets the hood: the shoulder's top row stops one pixel short, and a
+ * pixel of ground shows in the corner between them. Done on the cast, before the outline is
+ * drawn, so the line goes round the notch. Only where the shoulder ends within two pixels of
+ * the hood's edge; a longer run is an arm passing, and is left alone.
+ * @param {ReturnType<typeof castFigure>} cast @returns {number[] | null} the pixel taken out
+ */
+export function shoulderNotch(cast) {
+  const { buf, part } = cast, w = buf.w, head = cast.names.indexOf('head');
+  let xr = -1, yb = -1;
+  for (let i = 0; i < part.length; i++) if (part[i] === head) { const x = i % w, y = (i / w) | 0; if (x > xr || (x === xr && y > yb)) { xr = x; yb = y; } }
+  if (xr < 0) return null;
+  const y = yb + 1, x = xr + 2, i = y * w + x;
+  // the shoulder's top row under the hood's trailing edge: covered at xr + 1, ending at xr + 2 or xr + 3, nothing above it
+  if (!buf.covered(x, y) || !buf.covered(x - 1, y) || buf.covered(x, y - 1) || buf.covered(x + 2, y) || part[i] === head) return null;
+  for (let k = x; k <= x + 1; k++) if (buf.covered(k, y) && !buf.covered(k, y - 1) && k > x) return null;   // two pixels past the edge: leave it
+  buf.clear(x, y); part[i] = -1;
+  return [x, y];
+}
+
 /** bake one frame: cast, ink, clean up, then the accents a pixel artist would place by hand */
 export function bakeHero(p) { return bakeHeroDetail(p).buf; }
 
 /**
  * The bake, with what the checks measure: the cast (which part owns each pixel) and the figure.
- * p.pose overrides the animation's pose; p.noSword leaves the sword out (for the facing read).
+ * p.pose overrides the animation's pose; p.noSword leaves the sword out (for the facing read);
+ * p.noNotch leaves the north-west shoulder whole (the checks' control).
  */
 export function bakeHeroDetail(p) {
   const pose = p.pose ?? poseFor(p.anim, p.frame, p.facing);
@@ -478,6 +535,7 @@ export function bakeHeroDetail(p) {
   inkStroke(cast, fig.tails.long, { name: 'tail', width: 2, taper: 0.72, paint: (u) => ({ c: u > 0.8 ? C.sash : C.sashHi, e: 0.06 }) });
   // the blade: a bright edge over a cool dark back on every drawing, so it holds on any ground
   if (!p.noSword) inkStroke(cast, fig.blade, { name: 'blade', width: 2, taper: 0.86, minLen: BLADE_MIN, paint: (u, second, over) => (second ? { c: over ? C.line : C.blade, s: 0.2, g: 0.9, n: [0, 0.3] } : { c: C.bladeHi, e: 0.38, s: 1, g: 0.9, n: [0, 0.3] }) });
+  if (!p.noNotch && pose.level && ((Math.round(p.facing ?? 0) % 8) + 8) % 8 === 5) shoulderNotch(cast);
   const buf = cleanup(cast, { darker, darkest: () => C.line, bare: ['blade'] });
   // the hood's outline stays dark in front of a fire: the light pass warms the edge of a thing
   // that faces a light (its rim), which would melt the pale hood into a bright brazier behind

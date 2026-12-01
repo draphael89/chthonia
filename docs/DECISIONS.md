@@ -602,3 +602,36 @@ kept 100. Only owls reach that pocket. The bots do not use it (their clear rates
 move), a person would. The fix is for ground enemies to count stone when they judge range,
 and walk round; I left it alone because it changes how enemies move, and the review's own
 case needs the scorpion to sweep at a sheltered hero.
+
+**D-45. The running Wayfarer's gaze.** From hourly craft review 3 (78 of 100): on the west
+run the ivory crown runs straight into the shoulder and the weapon is what says where the
+traveller looks. The review tried two heads on the exact frames (seed 7, from (96,153) and
+(183,160), Left for nine ticks, run drawing 3): a longer brow made a beak; the face turned a
+little toward the camera under the same cowl gave the west profile a dark opening and a
+cheek; north-west still lost the head against the shoulder.
+
+Measured before changing anything: with whole-pixel movement taken out, the head's own 30 to
+36 pixels differ from run drawing 0 on up to 21 (west), 20 (north-west) and 21 (east) pixels
+across the eight run drawings. The face is redrawn at every footfall. Drawings 0 and 4 share
+a bob and differ only in the shoulders' twist, and they differ most.
+
+Targets, written before the change:
+1. *Steady.* Across the eight run drawings the head's own pixels, sword hidden and
+   whole-pixel moves taken out, differ from drawing 0 on at most 2 pixels in west, east and
+   north-west.
+2. *The stop.* The four idle drawings keep the head on one row or move it one whole pixel
+   with the shoulders, never alone; the opening and cheek are the same cluster as in the run.
+3. *The opening.* West and east: one 4-connected patch of shadow under the pale hood, at
+   least 4 pixels, on the leading half of the head, with a cheek of at least 2 pixels wholly
+   inside it.
+4. *No beak.* The head's leading edge is no further forward than it was.
+5. *North-west.* At least one pixel of background between the hood and the trailing
+   shoulder.
+6. *Nothing else moves.* Legs, tunic, sash and trailing cloth unchanged; every drawing that
+   changed is listed, and any facing no judge sees is byte for byte what it was.
+7. *Judges, fresh and blind.* A cold read of shuffled east, west and north-west stills with
+   the sword hidden, old drawings shuffled in unlabelled as the control: the direction of the
+   gaze named right on at least 5 of 6 new stills, with the head (not the lean) given as the
+   cue; ordered strips of the eight run drawings, old and new unlabelled: does the face
+   change between footfalls; and old against new in both orders with two judges, target 5 of
+   6 each. A loss goes at the top of the report and the revision is returned all the same.

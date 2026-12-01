@@ -35,6 +35,23 @@
 //   backs        a target, reported (MISS) but not gating yet: the back three facings differ in
 //                silhouette with the sword hidden (IoU of idle 3 vs 4 and 4 vs 5 under 0.70).
 //                Control: a facing against itself must fail.
+//   gaze         the running head says where it looks and is not redrawn at every footfall:
+//                steady   across the eight run drawings (west, east, north-west; sword hidden)
+//                         the head's own pixels, whole-pixel moves taken out, differ from
+//                         drawing 0 on at most 2 (the cowl's point may swing across the head:
+//                         pixels it covers are not counted). Control: the same poses with
+//                         `level` off differ on 6 or more.
+//                stop     the four idle drawings keep the head on one row, and the head in idle 0
+//                         is the run's, within 2 pixels.
+//                opening  west and east: all the shadow in the head is one 4-connected patch of
+//                         at least 4 pixels on the leading side, with a cheek of at least 2
+//                         pixels whose every neighbour is shadow or cheek. Control: the strict
+//                         profile (face not turned) fails.
+//                no beak  the turned head reaches no further forward than the strict profile.
+//                         Control: the same head with one pixel added at the front fails.
+//                notch    north-west run: the pixel beyond the hood's outline, level with the
+//                         hood's trailing bottom pixel, is ground. Control: the shoulder left
+//                         whole fails.
 //   bake         a drawing bakes in under 2 ms on average.
 
 import '../src/art/index.js';
@@ -236,6 +253,77 @@ export function speckles(d, recolour = []) {
   // a target, reported but not gating: the back facings are still too alike (see the report)
   if (!caught) result('backs', false, 'the self control passed, so this check is broken');
   else console.log(`${a < 0.7 && b < 0.7 ? 'PASS' : 'MISS'}  backs  idle silhouette IoU, sword hidden: 3 vs 4 ${a.toFixed(2)}, 4 vs 5 ${b.toFixed(2)} (target under 0.70); a facing against itself scores 1.00 and fails as it should`);
+}
+
+// ---- gaze ----
+{
+  const colOf = (b, i) => (b.color[i * 4] << 16) | (b.color[i * 4 + 1] << 8) | b.color[i * 4 + 2];
+  const SHADOW = new Set([RAMPS.ash[1], RAMPS.indigo[0]]), CHEEK = RAMPS.ash[2];
+  const headOf = (p) => {
+    const d = bakeHeroDetail({ ...p, noSword: true }), w = d.buf.w, hid = d.cast.names.indexOf('head'), cid = d.cast.names.indexOf('hood'), px = new Map(), cowl = new Set();
+    for (let i = 0; i < d.cast.part.length; i++) { if (d.cast.part[i] === hid) px.set(i, colOf(d.buf, i)); else if (d.cast.part[i] === cid) cowl.add(i); }
+    return { d, w, px, cowl };
+  };
+  /** head pixels that differ between two drawings with whole-pixel moves taken out, not counting where the cowl's point lies over either */
+  const differ = (a, b) => {
+    let best = 1e9;
+    for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      const off = dy * a.w + dx; let n = 0;
+      for (const [i, c] of a.px) { const j = i + off; if (b.px.get(j) !== c && !b.cowl.has(j)) n++; }
+      for (const [j] of b.px) if (!a.px.has(j - off) && !a.cowl.has(j - off)) n++;
+      best = Math.min(best, n);
+    }
+    return best;
+  };
+  const problems = [], said = [];
+  // steady, and its control
+  for (const facing of [6, 2, 5]) {
+    const run = (o) => Array.from({ length: 8 }, (_, f) => headOf({ anim: 'run', frame: f, facing, ...(o ? { pose: { ...poseFor('run', f, facing), ...o } } : {}) }));
+    const now = run(null), loose = run({ level: false });
+    const worst = Math.max(...now.map((h) => differ(now[0], h))), ctl = Math.max(...loose.map((h) => differ(loose[0], h)));
+    if (worst > 2) problems.push(`facing ${facing}: the running head differs from drawing 0 on up to ${worst} pixels`);
+    if (ctl < 6) problems.push(`facing ${facing}: with level off the head differs on only ${ctl} pixels, so the steady check proves nothing`);
+    // the stop
+    const idle = Array.from({ length: 4 }, (_, f) => headOf({ anim: 'idle', frame: f, facing })), rows = idle.map((h) => Math.min(...[...h.px.keys()].map((i) => (i / h.w) | 0)));
+    if (new Set(rows).size > 1) problems.push(`facing ${facing}: the idle head changes row (${rows.join(' ')})`);
+    const stop = differ(now[0], idle[0]);
+    if (stop > 2) problems.push(`facing ${facing}: the head in idle differs from the run's on ${stop} pixels`);
+    said.push(`facing ${facing}: run ${worst} px (level off ${ctl}), into the stop ${stop} px`);
+  }
+  // the opening, and that it is no beak
+  const opening = (h, facing) => {
+    const shadow = [...h.px].filter(([, c]) => SHADOW.has(c)).map(([i]) => i), cheek = [...h.px].filter(([, c]) => c === CHEEK).map(([i]) => i), S = new Set(shadow), Ck = new Set(cheek);
+    let parts = 0; const seen = new Set();
+    for (const s0 of shadow) { if (seen.has(s0)) continue; parts++; const st = [s0]; seen.add(s0); while (st.length) { const i = st.pop(); for (const j of [i - 1, i + 1, i - h.w, i + h.w]) if (S.has(j) && !seen.has(j)) { seen.add(j); st.push(j); } } }
+    const loose = cheek.filter((i) => [i - 1, i + 1, i - h.w, i + h.w].some((j) => !S.has(j) && !Ck.has(j))).length;
+    const mean = (l) => l.reduce((a, i) => a + (i % h.w), 0) / Math.max(1, l.length), lead = (mean(shadow) - mean([...h.px.keys()])) * (facing === 6 ? -1 : 1);
+    return { shadow: shadow.length, parts, cheek: cheek.length, loose, ok: shadow.length >= 4 && parts === 1 && cheek.length >= 2 && loose === 0 && lead > 0 };
+  };
+  /** how far forward the head reaches from the middle of its top row (px) */
+  const reach = (h, facing, extra = 0) => {
+    const xs = [...h.px.keys()].map((i) => i % h.w), top = Math.min(...[...h.px.keys()].map((i) => (i / h.w) | 0)), tx = [...h.px.keys()].filter((i) => ((i / h.w) | 0) === top).map((i) => i % h.w);
+    const mid = (Math.min(...tx) + Math.max(...tx)) / 2;
+    return (facing === 6 ? mid - Math.min(...xs) : Math.max(...xs) - mid) + extra;
+  };
+  for (const facing of [6, 2]) for (const [anim, frame] of [['run', 3], ['idle', 0]]) {
+    const turned = headOf({ anim, frame, facing }), plain = headOf({ anim, frame, facing, pose: { ...poseFor(anim, frame, facing), faceTurn: 0 } });
+    const o = opening(turned, facing), c = opening(plain, facing);
+    if (!o.ok) problems.push(`${anim} ${frame} facing ${facing}: shadow ${o.shadow} px in ${o.parts} patch(es), cheek ${o.cheek} px with ${o.loose} touching the hood`);
+    if (c.ok) problems.push(`${anim} ${frame} facing ${facing}: the strict profile passed the opening check, so it proves nothing`);
+    const rt = reach(turned, facing), rp = reach(plain, facing);
+    if (rt > rp) problems.push(`${anim} ${frame} facing ${facing}: the turned head reaches ${rt} px forward, the strict profile ${rp}`);
+    if (!(reach(turned, facing, 1) > rp)) problems.push(`${anim} ${frame} facing ${facing}: a head one pixel longer in front still passed (${rt} against ${rp}), so the beak check proves nothing`);
+    if (anim === 'run') said.push(`facing ${facing}: opening ${o.shadow} px of shadow in one patch round a cheek of ${o.cheek} (strict profile: ${c.shadow} in ${c.parts}, cheek ${c.cheek}); reach ${rt} px against ${rp}`);
+  }
+  // the north-west notch
+  {
+    const open = (o) => { let n = 0; for (let f = 0; f < 8; f++) { const h = headOf({ anim: 'run', frame: f, facing: 5, ...o }); let xr = -1, yb = -1; for (const i of h.px.keys()) { const x = i % h.w, y = (i / h.w) | 0; if (x > xr || (x === xr && y > yb)) { xr = x; yb = y; } } if (!h.d.buf.covered(xr + 2, yb)) n++; } return n; };
+    const cut = open({}), whole = open({ noNotch: true });
+    if (cut < 8) problems.push(`north-west: ground shows between hood and shoulder in only ${cut} of 8 run drawings`);
+    if (whole > 0) problems.push(`north-west: with the shoulder left whole, ground still shows in ${whole} drawings, so the notch check proves nothing`);
+    said.push(`north-west: ground between hood and trailing shoulder in ${cut} of 8 run drawings (${whole} with the shoulder whole)`);
+  }
+  result('gaze', !problems.length, problems.length ? problems.join('; ') : said.join('; '));
 }
 
 // ---- bake ----
