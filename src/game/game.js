@@ -69,7 +69,7 @@ export function createGame(o) {
   const audio = createAudio({ seed: o.seed, muted: !!o.mute });
   const runSeed = o.seed >>> 0;
   const lightGain = o.lightGain ?? 1, radiusGain = o.lightRadius ?? 1;
-  const ambient = o.ambient ?? AMBIENT, heroLight = o.heroLight ?? 1;
+  const ambient = o.ambient ?? AMBIENT, heroLight = o.heroLight ?? 0;
   let motion = o.motion === 'reduced' ? 'reduced' : 'full';
 
   let view = VIEWS.includes(o.view ?? '') ? o.view : 'final';
@@ -345,9 +345,9 @@ export function createGame(o) {
       extra.push({ sprite: sprite(key, () => bakeArt('hero.slash', { anim: s.anim, frame, facing: s.facing }, 1)), x: Math.round(hx) - a.x, y: Math.round(hy) - a.y, sortY: hy + (d.y >= 0 ? 34 : -0.5) });
       lights.push({ x: hx + d.x * 12, y: hy + d.y * 12, z: 12, radius: 58 + tier * 14, color: 0xbff5e6, intensity: (1.3 + tier * 0.4) * (1 - s.t / s.ticks), flicker: 0 });
     }
-    // A small cool light the traveller carries, so they can be found in the dark. Provisional:
-    // one blind judge preferred it where the hero stands far from the fire and split by side
-    // nearer to it (D-34); smaller and cooler than the version judged, at that judge's word.
+    // A small cool light the traveller carries, so they can be found in the dark. Off unless asked
+    // for (?herolight=1): two blind judges could not agree it helps and both saw a ringed disc
+    // stamped on the ground (D-34, D-42). A brightness floor on the hero's own pixels is the next try.
     if (HERO_LIGHT.intensity * heroLight > 0) lights.push({ x: hx, y: hy, z: HERO_LIGHT.z, radius: HERO_LIGHT.radius, color: HERO_LIGHT.color, intensity: HERO_LIGHT.intensity * heroLight, flicker: 0, owner: HERO_ID });
     for (const f of flashes) lights.push({ x: f.x, y: f.y, z: f.z, radius: f.radius, color: 0xe6fbf2, intensity: f.intensity * (1 - f.age / f.life) * (soft ? 0.5 : 1), flicker: 0 });
 
