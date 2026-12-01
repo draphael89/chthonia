@@ -6,7 +6,7 @@
 //   data:  r = height (0..255, roughly pixels above the floor)
 //          g = emissive (0..255; glows by itself, ignores lighting)
 //          b = normal x, a = normal y (128 = flat; x right, y down the screen, z out of the floor)
-//   aux:   r = specular amount (0..255), g = material (0 plain, 1 water), b = unused here (the
+//   aux:   r = specular amount (0..255), g = material (0 plain, 1 water, 2 foliage), b = unused here (the
 //          renderer writes the sprite's shadow id), a = gloss (0 broad sheen .. 255 tight glint)
 
 /**
@@ -26,7 +26,8 @@
  */
 export const bulge = (u, amp) => amp * Math.sqrt(Math.max(0, 1 - (2 * u - 1) ** 2));
 
-export const MATERIAL = { plain: 0, water: 1 };
+/** foliage paints its own rim light (chosen at bake time), so the light pass adds none to it */
+export const MATERIAL = { plain: 0, water: 1, foliage: 2 };
 
 const clamp255 = (v) => (v < 0 ? 0 : v > 255 ? 255 : v | 0);
 const encN = (v) => clamp255(Math.round(128 + v * 127));

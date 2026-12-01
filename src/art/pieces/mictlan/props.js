@@ -39,7 +39,7 @@ registerArt({
     const seed = rng.next(), sink = Math.max(1.5, s.z * 0.14), strata = s.z * rng.range(0.3, 0.6), tiltS = rng.range(-0.18, 0.18);
     const tone = new Map();
     const inside = rock({ rx: s.rx, ry: s.ry, h: s.z + sink, facets: 6 + p.size }, rng, (k, x, y, z, n) => {
-      if (!tone.has(k)) tone.set(k, (n[2] > 0.8 ? 5 : n[1] > 0.35 ? 3 : 4) + (rand01(seed, k) > 0.62 ? 1 : 0) - (p.wet ? 1 : 0) - (p.dark ? 2 : 0));
+      if (!tone.has(k)) tone.set(k, (n[2] > 0.8 ? 6 : n[1] > 0.35 ? 3 : 4) + (rand01(seed, k) > 0.62 ? 1 : 0) - (p.wet ? 1 : 0) - (p.dark ? 2 : 0));
       let i = tone.get(k);
       if (z < sink + 1.4) i -= 1;                           // a darker foot where it meets the ground
       // a seam of strata across the side faces: one dark course with a lit lip above it
@@ -72,6 +72,29 @@ registerArt({
     });
     // heights were measured from the buried base: bring them back to ground level
     for (let i = 0; i < b.w * b.h; i++) if (b.color[i * 4 + 3]) { b.hf[i] = Math.max(0, b.hf[i] - sink); b.data[i * 4] = Math.round(b.hf[i]); }
+    // a cool rim along the upper-left of the silhouette, so even in the dark the stone's shape
+    // reads against the ground (the night's fill comes from the north-west)
+    const rim = [];
+    for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) {
+      if (!b.covered(x, y) || b.hf[y * b.w + x] < 2) continue;
+      if (!b.covered(x, y - 1) || (!b.covered(x - 1, y) && b.covered(x, y - 1) && !b.covered(x - 1, y - 1))) rim.push(x, y);
+    }
+    for (let j = 0; j < rim.length; j += 2) b.tint(rim[j], rim[j + 1], R('ash', p.dark ? 1 : 2));
+    // fire: the way to the fire (ground x, y). The edge of the stone that faces it, one or two
+    // pixels deep and only on planes turned toward it, takes the warm of the firelight
+    if (p.fire) {
+      const [fx, fy] = p.fire, sx = fx, sy = fy * 0.5 - 0.35, sl = Math.hypot(sx, sy) || 1, ux = sx / sl, uy = sy / sl;
+      const warm = [];
+      for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) {
+        if (!b.covered(x, y)) continue;
+        const o = (y * b.w + x) * 4, nx = (b.data[o + 2] - 128) / 127, ny = (b.data[o + 3] - 128) / 127;
+        if (nx * fx + ny * fy < 0.15) continue;                          // only planes turned toward the fire
+        const out = (k) => !b.covered(Math.round(x + ux * k), Math.round(y + uy * k));
+        if (out(1)) warm.push(x, y, 4); else if (out(2)) warm.push(x, y, 3);
+      }
+      for (let j = 0; j < warm.length; j += 3) b.tint(warm[j], warm[j + 1], R('umber', warm[j + 2] - (p.dark ? 1 : 0)));
+    }
+    despeckle(b);
     selout(b, dark);
     return b;
   },
@@ -109,6 +132,7 @@ registerArt({
         return { c: R('reed', tone + (s < 0 ? 1 : 0) - (t < 0.18 ? 1 : 0)), h, n: [Math.cos(bl.a) * 0.6 + s * 0.25, Math.sin(bl.a) * 0.5 + 0.2] };
       }, 8);
     }
+    despeckle(b);
     selout(b, dark);
     return b;
   },
@@ -138,6 +162,7 @@ registerArt({
     };
     const stems = 3 + p.size * 2;
     for (let i = 0; i < stems; i++) grow(cx + rng.range(-2.5, 2.5) * (1 + p.size), cy, -Math.PI / 2 + (i - (stems - 1) / 2) * 0.44 + rng.range(-0.12, 0.12), (8 + p.size * 5) * rng.range(0.8, 1.1), 2.4, 0);
+    despeckle(b);
     selout(b, dark);
     return b;
   },
@@ -152,9 +177,9 @@ registerArt({
   sway: 1,
   size: { w: 26, h: 34 },
   anchor: { x: 13, y: 31 },
-  params: { tall: false, dry: 0.25 },
-  variants: [{ tall: false }, { tall: true }],
-  notes: 'Rushes at the waterline. Read: a dark clump of broad blades fanning from one foot, a seed head or two.',
+  params: { tall: false, dry: 0.25, rim: 0 },
+  variants: [{ tall: false }, { tall: true }, { tall: true, rim: 1 }, { tall: true, rim: -1 }],
+  notes: 'Rushes at the waterline. Read: a dark clump of broad blades fanning from one foot, a seed head or two; a warm edge only where a fire faces it.',
   cast: (p) => ({ dy: -1, rx: 4.5, ry: 2, h: p.tall ? 18 : 11 }),
   bake(p, rng) {
     const b = new PixelBuf(26, 34), cx = 13, cy = 31;
@@ -163,19 +188,27 @@ registerArt({
     // dry: the share of blades gone pale; a clump of mostly pale blades reads as a stray post, not a reed
     for (let i = 0; i < n; i++) blades.push({ x: cx + (i - (n - 1) / 2) * 1.7 + rng.range(-0.6, 0.6), lean: (i - (n - 1) / 2) * 2.2 + rng.range(-1.5, 1.5), hh: H * rng.range(0.55, 1), dry: rng.chance(p.dry ?? 0.25), droop: rng.chance(0.3) });
     blades.sort((a, c) => c.hh - a.hh);       // tallest first, shorter blades overlap them
-    for (const s of blades) {
-      const ramp = s.dry ? 'bone' : 'reed', base = s.dry ? 0 : 0;
+    // rim: which way a fire or torch lies (-1 west, 1 east, 0 none). Only the tallest blade
+    // catch it, on their side toward it: a few connected warm edges, not an outline on every blade
+    const rimSide = Math.sign(p.rim ?? 0);
+    blades.forEach((s, bi) => {
+      const ramp = s.dry ? 'bone' : 'reed', rimmed = rimSide !== 0 && bi === 0 && !s.dry;
       curve(b, (t) => [s.x + s.lean * t * t + (s.droop ? Math.sign(s.lean || 1) * 3 * Math.max(0, t - 0.7) * 3 : 0), cy - s.hh * t + (s.droop ? Math.max(0, t - 0.75) * 12 : 0)], 2.8, 1.1,
-        (X, Y, t, sd) => ({ c: R(ramp, base + (t > 0.3 ? 1 : 0) + (t > 0.7 && sd < 0 ? 1 : 0)), h: s.hh * t + 1, n: [sd * 0.5, 0.5] }), 8);
-    }
+        (X, Y, t, sd) => {
+          // the mass in three greens from a dark foot; the lit edge in warm olive
+          const edge = rimmed && t > 0.3 && sd * rimSide > 0.35;
+          return { c: edge ? R('reed', t > 0.55 ? 5 : 4) : R(ramp, t < 0.25 ? 0 : t < 0.62 ? 1 : 2), h: s.hh * t + 1, n: [sd * 0.5, 0.5], m: 2 };
+        }, 8);
+    });
     // seed heads on thin stalks
     for (let k = 0; k < (p.tall ? 2 : 1); k++) {
       const x = cx + rng.range(-2.5, 2.5), top = cy - H * rng.range(0.95, 1.2);
-      blade(b, x, cy - 3, x + rng.range(-1, 1), top + 4, 1, 1, (X, Y, t) => ({ c: R('reed', 1), h: (cy - Y) + 1, n: [0, 0.5] }));
-      blade(b, x, top, x, top + 4, 2, 2, () => ({ c: R('silt', 2), h: cy - top, n: [0, 0.5] }));
+      blade(b, x, cy - 3, x + rng.range(-1, 1), top + 4, 1, 1, (X, Y, t) => ({ c: R('reed', 1), h: (cy - Y) + 1, n: [0, 0.5], m: 2 }));
+      blade(b, x, top, x, top + 4, 2, 2, () => ({ c: R('silt', 2), h: cy - top, n: [0, 0.5], m: 2 }));
     }
     despeckle(b);
     selout(b, dark);
+    for (let i = 0; i < b.w * b.h; i++) if (b.color[i * 4 + 3]) b.aux[i * 4 + 1] = 2;   // the outline too: foliage
     return b;
   },
 });
@@ -197,6 +230,7 @@ registerArt({
       const lean = (i - (n - 1) / 2) * 1.5 + rng.range(-0.6, 0.6), hh = (4 + p.size * 2) * rng.range(0.7, 1.2), dry = rng.chance(0.35);
       curve(b, (t) => [6 + lean * t * t, 10 - hh * t], 1.6, 1, (X, Y, t) => ({ c: dry ? R('bone', t > 0.7 ? 2 : 1) : R('reed', t > 0.7 ? 2 : 1), h: hh * t + 1, n: [0, 0.5] }), 5);
     }
+    despeckle(b);
     selout(b, dark);
     return b;
   },
@@ -417,10 +451,10 @@ registerArt({
     const b = new PixelBuf(20, 14);
     for (let k = 0; k < 3; k++) {
       const y = 9 - k * 2, x0 = 3 + k, w = 14 - k * 2;
-      b.rect(x0, y, w, 2, (x, yy, u, v) => ({ c: R('bone', v < 0.5 ? 2 - (k === 0 ? 1 : 0) : 0), h: 2 + k * 2 - v, n: [0, v < 0.5 ? -0.1 : 0.6] }));
+      b.rect(x0, y, w, 2, (x, yy, u, v) => ({ c: R('bone', v < 0.5 ? 1 - (k === 0 ? 1 : 0) : 0), h: 2 + k * 2 - v, n: [0, v < 0.5 ? -0.1 : 0.6] }));
     }
     b.rect(9, 4, 1, 7, { c: R('ember', 3), h: 7, n: [0, 0.3] });
-    b.rect(5, 6, 10, 1, { c: R('bone', 3), h: 7, n: [0, 0.2] });
+    b.rect(5, 6, 10, 1, { c: R('bone', 2), h: 7, n: [0, 0.2] });
     selout(b, dark);
     return b;
   },

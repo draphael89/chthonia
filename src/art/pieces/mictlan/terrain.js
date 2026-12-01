@@ -14,6 +14,7 @@ import { PixelBuf } from '../../../engine/pixelbuf.js';
 import { fbm, vnoise, rand01, hashInts, createRng } from '../../../engine/rng.js';
 import { RAMPS } from '../../../engine/palette.js';
 import { R } from '../../paintkit.js';
+import { getArt } from '../../registry.js';
 
 const WATER = { m: 1, s: 0.8, g: 0.85 };
 /** height of the far bank's cut face (the room's FAR_FACE; repeated here so art never imports the world) */
@@ -68,26 +69,35 @@ export function paintBank(room) {
     return [Math.cos(a) * sl, Math.sin(a) * sl * 0.85];
   };
 
+  // distance from the fire as the bands see it: lobed by a large slow wander (about +-15 px), so
+  // the edge between two bands is a shape of the ground, never a circle round the fire
+  const bandR = (x, y) => Math.hypot(x - LX, (y - LY) * 1.15) + (fbm(ns ^ 0xb4d, x, y * 1.4, 30) - 0.5) * 34 + (vnoise(ns ^ 0xb4e, x, y, 9) - 0.5) * 6;
+
   // ---- the land ----------------------------------------------------------------------------------
   const kind = new Array(w * h);
+  // the far fires: only near them does the far shore keep a lit rim
+  const farFires = room.props.filter((p) => p.role === 'farfire' || p.role === 'dogfire').map((p) => p.x);
+  const nearFarFire = (x) => farFires.some((fx) => Math.abs(fx - x) < 16);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const z = zone(x, y);
+    const zz = zone(x, y), z = zz === 'hollow' ? 'bank' : zz;          // the hollow is plain bank now
     kind[y * w + x] = z;
     if (z === 'far') {
       // the far bank: dark land, with a pale lip along the top of its cut face
       const lip = far[x] - FAR_FACE - y;
-      if (lip < 1) b.put(x, y, { c: R('bone', 2), h: FAR_FACE, n: [0, 0.2] });
+      // the lip is a line only by the far fires; elsewhere it breaks into dark clusters and gaps
+      if (lip < 1) b.put(x, y, { c: nearFarFire(x) ? R('bone', 2) : vnoise(ns ^ 0xf3, x, 0, 11) > 0.55 ? R('silt', 1) : R('silt', 3), h: FAR_FACE, n: [0, 0.2] });
       else b.put(x, y, { c: R('silt', lip < 3 ? 3 : fbm(ns ^ 0xfb, x, y * 2, 40) < 0.4 ? 1 : 2), h: FAR_FACE, n: [0, 0] });
     } else if (z === 'farface') {
       // its face: dark clay dropping to the water, a course of paler strata, a wet line at the foot
       const up = far[x] - y;                                           // FAR_FACE at the top .. 0 at the water
       const strata = up > 2 && up < 3.2 && vnoise(ns ^ 0xf7, x, 0, 9) > 0.4;
-      b.put(x, y, { c: up < 1 ? R('water', 3) : strata ? R('umber', 2) : R('silt', up > 3.4 ? 1 : 0), h: up, n: [0, 0.85], s: up < 1 ? 0.6 : 0 });
+      const wetLine = up < 1 && (nearFarFire(x) || vnoise(ns ^ 0xf4, x, 0, 13) > 0.6);
+      b.put(x, y, { c: wetLine ? R('water', 3) : up < 1 ? R('water', 1) : strata ? R('umber', 2) : R('silt', up > 3.4 ? 1 : 0), h: up, n: [0, 0.85], s: up < 1 ? 0.6 : 0 });
     } else if (z === 'water') {
       // the river: darkest in the channel, paler in the shallows on either side
       const dn = shore[x] - y, df = y - far[x], dd = Math.min(dn, df);
       let i = dd < 2 ? 3 : dd < 6 ? 2 : dd < 15 ? 1 : 0;
-      if (dn < 1.2 && vnoise(ns ^ 0x33, x, 0, 5) > 0.42) i = 4;        // a broken pale line at the near clay
+      if (dn < 1.2 && vnoise(ns ^ 0x33, x, 0, 11) > 0.45) i = 4;       // a broken pale line at the near clay, in lengths
       b.put(x, y, { c: R('water', i), h: 0, n: [0, 0], ...WATER });
     } else {
       // the near bank
@@ -96,19 +106,21 @@ export function paintBank(room) {
       // (the steps down follow a slow wander, so they are drifts of shade, not ruled lines or arcs)
       const wob = (fbm(ns ^ 0xd17, x, y * 1.5, 26) - 0.5) * 16;
       const fall = smooth(174, 206, y), dim = (y + wob > 186 ? 1 : 0) + (y + wob * 0.6 > 201 ? 1 : 0) + (fd + wob * 2 > 165 ? 1 : 0);
-      const sw = swell(x, y, smooth(22, 38, fd) * (z === 'path' ? 0.6 : 1) * (1 - fall * 0.5));
+      // The pool is three shapes, each its own ground. rr is distance from the fire with a slow wander,
+      // so no band is a circle.
+      //   core   (< ~24 px)   trampled flat, one golden tone and two or three trodden patches
+      //   middle (~24..62)    redder earth (umber): under the light it steps to orange, not only darker
+      //   outer  (~62..104)   duller red-brown with grey-brown patches, where the light gives out
+      //   beyond              plain dark silt, calm, cool under the night
+      const rr = bandR(x, y);
+      const band = rr < 24 ? 0 : rr < 62 ? 1 : rr < 104 ? 2 : 3;
+      const sw = band === 1 || band === 2 ? swell(x, y, (z === 'path' ? 0.6 : 1) * (1 - fall * 0.5)) : [0, 0];
       const tilt = [sw[0], sw[1] + fall * 0.42];
-      // the hearth: trampled flat and swept, golden next to the stones, an ash collar raked south-east
-      const ax = x - F.x - 4, ay = y - F.y - 2 - ax * 0.08;
-      // One golden tone, broken by trampled patches that follow no circle; its edge wanders far.
-      const hearth = Math.hypot(ax / 30, ay / 13) + (vnoise(ns ^ 0xa5, x, y, 9) - 0.5) * 0.55 + (vnoise(ns ^ 0xa6, x, y, 3) - 0.5) * 0.12;
-      if (hearth < 1 && z !== 'strand') {
-        const trod = fbm(ns ^ 0xa7, x, y * 1.4, 10);
-        b.put(x, y, { c: hearth < 0.5 && trod > 0.42 ? R('silt', 6) : trod < 0.36 ? R('silt', 4) : R('silt', 5), h: 1.5, n: [0, 0] });
+      if (band === 0 && z !== 'strand') {
+        const trod = fbm(ns ^ 0xa7, x, y * 1.4, 13);
+        b.put(x, y, { c: trod > 0.62 ? R('silt', 5) : R('silt', 4), h: 1.5, n: [0, 0] });
         continue;
       }
-      // near the fire, path and bank are one trodden ground: no path edge drawn through the pool
-      const near = fd + wob < 50;
       // the mound at the landing: a few broad planes, so the torches give it a lit face and a dark one
       const mx = (x - C.x) / 22, my = (y - C.y - 14) / 18, mk = mx * mx + my * my;
       const mound = 3.5 * Math.exp(-mk);
@@ -117,20 +129,18 @@ export function paintBank(room) {
         const a = Math.atan2(my, mx), facet = Math.round(a / (Math.PI / 3)) * (Math.PI / 3), sl = mk < 0.25 ? 0 : mk < 1 ? 0.3 : 0.18;
         mn = [Math.cos(facet) * sl, Math.sin(facet) * sl * 0.8];
       }
+      const patch = fbm(ns, x, y * 1.7, 40);
       if (z === 'strand') {
         const wet = Math.max(0, 1 - d / 9);
         b.put(x, y, { c: R('silt', wet > 0.6 ? 1 : 2), h: 1.5 + mound, n: mn ?? undefined, s: 0.25 + wet * 0.4, g: 0.6 });
-      } else if (z === 'hollow') {
-        // a damp hollow: dark, glossy, standing water in its lowest places
-        const k = ((x - room.hollow.x) / room.hollow.rx) ** 2 + ((y - room.hollow.y) / room.hollow.ry) ** 2;
-        if (k < 0.42 && vnoise(ns ^ 0x402, x, y * 1.8, 9) > 0.42) b.put(x, y, { c: R('water', 1), h: 0, n: [0, 0], ...WATER });
-        else b.put(x, y, { c: R('silt', k < 0.7 ? 1 : 2), h: 1, n: [0, 0], s: 0.6, g: 0.75 });
-      } else if (z === 'path' || near) {
+      } else if (band === 1) {
+        b.put(x, y, { c: R('umber', patch > 0.64 ? 3 : 2), h: 2 + mound, n: mn ?? tilt });
+      } else if (band === 2) {
+        b.put(x, y, { c: patch < 0.42 ? R('umber', 1) : R('silt', 2), h: 2 + mound, n: mn ?? tilt });
+      } else if (z === 'path') {
         // worn pale and smooth by everyone who came this way: the quiet ground a figure reads on
-        b.put(x, y, { c: step(R('silt', near && z !== 'path' ? 3 + (fbm(ns ^ 0xa8, x, y, 12) > 0.5 ? 1 : 0) : 4), -dim), h: 2 + mound, n: mn ?? tilt });
+        b.put(x, y, { c: step(R('silt', 4), -dim), h: 2 + mound, n: mn ?? tilt });
       } else {
-        // packed earth in broad patches of two tones
-        const patch = fbm(ns, x, y * 1.7, 58);
         b.put(x, y, { c: step(R('silt', patch < 0.3 ? 2 : 3), -dim), h: 2 + mound, n: mn ?? tilt });
       }
     }
@@ -192,44 +202,38 @@ export function paintBank(room) {
   };
 
   const rng = createRng(hashInts(ns, 0x2e11ef));
-  // fields: relief gathers where the ground was churned, and leaves calm gaps between
-  const field = (x, y) => vnoise(ns ^ 0x4f1, x, y * 1.6, 34) * 0.7 + vnoise(ns ^ 0x4f2, x, y * 1.6, 13) * 0.3;
-  /** how strong relief is at a distance from the fire: none on the hearth, most at the edge of the light */
-  const strength = (d) => (d < 27 ? 0 : d < 120 ? 0.3 + 0.7 * smooth(28, 95, d) : 0.55);
-  for (let k = 0; k < 1500; k++) {
-    const x = rng.range(12, w - 12), y = rng.range(20, h - 6), z = at(x | 0, y | 0);
-    const d = fireD(x, y), s = strength(d), f = field(x, y);
-    const roll = rng.float(), size = rng.float(), turn = rng.float(), shape = rng.float(), tone = rng.float();
-    if (!land(z) || s === 0 || f < 0.56 - s * 0.1 || roll > s * 0.6) continue;
-    if (y > 200 || (z === 'path' && shape < 0.6)) continue;
-    const [fx, fy] = toFire(x, y), across = Math.atan2(fy, fx) + Math.PI / 2 + (turn - 0.5) * 1.4;
-    if (shape < 0.5 || shape >= 0.86) {
-      // a clod of dried earth
-      const r = 3 + size * 2.6 * (0.6 + s * 0.5);
-      if (!clear(x, y, r + 2)) continue;
-      form(x, y, r, r * 0.65, turn * 3, { hgt: 1 + size, slope: 0.4 + s * 0.25, lit: lighter(1), body: same });
-    } else if (shape < 0.72) {
-      // a low ridge of packed earth, lying across the line to the fire so the light rakes along it
-      const L = 5 + size * 3 * (0.6 + s * 0.6), W = 3.2 + size * 1.4;
-      if (!clear(x, y, L * 0.8 + 2)) continue;
-      form(x, y, L, W, across, { hgt: 1 + size * 0.6, slope: 0.4 + s * 0.2, lit: lighter(1), body: same, face: 0.5 });
-    } else if (d > 40) {
-      // a half-buried flat stone, now and then: a flat top, its edge toward the fire catching the light
-      const r = 2.6 + size * 2.2, t = tone < 0.5 ? 3 : 2;
-      if (!clear(x, y, r + 2)) continue;
-      form(x, y, r, r * 0.6, turn - 0.5, { hgt: 1.2, slope: 0.5, lit: () => R('stone', t + 1), body: (c, rr) => R('stone', rr < 0.55 ? t : t - 1), face: 0.35, shade: 1.2 });
+  // The edges of the middle band are drawn by things in the ground, not by the light alone: low
+  // ridges along its inner edge, clods and flat stones along its outer edge, each spaced along the
+  // edge with gaps, lit faces toward the fire. Nothing else small stands in the pool.
+  // walk out from the fire along a bearing to where the band edge really lies
+  const edgeAt = (a, edge) => { for (let r = 10; r < 130; r += 1) { const x = LX + Math.cos(a) * r, y = LY + Math.sin(a) * r / 1.15; if (bandR(x, y) >= edge) return [x, y]; } return null; };
+  const ring = (edge, n, chance, place) => {
+    const off = rng.range(0, 6.3);
+    for (let i = 0; i < n; i++) {
+      const a = off + (i / n) * Math.PI * 2 + rng.range(-0.15, 0.15), roll = rng.float(), size = rng.float(), pt = edgeAt(a, edge);
+      if (!pt || roll > chance || !land(at(pt[0] | 0, pt[1] | 0)) || pt[1] > 198) continue;
+      place(pt[0], pt[1], a, size);
     }
-  }
-
-  // the compacted edge of the path: a low lip where feet pushed the earth aside, broken into lengths
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    if (at(x, y) !== 'bank' || taken[y * w + x] || fireD(x, y) < 40) continue;
-    let nearPath = null;
-    for (const [dx, dy] of [[0, -2], [0, 2], [-2, 0], [2, 0], [0, -1], [0, 1]]) if (at(x + dx, y + dy) === 'path') { nearPath = [dx, dy]; break; }
-    if (!nearPath || vnoise(ns ^ 0x9a7, x, y, 9) < 0.55) continue;
-    const q = b.get(x, y), out = [-Math.sign(nearPath[0]), -Math.sign(nearPath[1])];
-    const [fx, fy] = toFire(x, y), lit = out[0] * fx + out[1] * fy < -0.3;      // the lip's inner face looks at the fire
-    b.put(x, y, { c: step(q.c, lit ? 1 : 0), h: (q.h ?? 2) + 1, n: [-out[0] * 0.45, -out[1] * 0.4] });
+  };
+  // inner edge: short ridges lying round the fire, their lit faces drawing the core's edge
+  ring(24, 9, 0.6, (x, y, a, size) => {
+    const L = 5 + size * 2.5;
+    if (!clear(x, y, L * 0.8 + 2)) return;
+    form(x, y, L, 3.2 + size, a + Math.PI / 2, { hgt: 1, slope: 0.42, lit: same, body: same, face: 0.5, shade: 1.4 });
+  });
+  // outer edge: wedge-shaped clods and the odd flat stone, larger, a little way apart
+  ring(62, 13, 0.65, (x, y, a, size) => {
+    const r = 4.5 + size * 2.5;
+    if (!clear(x, y, r + 2)) return;
+    if (size > 0.75) form(x, y, r, r * 0.6, a, { hgt: 1.2, slope: 0.5, lit: () => R('umber', 3), body: (c, rr) => R('umber', rr < 0.55 ? 2 : 1), face: 0.4, shade: 2 });
+    else form(x, y, r, r * 0.62, a + Math.PI / 2, { hgt: 1 + size, slope: 0.55, lit: same, body: same, face: 0.5, shade: 2 });
+  });
+  // outer band: a few large patches of ground that tilt to the fire and still catch it
+  for (let i = 0, n = 5, off = rng.range(0, 6.3); i < n; i++) {
+    const a = off + (i / n) * Math.PI * 2 + rng.range(-0.3, 0.3), rad = rng.range(76, 92);
+    const cx = LX + Math.cos(a) * rad, cy = LY + Math.sin(a) * rad / 1.15;
+    if (!land(at(cx | 0, cy | 0)) || cy > 196) continue;
+    form(cx, cy, 15, 8, a + Math.PI / 2, { hgt: 0.5, slope: 0.22, lit: same, body: same, face: 0.75, shade: 0 });
   }
 
   // ---- the stepping stones: on the edge of the light, larger things that catch the last of it ----
@@ -237,13 +241,13 @@ export function paintBank(room) {
     const [fx, fy] = toFire(m.x, m.y), facing = Math.atan2(fy, fx);
     if (m.kind === 'stone') {
       // a broad flat stone, sunk to its shoulders: a pale lit edge, a flat grey top
-      form(m.x, m.y, m.r, m.r * 0.55, m.ang, { hgt: m.h, slope: 0.6, lit: () => R('bone', 2), body: (c, r) => R('stone', r < 0.6 ? 3 : 2), face: 0.4, shade: 2.2 });
+      form(m.x, m.y, m.r, m.r * 0.55, m.ang, { hgt: m.h, slope: 0.6, lit: () => R('umber', 3), body: (c, r) => R('umber', r < 0.6 ? 2 : 1), face: 0.5, shade: 2.2 });
     } else if (m.kind === 'lip') {
       // a raised lip of earth curling round toward the fire: a long lit face, a dark back
-      form(m.x, m.y, m.r, m.r * 0.42, facing + Math.PI / 2 + m.ang * 0.4, { hgt: m.h, slope: 0.65, lit: lighter(2), body: same, face: 0.5, shade: 2.4 });
+      form(m.x, m.y, m.r, m.r * 0.42, facing + Math.PI / 2 + m.ang * 0.4, { hgt: m.h, slope: 0.65, lit: lighter(1), body: same, face: 0.5, shade: 2.4 });
     } else {
       // the shoulder of a buried rock: a broad face square to the fire
-      form(m.x, m.y, m.r, m.r * 0.62, m.ang, { hgt: m.h, slope: 0.65, lit: () => R('bone', 2), body: (c, r) => R('stone', r < 0.5 ? 2 : 1), face: 0.5, shade: 2.4 });
+      form(m.x, m.y, m.r, m.r * 0.62, m.ang, { hgt: m.h, slope: 0.65, lit: () => R('umber', 3), body: (c, r) => R('stone', r < 0.5 ? 2 : 1), face: 0.55, shade: 2.4 });
     }
   }
 
@@ -255,13 +259,41 @@ export function paintBank(room) {
       side = -side;
       if (rng.chance(0.45)) continue;                                  // worn away in places
       const px = Math.round(x0 + ux * s - uy * side * 2.4 + rng.range(-0.6, 0.6)), py = Math.round(y0 + uy * s + ux * side * 1.7 + rng.range(-0.6, 0.6));
-      if (fireD(px, py) < 44) continue;
+      if (fireD(px, py) < 70) continue;
       for (const [dx, dy] of Math.abs(ux) > Math.abs(uy) ? [[0, 0], [1, 0], [2, 0]] : [[0, 0], [0, 1], [1, 0], [1, 1]]) {
         if (at(px + dx, py + dy) !== 'path' || taken[(py + dy) * w + px + dx]) continue;
         const q = b.get(px + dx, py + dy);
         if (q) b.tint(px + dx, py + dy, step(q.c, -1));
       }
     }
+  }
+
+  // ---- shadows: what stands near the fire throws a short dark wedge straight away from it ------
+  const shadowAt = (x0, y0, ux, uy, len, w0, c) => {
+    const px = -uy, py = ux;
+    for (let y = Math.floor(y0 - len - w0); y <= y0 + len + w0; y++) for (let x = Math.floor(x0 - len - w0); x <= x0 + len + w0; x++) {
+      if (!land(at(x, y))) continue;
+      const vx = x + 0.5 - x0, vy = (y + 0.5 - y0) * 2, a = vx * ux + vy * uy, cr = vx * px + vy * py;   // the ground is seen at half depth
+      if (a < 0 || a > len || Math.abs(cr) > w0 * (1 - 0.72 * (a / len))) continue;
+      const q = b.get(x, y);
+      if (q) { b.put(x, y, { ...q, c, n: q.n ?? [0, 0] }); taken[y * w + x] = 3; }
+    }
+  };
+  for (const p of room.props) {
+    if (p.role === 'flame' || p.role === 'dog' || p.role === 'fire' || p.mirror !== undefined) continue;
+    const def = getArt(p.art), cast = typeof def.cast === 'function' ? def.cast({ ...def.params, ...p.params }) : def.cast;
+    const d = fireD(p.x, p.y);
+    if (!cast || d > 105 || d < 6) continue;
+    const dl = Math.hypot(p.x - LX, (p.y - LY) * 2), uxn = (p.x - LX) / dl, uy = ((p.y - LY) * 2) / dl;   // away from the fire, in ground depth
+    const len = Math.max(8, Math.min(20, cast.h * 0.75 * (0.75 + 0.4 * smooth(30, 100, d))));
+    shadowAt(p.x, p.y - 1, uxn, uy, len, Math.max(2.5, cast.rx * 0.85), R('indigo', 1));
+  }
+  // the hearth stones break the inner halo: each throws a short crisp wedge outward
+  for (let i = 0; i < 11; i++) {
+    const a = (i / 11) * Math.PI * 2 + 0.2, sx = Math.cos(a) * 12.5, sy = Math.sin(a) * 12.5;
+    if (sy >= 0 && Math.abs(sx) <= 9) continue;                     // the open front of the ring has no stones
+    const gx = F.x + sx, gy = F.y - 3 + sy * 0.5, l = Math.hypot(sx, sy);
+    shadowAt(gx + (sx / l) * 2.5, gy + (sy / l) * 1.25, sx / l, sy / l, 6, 2, R('silt', 2));
   }
 
   b.deriveNormals({ strength: 0.6 });
@@ -296,17 +328,17 @@ export function paintBank(room) {
   // two-pixel dark foot, so it reads as a mark, not a speck.
   const prng = createRng(hashInts(ns, 0x9eb));
   let laid = 0;
-  for (let k = 0; k < 400 && laid < 30; k++) {
+  for (let k = 0; k < 400 && laid < 12; k++) {
     const gx = prng.range(14, w - 14), gy = prng.range(40, 196), z = at(gx | 0, gy | 0);
     const byWater = z === 'strand', byPath = z === 'bank' && [[0, -4], [0, 4]].some(([dx, dy]) => at((gx | 0) + dx, (gy | 0) + dy) === 'path');
-    if (!(byWater || (byPath && prng.chance(0.6))) || fireD(gx, gy) < 44) continue;
-    const n = prng.chance(0.5) ? 2 : 3, t = prng.chance(0.5) ? 3 : 4;
+    if (!byWater || byPath || fireD(gx, gy) < 60) continue;
+    const n = prng.chance(0.5) ? 2 : 3, t = prng.chance(0.5) ? 2 : 3;
     for (let i = 0; i < n; i++) {
       const px = Math.round(gx + i * 3 + prng.range(-0.8, 0.8)), py = Math.round(gy + prng.range(-1.6, 1.6));
       if (![[0, 0], [1, 0], [0, 1], [1, 1]].every(([dx, dy]) => land(at(px + dx, py + dy)) && taken[(py + dy) * w + px + dx] === 0)) continue;
       const [fx] = toFire(px, py);
       for (const dx of [0, 1]) {
-        b.put(px + dx, py, { c: R('stone', t), h: 3, n: [fx * 0.3, -0.25] });
+        b.put(px + dx, py, { c: R('umber', t), h: 3, n: [fx * 0.3, -0.25] });
         const q = b.get(px + dx, py + 1);
         if (q) b.put(px + dx, py + 1, { ...q, c: R('silt', 0), n: [0, 0] });
       }

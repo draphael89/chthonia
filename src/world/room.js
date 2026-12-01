@@ -98,11 +98,23 @@ export function buildRoom(seed) {
 
   /** @type {Prop[]} */
   const props = [];
-  const add = (art, x, y, params = {}, solid, role) => { const p = { art, x: Math.round(x), y: Math.round(y), params, seed: hashInts(seed, Math.round(x), Math.round(y)), solid, role }; props.push(p); return p; };
+  // which way a fire or torch lies from a reed clump near enough to light it (-1 west, 1 east, 0 none)
+  const reedRim = (x, y) => {
+    const lights = [[F.x, F.y - 3, 110], [C.x - 15, C.y + 14, 46], [C.x + 16, C.y + 16, 46]];
+    let best = 0, side = 0;
+    for (const [lx, ly, r] of lights) { const k = 1 - Math.hypot(lx - x, ly - y) / r; if (k > best) { best = k; side = lx - x >= 0 ? 1 : -1; } }
+    // only every other clump catches it, so the lit edges gather in a few places
+    return hashInts(seed, Math.round(x), 0x7ee) % 2 ? side : 0;
+  };
+  const add = (art, x, y, params = {}, solid, role) => {
+    if (art === 'mictlan.reeds') params = { ...params, rim: reedRim(x, y) }; const p = { art, x: Math.round(x), y: Math.round(y), params, seed: hashInts(seed, Math.round(x), Math.round(y)), solid, role }; props.push(p); return p; };
   const clear = (x, y, r) => props.every((p) => !p.solid || Math.hypot(p.x - x, (p.y - y) * 1.5) > r + p.solid.rx);
   // no two boulders alike: each gets its own scale and squatness, and its footprint follows
   const boulder = (x, y, size, wet = false, o = {}) => {
     const params = { size, wet, scale: o.scale ?? rng.range(0.74, 1.3), squat: o.squat ?? rng.range(0.6, 1.5), wide: o.wide ?? rng.range(0.78, 1.3), dark: !!o.dark, ...(o.lean ? { lean: o.lean, broken: true } : {}) };
+    // a stone near enough to the fire knows which way it lies, and paints its fire-facing edge warm
+    const fd = Math.hypot(F.x - x, F.y - 3 - y);
+    if (fd < 150 && fd > 1) params.fire = [(F.x - x) / fd, (F.y - 3 - y) / fd];
     const sh = boulderShape(params);
     return add('mictlan.boulder', x, y, params, o.solid === false ? undefined : { rx: sh.rx * 0.92, ry: Math.max(2.5, sh.ry * KY * 0.8) });
   };
