@@ -36,6 +36,7 @@ import { skilled, MASHERS } from './bots.js';
 const AMBIENT = [0.3, 0.35, 0.5];
 const FILL = { dir: [-0.35, -0.55, 0.76], color: [0.1, 0.16, 0.24] };
 const MIST = { amount: 0.3, top: 9, color: [0.42, 0.52, 0.6] };
+const HERO_LIGHT = { z: 9, radius: 28, color: 0x9fd4f2, intensity: 0.9 };
 /** shadow id of the hero: its own footprint never shadows it */
 const HERO_ID = 255;
 const GHOST_EVERY = 3, GHOST_LIFE = 11;
@@ -52,7 +53,8 @@ const TELE_RATE = { centipede: 1, owl: 1.3, scorpion: 0.7 };
  *   calm?: boolean, motion?: 'full' | 'reduced', hud?: boolean, heroLight?: number, demo?: boolean,
  *   onStatus?: (s: { seed: number, state: string, text: string }) => void }} o
  *   calm: the room with nothing in it (for looking at the art). demo: a rule-made player fights
- *   until a key is pressed, then a fresh fight is the player's. motion 'reduced': no shake, no
+ *   until a key is pressed, then a fresh fight is the player's. heroLight: scales the light the
+ *   hero carries (0 switches it off). motion 'reduced': no shake, no
  *   kick, softer flashes, and the world holds half as long on a blow.
  */
 export function createGame(o) {
@@ -63,7 +65,7 @@ export function createGame(o) {
   const audio = createAudio({ seed: o.seed, muted: !!o.mute });
   const runSeed = o.seed >>> 0;
   const lightGain = o.lightGain ?? 1, radiusGain = o.lightRadius ?? 1;
-  const ambient = o.ambient ?? AMBIENT;
+  const ambient = o.ambient ?? AMBIENT, heroLight = o.heroLight ?? 1;
   let motion = o.motion === 'reduced' ? 'reduced' : 'full';
 
   let view = VIEWS.includes(o.view ?? '') ? o.view : 'final';
@@ -330,8 +332,10 @@ export function createGame(o) {
       extra.push({ sprite: sprite(key, () => bakeArt('hero.slash', { anim: s.anim, frame, facing: s.facing }, 1)), x: Math.round(hx) - a.x, y: Math.round(hy) - a.y, sortY: hy + (d.y >= 0 ? 34 : -0.5) });
       lights.push({ x: hx + d.x * 12, y: hy + d.y * 12, z: 12, radius: 58 + tier * 14, color: 0xbff5e6, intensity: (1.3 + tier * 0.4) * (1 - s.t / s.ticks), flicker: 0 });
     }
-    // (a look option awaiting its blind A/B: a small cool light the traveller carries, so they can be found in the dark)
-    if (o.heroLight > 0) lights.push({ x: hx, y: hy, z: 9, radius: 40, color: 0x9fe6d8, intensity: o.heroLight, flicker: 0, owner: HERO_ID });
+    // A small cool light the traveller carries, so they can be found in the dark. Provisional:
+    // one blind judge preferred it where the hero stands far from the fire and split by side
+    // nearer to it (D-34); smaller and cooler than the version judged, at that judge's word.
+    if (HERO_LIGHT.intensity * heroLight > 0) lights.push({ x: hx, y: hy, z: HERO_LIGHT.z, radius: HERO_LIGHT.radius, color: HERO_LIGHT.color, intensity: HERO_LIGHT.intensity * heroLight, flicker: 0, owner: HERO_ID });
     for (const f of flashes) lights.push({ x: f.x, y: f.y, z: f.z, radius: f.radius, color: 0xe6fbf2, intensity: f.intensity * (1 - f.age / f.life) * (soft ? 0.5 : 1), flicker: 0 });
 
     // ---- the others ----

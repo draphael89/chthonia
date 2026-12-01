@@ -1,14 +1,15 @@
 // The creatures, laid out for judging.
 //
 //   node tools/creature-sheet.mjs [--out DIR]
-//     <name>.png    rows = move, tele, strike, recover (first drawing), columns = the 8 facings;
-//                   albedo at 3x on mid clay, then the same four rows as black silhouettes
+//     <name>-states.png  rows = move0, tele0, tele1, strike (last), recover0, recover1, columns =
+//                   the 8 facings; albedo at 2x on dark clay, on firelit clay, then silhouettes
 //     <name>-all.png  every drawing of every animation, 8 facings, at 1x on dark clay and on
 //                   firelit clay, then at 2x snapped (the read the player gets)
 //     scale.png     the three creatures and the hero (idle, facing 0) side by side, 1x and 4x,
 //                   on dark clay and on firelit clay
 //     fx.png        fx.spawn's four frames and fx.shadow, at 1x and 4x
-//   It also prints the slowest bake of each creature.
+//   It also prints, per creature and facing, how much tele[1] and recover[1] differ from move[0]
+//   in silhouette (share of move[0]'s area; 25% is the floor), and the slowest bake.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -48,31 +49,37 @@ for (const name of Object.keys(CREATURE_ANIMS)) {
     const t0 = performance.now(); bakeArt(id, { facing: f, anim, frame: fr }, 1); const dt = performance.now() - t0;
     worst = Math.max(worst, dt); total += dt; n++;
   }
-  // silhouette distance: tele[0] against its nearest move drawing, and each move drawing to the next
+  // silhouette distance from move[0], as a share of move[0]'s area: tele[1] and recover[1]
+  // must each differ by at least 25% in every facing; tele[0] against tele[1] is printed too
   const silOf = (anim, fr, f) => { const b = bakeArt(id, { facing: f, anim, frame: fr }, 1), m = new Uint8Array(b.w * b.h); for (let i = 0; i < m.length; i++) m[i] = b.color[i * 4 + 3] ? 1 : 0; return m; };
   const diff = (a, b) => { let d = 0; for (let i = 0; i < a.length; i++) d += a[i] !== b[i]; return d; };
-  const nm = CREATURE_ANIMS[name].move, tv = [], mv = [];
+  const area = (a) => a.reduce((s, v) => s + v, 0);
+  const rows = { 'tele1': [], 'recover1': [], 'tele0-vs-tele1': [] };
   for (let f = 0; f < 8; f++) {
-    const moves = Array.from({ length: nm }, (_, k) => silOf('move', k, f)), tele = silOf('tele', 0, f);
-    tv.push(Math.min(...moves.map((m) => diff(m, tele))));
-    mv.push(Math.min(...moves.map((m, k) => diff(m, moves[(k + 1) % nm]))));
+    const m0 = silOf('move', 0, f), A = area(m0), t0 = silOf('tele', 0, f), t1 = silOf('tele', 1, f), r1 = silOf('recover', 1, f);
+    rows.tele1.push(diff(m0, t1) / A); rows.recover1.push(diff(m0, r1) / A); rows['tele0-vs-tele1'].push(diff(t0, t1) / A);
   }
-  console.log(`${name}: tele-vs-nearest-move silhouette px by facing ${tv.join(' ')}; move frame-to-frame (min) ${mv.join(' ')}`);
+  for (const [k, v] of Object.entries(rows)) {
+    const worst = Math.min(...v), wf = v.indexOf(worst);
+    console.log(`${name}: ${k.includes('-vs-') ? k : 'move0 vs ' + k} by facing ${v.map((x) => Math.round(x * 100) + '%').join(' ')}  worst ${Math.round(worst * 100)}% at facing ${wf}${k !== 'tele0-vs-tele1' && worst < 0.25 ? '  BELOW 25%' : ''}`);
+  }
   console.log(`${name}: ${n} drawings, mean ${(total / n).toFixed(2)} ms, slowest ${worst.toFixed(2)} ms`);
 
-  // the main sheet
+  // the states sheet: rows move0, tele0, tele1, strike(last), recover0, recover1 across the 8
+  // facings, on dark clay, then on firelit clay, then as silhouettes
   {
-    const sc = 3, pad = 2, cw = S.w * sc, ch = S.h * sc, rows = anims.length * 2;
-    const img = new Img(pad + 8 * (cw + pad), pad + rows * (ch + pad), BG);
-    for (let m = 0; m < 2; m++) anims.forEach((anim, r) => {
-      const y = pad + (m * anims.length + r) * (ch + pad);
+    const cells = [['move', 0], ['tele', 0], ['tele', 1], ['strike', CREATURE_ANIMS[name].strike - 1], ['recover', 0], ['recover', 1]];
+    const sc = 2, pad = 2, cw = S.w * sc, ch = S.h * sc, blocks = [[DARK, 'albedo'], [FIRE, 'albedo'], [0xd8d4c8, 'silhouette']];
+    const img = new Img(pad + 8 * (cw + pad), pad + blocks.length * cells.length * (ch + pad) + blocks.length * 6, BG);
+    blocks.forEach(([ground, mode], bi) => cells.forEach(([anim, fr], r) => {
+      const y = pad + (bi * cells.length + r) * (ch + pad) + bi * 6;
       for (let f = 0; f < 8; f++) {
-        const buf = bakeArt(id, { facing: f, anim, frame: 0 }, 1), x = pad + f * (cw + pad);
-        img.fill(x, y, cw, ch, m ? 0xd8d4c8 : MID);
-        img.blit(view(buf, m ? 'silhouette' : 'albedo'), S.w, S.h, x, y, sc);
+        const buf = bakeArt(id, { facing: f, anim, frame: fr }, 1), x = pad + f * (cw + pad);
+        img.fill(x, y, cw, ch, ground);
+        img.blit(view(buf, mode), S.w, S.h, x, y, sc);
       }
-    });
-    save(img, `${name}.png`);
+    }));
+    save(img, `${name}-states.png`);
   }
   // every drawing at 1x on both grounds, then at 2x snapped
   {
