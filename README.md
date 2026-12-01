@@ -1,5 +1,7 @@
 # Chthonia
 
+**Play:** https://draphael89.github.io/chthonia/ (WASD or arrows move, J or X swings, Space dodges)
+
 A browser action roguelite. You are one of the dead: you wait in the Bardo and walk down into
 the lands of the dead of other peoples, starting with Mictlan. All art is painted in code, lit
 by fires that cast shadows, and snapped to one palette. No sprite sheets, no build step.
