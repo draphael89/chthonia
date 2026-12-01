@@ -237,7 +237,7 @@ export function bakeHero(p) {
   const fig = buildFigure(pose, p.facing);
   const cast = castFigure(HERO.w, HERO.h, HERO.ox, HERO.oy, fig.solids, fig.fr);
   // ink: sash tails two pixels wide thinning to a glowing tip, the blade two wide to a point
-  for (const pts of fig.tails) inkStroke(cast, pts, { name: 'tail', width: 2, taper: 0.62, paint: (u) => ({ c: u > 0.8 ? C.sashTip : C.sashHi, e: u > 0.8 ? 0.45 : 0.15 }) });
+  for (const pts of fig.tails) inkStroke(cast, pts, { name: 'tail', width: 2, taper: 0.62, paint: (u) => ({ c: u > 0.8 ? C.sashTip : C.sashHi, e: u > 0.8 ? 0.22 : 0.06 }) });
   inkStroke(cast, fig.blade, { name: 'blade', width: 2, taper: 0.86, minLen: 7, paint: (u, second) => ({ c: second ? C.blade : C.bladeHi, s: 1, g: 0.9, n: [0, 0.3] }) });
   const buf = cleanup(cast, { darker, darkest: () => C.line });
   // eyes: only where the face really shows; one pixel each, the darkest thing on the head

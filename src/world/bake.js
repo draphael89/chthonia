@@ -7,8 +7,8 @@ import { paintBank } from '../art/pieces/mictlan/terrain.js';
 
 /** fires that are only a flame: the ones on the far bank */
 const FAR_LIGHT = {
-  farfire: { dx: 0, dy: 2, z: 7, radius: 38, color: 0xffb060, intensity: 1.5, flicker: 0.25, glow: 0.3 },
-  dogfire: { dx: 0, dy: 2, z: 8, radius: 46, color: 0xffb060, intensity: 1.9, flicker: 0.22, glow: 0.3 },
+  farfire: { dx: 0, dy: 2, z: 7, radius: 38, color: 0xffb060, intensity: 1.15, flicker: 0.25, glow: 0.2 },
+  dogfire: { dx: 0, dy: 2, z: 8, radius: 46, color: 0xffb060, intensity: 1.45, flicker: 0.22, glow: 0.2 },
 };
 
 /** @param {ReturnType<import('./room.js').buildRoom>} room */

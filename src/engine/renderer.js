@@ -129,7 +129,10 @@ float shadow(vec3 P, vec3 Lp, float id, float owner) {
     vec3 q = P + d * t;
     vec2 oc = occAt(q.xy);
     if (oc.y == id || oc.y == owner || oc.x <= 0.0) continue;
-    s = min(s, clamp((q.z - oc.x) * 0.5 + 1.0, 0.0, 1.0));
+    // a shadow belongs to the ground near its caster: it thins out and is gone by 46 px, so a
+    // reed on this bank never darkens the far one
+    float pen = clamp((q.z - oc.x) * 0.5 + 1.0, 0.0, 1.0);
+    s = min(s, mix(pen, 1.0, smoothstep(26.0, 46.0, dist * t)));
     if (s <= 0.0) break;
   }
   return s;
@@ -223,17 +226,28 @@ void main() {
     if (mat == 1 && u_fxWater) {
       float dy = p.y - (lp.y - lp.z * 0.2), dx = abs(p.x - lp.x + (ripple - 0.5) * 7.0);
       if (dy > 0.0) {
-        float len = lp.z * 2.6 + 26.0;
-        float core = smoothstep(2.5 + dy * 0.11, 0.0, dx) * smoothstep(len, len * 0.15, dy);
-        float dash = step(0.47, vnoise(vec2(world.x * 0.09 + u_time * 0.5, world.y * 0.62 - u_time * 0.9)));
-        spec += u_lcol[i].rgb * core * dash * 0.5;
+        float len = lp.z * 1.4 + 15.0;
+        float core = smoothstep(2.2 + dy * 0.1, 0.0, dx) * smoothstep(len, len * 0.15, dy);
+        // broken into short horizontal dashes, one row each
+        float dash = step(0.5, vnoise(vec2(world.x * 0.09 + u_time * 0.5, floor(world.y) * 1.9 - floor(u_time * 6.0) * 0.37)));
+        spec += u_lcol[i].rgb * core * dash * 0.3;
       }
     }
+  }
+  // the ground's light is ragged, not ruled: a slow world-anchored grain breaks every band edge
+  bool ground = !empty && id == 0.0 && mat != 1;
+  // Firelight on open ground is drawn in flat pools, the way a pixel artist paints it: a few
+  // levels, each one a shape, their edges wandering with the ground instead of ruled as rings.
+  if (ground) {
+    float m = max(max(L.r, L.g), L.b);
+    float wob = (vnoise(world * 0.043) - 0.5) * 0.62 + (vnoise(world * 0.15 + 9.0) - 0.5) * 0.2;
+    float lv = m * (1.0 + wob);
+    if (lv >= 0.66) L *= (lv < 1.2 ? 0.95 : lv < 2.15 ? 1.6 : 2.7) / max(m, 1e-3);
   }
   if (empty) L = vec3(1.0);
   vec3 col = albedo * shoulder(L) + spec;
   // the rim adds light of its own colour over whatever is there, so a dark outline turns warm
-  col += rimL * (0.085 + 0.2 * dot(albedo, vec3(0.33)));
+  col += rimL * (0.13 + 0.3 * dot(albedo, vec3(0.33)));
 
   // ground mist: thickest low and over the water, lit by whatever fire is near; tall things stand out of it
   if (u_fxMist && u_mist > 0.0) {
@@ -257,7 +271,8 @@ void main() {
   else if (u_view == 5) col = shoulder(L) * 0.5;
   else if (u_view == 6) { vec2 oc = occAt(p); col = vec3(oc.x / 48.0, fract(oc.y * 0.381), oc.y > 0.0 ? 0.6 : 0.0); }
   else if (u_view == 7) col = vec3(shadeView * ao);
-  o = vec4(col * u_store, 1.0);
+  // alpha tells the snap where it may dither: open ground only. Sprites and water stay clean.
+  o = vec4(col * u_store, ground ? 1.0 : 0.0);
 }`;
 
 const FS_SNAP = `#version 300 es
@@ -271,13 +286,14 @@ out vec4 o;
 const float BAYER[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
 void main() {
   ivec2 q = ivec2(gl_FragCoord.xy);
-  vec3 c = clamp(texelFetch(u_lit, q, 0).rgb * u_load, 0.0, 1.0);
+  vec4 litPx = texelFetch(u_lit, q, 0);
+  vec3 c = clamp(litPx.rgb * u_load, 0.0, 1.0);
   if (u_snap == 0) { o = vec4(c, 1.0); return; }
   ivec3 cell = ivec3(round(c * ${(LUT_SIZE - 1).toFixed(1)}));
   vec4 l = texelFetch(u_lut, ivec3(cell.b, cell.g, cell.r), 0);
   ivec2 w = ivec2(q.x, u_th - 1 - q.y) + u_cam + ivec2(4096);
   float thr = (BAYER[(w.y & 3) * 4 + (w.x & 3)] + 0.5) / 16.0;
-  float wt = l.b * 0.5 * u_dither;
+  float wt = l.b * 0.5 * u_dither * litPx.a;
   int idx = int(round((wt > thr ? l.g : l.r) * 255.0));
   o = vec4(texelFetch(u_pal, ivec2(idx, 0), 0).rgb, 1.0);
 }`;

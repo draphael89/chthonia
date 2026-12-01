@@ -9,7 +9,8 @@ import { RAMPS } from '../../../engine/palette.js';
 import { sculpt, rock, lathe, blade, curve, grid, selout, darkestOf, R, KY } from '../../paintkit.js';
 
 const VOID = R('void', 0);
-const dark = darkestOf(VOID);
+// a prop's line is a dark tone of its own material, never black: black lines are for actors
+const dark = darkestOf(VOID, 1);
 
 // ---- boulders ---------------------------------------------------------------------------
 // Basalt, blocked into planes. Each facet takes one tone, so firelight shades it in clean
@@ -21,27 +22,29 @@ const BOULDER = [
 ];
 /** footprint and height of a boulder for its params (the room uses this for collision too) */
 export function boulderShape(p) {
-  const s = BOULDER[p.size], k = p.scale ?? 1, squat = p.squat ?? 1;
-  return { rx: s.rx * k, ry: s.ry * k, z: s.z * k * squat };
+  const s = BOULDER[p.size], k = p.scale ?? 1, squat = p.squat ?? 1, wide = p.wide ?? 1;
+  return { rx: s.rx * k * wide, ry: s.ry * k / Math.sqrt(wide), z: s.z * k * squat };
 }
 registerArt({
   id: 'mictlan.boulder',
   kind: 'prop',
   size: { w: 64, h: 52 },
   anchor: { x: 32, y: 46 },
-  params: { size: 1, wet: false, scale: 1, squat: 1, dark: false },
-  variants: [{ size: 0, scale: 0.8 }, { size: 1, scale: 1.2, squat: 0.7 }, { size: 2 }, { size: 1, wet: true, scale: 0.9, squat: 1.2 }],
+  params: { size: 1, wet: false, scale: 1, squat: 1, wide: 1, dark: false },
+  variants: [{ size: 0, scale: 0.8 }, { size: 1, scale: 1.2, squat: 0.55, wide: 1.3 }, { size: 2 }, { size: 1, wet: true, scale: 0.9, squat: 1.6, wide: 0.75 }],
   notes: 'River basalt in planes. Read: one mass, three or four facets, sunk a little into the ground; no two alike.',
-  cast: (p) => { const s = boulderShape(p); return { dy: -s.ry * KY * 0.5, rx: s.rx * 0.92, ry: s.ry * KY * 0.9, h: s.z * 0.72 }; },
+  cast: (p) => { const s = boulderShape(p); return { dy: -s.ry * KY * 0.5, rx: s.rx * 0.92, ry: s.ry * KY * 0.9, h: s.z * 0.95 }; },
   bake(p, rng) {
     const s = boulderShape(p), b = new PixelBuf(64, 52);
-    const seed = rng.next(), sink = Math.max(1.5, s.z * 0.14);
+    const seed = rng.next(), sink = Math.max(1.5, s.z * 0.14), strata = s.z * rng.range(0.3, 0.6), tiltS = rng.range(-0.18, 0.18);
     const tone = new Map();
     const inside = rock({ rx: s.rx, ry: s.ry, h: s.z + sink, facets: 6 + p.size }, rng, (k, x, y, z, n) => {
       if (!tone.has(k)) tone.set(k, (n[2] > 0.8 ? 5 : n[1] > 0.35 ? 3 : 4) + (rand01(seed, k) > 0.62 ? 1 : 0) - (p.wet ? 1 : 0) - (p.dark ? 2 : 0));
       let i = tone.get(k);
       if (z < sink + 1.4) i -= 1;                           // a darker foot where it meets the ground
-      return R('stone', Math.max(1, i));
+      // a seam of strata across the side faces: one dark course with a lit lip above it
+      if (n[2] < 0.6) { const zz = z - sink - strata + x * tiltS; if (zz > 0 && zz < 1) i -= 1; else if (zz >= 1 && zz < 2) i += 1; }
+      return R('stone', Math.max(1, Math.min(7, i)));
     });
     // the bottom `sink` pixels of the solid are underground: cast it lower and keep what shows
     sculpt(b, { ox: 32, oy: 46 - s.ry * KY + sink, x0: -s.rx - 1, x1: s.rx + 1, y0: -s.ry - 1, y1: s.ry + 1, z1: s.z + sink + 1 }, (x, y, z) => {
@@ -123,26 +126,33 @@ registerArt({
 });
 
 // ---- reeds ------------------------------------------------------------------------------------
+// A clump is a few broad blades, not a hatch of lines: each blade two or three pixels wide,
+// dark at the foot, one lighter tone toward the tip, and a seed head or two standing over them.
 registerArt({
   id: 'mictlan.reeds',
   kind: 'prop',
-  size: { w: 22, h: 34 },
-  anchor: { x: 11, y: 31 },
+  size: { w: 26, h: 34 },
+  anchor: { x: 13, y: 31 },
   params: { tall: false },
   variants: [{ tall: false }, { tall: true }],
-  notes: 'Rushes at the waterline. Read: a fan of blades from one foot, a few bent, dark seed heads.',
-  cast: (p) => ({ dy: -1, rx: 3.5, ry: 1.8, h: p.tall ? 18 : 11 }),
+  notes: 'Rushes at the waterline. Read: a dark clump of broad blades fanning from one foot, a seed head or two.',
+  cast: (p) => ({ dy: -1, rx: 4.5, ry: 2, h: p.tall ? 18 : 11 }),
   bake(p, rng) {
-    const b = new PixelBuf(22, 34), cx = 11, cy = 31;
-    const n = p.tall ? 7 : 5, H = p.tall ? 22 : 14;
-    const stalks = [];
-    for (let i = 0; i < n; i++) stalks.push({ x: cx + rng.range(-3.2, 3.2), lean: rng.range(-6, 6), hh: H * rng.range(0.55, 1), tone: rng.int(0, 2), head: rng.chance(0.4), bend: rng.chance(0.22) });
-    stalks.sort((a, c) => a.hh - c.hh);
-    for (const s of stalks) {
-      const top = [s.x + s.lean, cy - s.hh];
-      curve(b, (t) => [s.x + s.lean * t * t, cy - s.hh * t], 1.7, 0.8, (X, Y, t, sd) => ({ c: R('reed', s.tone + (t > 0.55 ? 1 : 0) + (sd < -0.1 ? 1 : 0)), h: s.hh * t + 1, n: [sd * 0.5, 0.5] }), 8);
-      if (s.bend) blade(b, top[0], top[1], top[0] + Math.sign(s.lean || 1) * 5, top[1] + 3, 1, 0.6, () => ({ c: R('reed', s.tone + 1), h: s.hh, n: [0, 0.3] }));
-      else if (s.head) blade(b, top[0], top[1] + 1, top[0], top[1] + 4, 1.9, 1.9, () => ({ c: R('silt', 2), h: s.hh, n: [0, 0.5] }));
+    const b = new PixelBuf(26, 34), cx = 13, cy = 31;
+    const n = (p.tall ? 5 : 4) + rng.int(0, 1), H = (p.tall ? 22 : 14) * rng.range(0.85, 1.15);
+    const blades = [];
+    for (let i = 0; i < n; i++) blades.push({ x: cx + (i - (n - 1) / 2) * 1.7 + rng.range(-0.6, 0.6), lean: (i - (n - 1) / 2) * 2.2 + rng.range(-1.5, 1.5), hh: H * rng.range(0.55, 1), dry: rng.chance(0.25), droop: rng.chance(0.3) });
+    blades.sort((a, c) => c.hh - a.hh);       // tallest first, shorter blades overlap them
+    for (const s of blades) {
+      const ramp = s.dry ? 'bone' : 'reed', base = s.dry ? 0 : 0;
+      curve(b, (t) => [s.x + s.lean * t * t + (s.droop ? Math.sign(s.lean || 1) * 3 * Math.max(0, t - 0.7) * 3 : 0), cy - s.hh * t + (s.droop ? Math.max(0, t - 0.75) * 12 : 0)], 2.8, 1.1,
+        (X, Y, t, sd) => ({ c: R(ramp, base + (t > 0.3 ? 1 : 0) + (t > 0.7 && sd < 0 ? 1 : 0)), h: s.hh * t + 1, n: [sd * 0.5, 0.5] }), 8);
+    }
+    // seed heads on thin stalks
+    for (let k = 0; k < (p.tall ? 2 : 1); k++) {
+      const x = cx + rng.range(-2.5, 2.5), top = cy - H * rng.range(0.95, 1.2);
+      blade(b, x, cy - 3, x + rng.range(-1, 1), top + 4, 1, 1, (X, Y, t) => ({ c: R('reed', 1), h: (cy - Y) + 1, n: [0, 0.5] }));
+      blade(b, x, top, x, top + 4, 2, 2, () => ({ c: R('silt', 2), h: cy - top, n: [0, 0.5] }));
     }
     selout(b, dark);
     return b;
@@ -159,7 +169,7 @@ registerArt({
   anchor: { x: 20, y: 24 },
   notes: 'A stack of split pine on a ring of stones, burned down in the middle. Read: ring, crossed logs, a bed of embers.',
   cast: { dy: -3, rx: 13, ry: 6, h: 5 },
-  light: () => ({ dx: 0, dy: -3, z: 40, radius: 150, color: 0xffb066, intensity: 2.7, flicker: 0.14, glow: 0.26, embers: 0.22 }),
+  light: () => ({ dx: 0, dy: -3, z: 24, radius: 168, color: 0xffb066, intensity: 2.7, flicker: 0.14, glow: 0.24, embers: 0.22 }),
   bake(p, rng) {
     const b = new PixelBuf(40, 30), cx = 20, cy = 21;
     // ash bed
@@ -258,7 +268,7 @@ registerArt({
   anchor: { x: 6, y: 27 },
   notes: 'A bundle of split pine bound with cord, staked upright. Read: a stake, a binding, a head that burns.',
   cast: { dy: -1, rx: 2, ry: 1.2, h: 18 },
-  light: () => ({ dx: 0, dy: 0, z: 30, radius: 66, color: 0xffb870, intensity: 1.25, flicker: 0.2, glow: 0.13, embers: 0.06 }),
+  light: () => ({ dx: 0, dy: 0, z: 26, radius: 66, color: 0xffb870, intensity: 1.2, flicker: 0.2, glow: 0.12, embers: 0.06 }),
   bake() {
     const b = new PixelBuf(12, 30);
     sculpt(b, { ox: 6, oy: 27, x0: -3, x1: 3, y0: -3, y1: 3, z1: 20 }, lathe((z) => (z < 14 ? 1.25 : z < 19 ? 2.1 : 1.4), 19.5, (x, y, z, d) => {
@@ -297,7 +307,7 @@ registerArt({
         const notch = k % 6 === 5 && (i === 0 || i === wdt - 1);          // cut edge
         const slit = k % 6 === 2 && i >= 2 && i <= 4;                     // cut pattern
         if (notch || slit) continue;
-        b.put(x0 + i, y, { c: R('bone', fold > 0.45 ? 4 : fold < -0.5 ? 2 : 3), h: 43 - y, n: [fold * 0.5, 0.5] });
+        b.put(x0 + i, y, { c: R('bone', fold > 0.45 ? 3 : fold < -0.5 ? 1 : 2), h: 43 - y, n: [fold * 0.5, 0.5] });
       }
     }
     // cotton tuft and chili-red thread
@@ -319,9 +329,9 @@ registerArt({
   bake() {
     const b = new PixelBuf(16, 18);
     sculpt(b, { ox: 8, oy: 15, x0: -6, x1: 6, y0: -6, y1: 6, z1: 12 }, lathe((z) => (z < 7 ? 2.2 + 3.2 * Math.sin((z / 7) * Math.PI * 0.86) : z < 9.5 ? 2.3 : z < 10.6 ? 3 : 0), 10.6, (x, y, z, d) => {
-      if (z > 9.5) return R('umber', 7);
+      if (z > 9.5) return R('umber', 5);
       if (z > 4.4 && z < 5.6) return R('bone', 4);
-      return R('umber', z < 1.5 ? 5 : 6);
+      return R('umber', z < 1.5 ? 4 : 5);
     }));
     for (let i = 0; i < b.w * b.h; i++) if (b.color[i * 4 + 3]) { b.aux[i * 4] = 90; b.aux[i * 4 + 3] = 150; }
     selout(b, dark);
@@ -341,7 +351,7 @@ registerArt({
     // a disc leaning back: an ellipse whose height runs up its face
     b.ellipse(11, 10.5, 8, 8.5, (x, y, u, v) => {
       const d = Math.hypot((u - 0.5) * 2, (v - 0.5) * 2), burnt = v > 0.5 + Math.sin(x * 0.9) * 0.12;
-      let c = d > 0.82 ? R('silt', 5) : d > 0.6 ? R('umber', 7) : d > 0.3 ? R('bone', 4) : R('turq', 3);
+      let c = d > 0.82 ? R('silt', 5) : d > 0.6 ? R('umber', 5) : d > 0.3 ? R('bone', 4) : R('turq', 3);
       if (burnt) c = d > 0.82 ? R('silt', 1) : R('stone', (x + y) % 3 === 0 ? 1 : 0);
       return { c, h: (19 - y) * 0.9 + 1, n: [(u - 0.5) * 0.5, 0.55] };
     });
@@ -363,10 +373,10 @@ registerArt({
     const b = new PixelBuf(20, 14);
     for (let k = 0; k < 3; k++) {
       const y = 9 - k * 2, x0 = 3 + k, w = 14 - k * 2;
-      b.rect(x0, y, w, 2, (x, yy, u, v) => ({ c: R('bone', v < 0.5 ? 3 - (k === 0 ? 1 : 0) : 1), h: 2 + k * 2 - v, n: [0, v < 0.5 ? -0.1 : 0.6] }));
+      b.rect(x0, y, w, 2, (x, yy, u, v) => ({ c: R('bone', v < 0.5 ? 2 - (k === 0 ? 1 : 0) : 0), h: 2 + k * 2 - v, n: [0, v < 0.5 ? -0.1 : 0.6] }));
     }
     b.rect(9, 4, 1, 7, { c: R('ember', 3), h: 7, n: [0, 0.3] });
-    b.rect(5, 6, 10, 1, { c: R('bone', 4), h: 7, n: [0, 0.2] });
+    b.rect(5, 6, 10, 1, { c: R('bone', 3), h: 7, n: [0, 0.2] });
     selout(b, dark);
     return b;
   },
@@ -377,43 +387,46 @@ registerArt({
 // pixel: at this size every pixel is a decision. It sits on the far bank and watches.
 const DOG_KEY = (h0) => ({
   o: (x, y) => ({ c: R('umber', 0), h: h0(y), n: [0, 0.5] }),         // line
-  d: (x, y) => ({ c: R('umber', 5), h: h0(y), n: [0.3, 0.5] }),       // shaded coat
-  t: (x, y) => ({ c: R('umber', 7), h: h0(y), n: [0, 0.5] }),         // coat
-  l: (x, y) => ({ c: R('umber', 8), h: h0(y), n: [-0.3, 0.4] }),      // lit coat
-  m: (x, y) => ({ c: R('umber', 9), h: h0(y), n: [0, 0.4] }),         // pale muzzle
+  d: (x, y) => ({ c: R('umber', 4), h: h0(y), n: [0.3, 0.5] }),       // shaded coat
+  t: (x, y) => ({ c: R('umber', 5), h: h0(y), n: [0, 0.5] }),         // coat
+  l: (x, y) => ({ c: R('umber', 6), h: h0(y), n: [-0.3, 0.4] }),      // lit coat
+  m: (x, y) => ({ c: R('umber', 7), h: h0(y), n: [0, 0.4] }),         // pale muzzle
   w: (x, y) => ({ c: R('bone', 5), h: h0(y), n: [0, 0.4] }),          // cotton
   e: (x, y) => ({ c: R('ember', 7), h: h0(y), e: 0.9, n: [0, 0] }),   // eyes that catch the fire
   n: (x, y) => ({ c: R('void', 0), h: h0(y), n: [0, 0.5] }),          // nose
   s: () => ({ c: R('silt', 0), h: 0, n: [0, 0] }),                    // its shadow on the ground
 });
-// sitting, turned a little toward the crossing: ears, muzzle, the cotton at its neck, haunch, tail
+// Sitting in profile, looking down the bank toward the crossing: ears up, a long muzzle, the
+// cotton at its throat, back sloping to the haunch, tail curled on the ground behind.
 const DOG_BODY = [
-  '..owwwwwo.....',
-  '.otwwwwwtoo...',
-  'otttlwlttddo..',
-  'otlttttttdddo.',
-  'otlotttotdddoo',
-  'otlo.ooltddtto',
-  'ooosssooooooos',
-  '.ssssssssssss.',
+  '.........owwwwtooo..',
+  '........otwwwwto....',
+  '.......otttwwtto....',
+  '......ottttttlto....',
+  '.....otttttttdlo....',
+  '....ottttttddtlo....',
+  '..ootttttttdddlto...',
+  '.otoottttoodotllo...',
+  '.ooo.ooooo..ooooo...',
+  '..ssssssssssssss....',
 ];
 const DOG_HEAD = [
-  [ '..o....o......', '.olo..olo.....', '.oltoootlo....', '.otttttttoo...', '.otettteto....', '.ottmmmtto....', '..otmnmto.....' ],   // watching
-  [ '.......o......', '.ooo..olo.....', '.oltoootlo....', '.otttttttoo...', '.otettteto....', '.ottmmmtto....', '..otmnmto.....' ],   // an ear turns
-  [ '..o....o......', '.olo..olo.....', '.oltoootlo....', '.otttttttoo...', '.otdtttdto....', '.ottmmmtto....', '..otmnmto.....' ],   // blink
+  [ '..........o...o.....', '.........oto.oto....', '.........otoootto...', '.........ottttttoo..', '.........otttettmmo.', '.........ottttmmmno.' ],   // watching
+  [ '..............o.....', '.........ooo.oto....', '.........otoootto...', '.........ottttttoo..', '.........otttettmmo.', '.........ottttmmmno.' ],   // an ear turns
+  [ '..........o...o.....', '.........oto.oto....', '.........otoootto...', '.........ottttttoo..', '.........otttdttmmo.', '.........ottttmmmno.' ],   // blink
 ];
 registerArt({
   id: 'mictlan.dog',
   kind: 'actor',
-  size: { w: 16, h: 17 },
-  anchor: { x: 8, y: 15 },
+  size: { w: 22, h: 18 },
+  anchor: { x: 10, y: 16 },
   params: { pose: 0 },
   variants: [{ pose: 0 }, { pose: 1 }, { pose: 2 }],
   notes: 'The dog that waits on the far bank. Read: a small sitting dog, ears up, the white tuft at its neck, on the ground with its shadow.',
-  cast: { dy: -1, rx: 5, ry: 2, h: 9 },
+  cast: { dy: -1, rx: 7, ry: 2, h: 11 },
   bake(p) {
-    const b = new PixelBuf(16, 17);
-    grid(b, 1, 1, [...DOG_HEAD[p.pose % DOG_HEAD.length], ...DOG_BODY], DOG_KEY((y) => Math.max(0, 15 - y)));
+    const b = new PixelBuf(22, 18);
+    grid(b, 1, 1, [...DOG_HEAD[p.pose % DOG_HEAD.length], ...DOG_BODY], DOG_KEY((y) => Math.max(0, 16 - y)));
     return b;
   },
 });

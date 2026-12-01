@@ -55,7 +55,7 @@ export function rock(o, rng, colour) {
   const nF = o.facets ?? 7;
   // a broad top, a ring of steep sides, and a ring of shoulders between them: a boulder,
   // not a pyramid
-  planes.push({ n: norm([rng.range(-0.12, 0.12), rng.range(-0.1, 0.16), 1]), d: o.h * rng.range(0.9, 1) });
+  planes.push({ n: norm([rng.range(-0.34, 0.34), rng.range(-0.2, 0.3), 1]), d: o.h * rng.range(0.82, 1) });
   const off = rng.range(0, Math.PI * 2);
   for (let i = 0; i < nF; i++) {
     const a = off + (i / nF) * Math.PI * 2 + rng.range(-0.22, 0.22);
@@ -173,9 +173,9 @@ export function selout(buf, dark, o = {}) {
 }
 
 /** for selout(): the darkest step of whichever ramp a colour belongs to (or `fallback`) */
-export function darkestOf(fallback) {
+export function darkestOf(fallback, lift = 0) {
   const map = new Map();
-  for (const r of Object.values(RAMPS)) for (const c of r) map.set(c, r[0]);
+  for (const r of Object.values(RAMPS)) for (const c of r) map.set(c, r[Math.min(lift, r.length - 1)]);
   return (c) => map.get(c) ?? fallback;
 }
 

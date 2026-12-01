@@ -24,8 +24,6 @@ import { BUFFER, VERBS } from './tuning.js';
 const AMBIENT = [0.3, 0.35, 0.5];
 const FILL = { dir: [-0.35, -0.55, 0.76], color: [0.1, 0.16, 0.24] };
 const MIST = { amount: 0.3, top: 9, color: [0.42, 0.52, 0.6] };
-/** the hero carries a little light of their own, so they are never lost in the dark */
-const SOUL_LIGHT = { z: 13, radius: 42, color: 0xa6ecd6, intensity: 0.5 };
 /** shadow id of the hero: its own footprint never shadows it */
 const HERO_ID = 255;
 const GHOST_EVERY = 3, GHOST_LIFE = 11;
@@ -164,7 +162,6 @@ export function createGame(o) {
       if (Math.abs(l.x - cx) > VIEW_W / 2 + l.radius || Math.abs(l.y - cy) > VIEW_H / 2 + l.radius) continue;
       lights.push({ ...l, radius: l.radius * radiusGain, intensity: l.intensity * lightGain * (1 + l.flicker * flick(time, l.phase * 40)) });
     }
-    lights.push({ ...SOUL_LIGHT, x: hx, y: hy, owner: HERO_ID });
     lights.sort((a, b) => dist2(a, cx, cy) - dist2(b, cx, cy));
 
     renderer.render({

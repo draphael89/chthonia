@@ -58,7 +58,7 @@ export function buildRoom(seed) {
   const clear = (x, y, r) => props.every((p) => !p.solid || Math.hypot(p.x - x, (p.y - y) * 1.5) > r + p.solid.rx);
   // no two boulders alike: each gets its own scale and squatness, and its footprint follows
   const boulder = (x, y, size, wet = false, o = {}) => {
-    const params = { size, wet, scale: o.scale ?? rng.range(0.74, 1.3), squat: o.squat ?? rng.range(0.7, 1.25), dark: !!o.dark };
+    const params = { size, wet, scale: o.scale ?? rng.range(0.7, 1.3), squat: o.squat ?? rng.range(0.55, 1.55), wide: o.wide ?? rng.range(0.75, 1.35), dark: !!o.dark };
     const sh = boulderShape(params);
     return add('mictlan.boulder', x, y, params, { rx: sh.rx * 0.92, ry: Math.max(2.5, sh.ry * KY * 0.8) });
   };
@@ -88,11 +88,15 @@ export function buildRoom(seed) {
 
   // the far bank: the dog beside its small fire, and two other people's fires down the shore
   add('mictlan.dog', sockets.dog.x, sockets.dog.y, {}, undefined, 'dog');
-  const farFires = [sockets.dog.x - 22, 86, 196];
+  const farFires = [sockets.dog.x - 26, 118];
   farFires.forEach((x, i) => {
     const fx = x + (i ? rng.range(-8, 8) : 0), fy = far[Math.round(Math.max(0, Math.min(w - 1, fx)))] - rng.range(4, 7);
     add('mictlan.flame', fx, fy, { size: 0 }, undefined, i ? 'farfire' : 'dogfire');
   });
+
+  // stones on the far bank, by its fires, so the fires are plainly on land
+  boulder(sockets.dog.x - 42, 15, 0, false, { scale: 0.9 }); boulder(sockets.dog.x + 24, 16, 0, true, { scale: 0.8 });
+  boulder(96, 14, 0, false, { scale: 1 }); boulder(140, 16, 0, true, { scale: 0.75 }); boulder(238, 13, 1, false, { scale: 0.8, squat: 0.7 });
 
   // ---- boulders: authored anchors that frame the play, then seeded scatter ---------------
   cluster(20, 120, 2, false, { scale: 1.1, squat: 1.15 }); boulder(16, 168, 1); boulder(54, 104, 0);   // the way down, west
@@ -126,7 +130,7 @@ export function buildRoom(seed) {
     else add('mictlan.thornbrush', x, y, { size: rng.int(0, 1) }, { rx: 5, ry: 2 });
   }
   // the foreground: a quiet dark frame of boulders, thorn and spines across the bottom
-  for (let x = 6; x < w; x += rng.int(16, 30)) {
+  for (let x = 6; x < w; x += rng.int(32, 52)) {
     const y = south[Math.min(w - 1, x | 0)] + rng.range(6, 20), k = rng.float();
     if (k < 0.5) cluster(x, y, rng.int(1, 2), false, { dark: true });
     else if (k < 0.8) add('mictlan.thornbrush', x, y, { size: 1, dark: true });

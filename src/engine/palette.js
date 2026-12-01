@@ -27,7 +27,7 @@ export const RAMPS = {
   ash:      [0x3f3a48, 0x5e586a, 0x857f90, 0xaea8b4, 0xd4cfd6],
   // the colours firelit clay actually passes through, measured from the light equation and
   // spaced evenly, so a fire's falloff steps down this ramp in even bands (see D-11)
-  umber:    [0x1b1412, 0x2b1b15, 0x3c241a, 0x4f2e1e, 0x653a22, 0x7d4829, 0x94562e, 0xad6a38, 0xc8854a, 0xe0a563],
+  umber:    [0x1b1412, 0x33201a, 0x4f2e1e, 0x613a22, 0x744426, 0x9c5c30, 0xc8854a, 0xe6ad68],
 };
 
 /**
@@ -90,7 +90,7 @@ export const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map
  * These are look settings: the values here are the starter's, and each stays provisional
  * until a blind A/B on this game's own frames is recorded in docs/DECISIONS.md.
  */
-export const DITHER_PARTNER = { mode: 'nearest', crossPerp: 0.04, deadZone: 0.45 };
+export const DITHER_PARTNER = { mode: 'nearest', crossPerp: 0.04, deadZone: 0.36 };
 /** same-ramp partners: max OKLab step between them, and max distance off that segment */
 const SAME_RAMP_MAX = 0.3, SAME_RAMP_PERP = 0.08;
 

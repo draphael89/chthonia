@@ -22,7 +22,7 @@ export function paintBank(room) {
       // the far bank: ground, with a pale lip where it meets the water, so a fire on it is
       // plainly standing on land
       const lip = far[x] - y, n = fbm(ns ^ 0xf1, x, y * 2, 18);
-      b.put(x, y, { c: R('silt', lip < 1.2 ? 4 : lip < 3 ? 2 : n > 0.58 ? 3 : 2), h: 1 + n, s: lip < 3 ? 0.4 : 0, g: 0.6 });
+      b.put(x, y, { c: lip < 1.2 ? R('bone', 2) : R('silt', lip < 3 ? 3 : n > 0.58 ? 4 : 3), h: 1 + n, s: lip < 3 ? 0.4 : 0, g: 0.6 });
       continue;
     }
     const d = y - shore[x];   // > 0 on the near bank, < 0 in the water
