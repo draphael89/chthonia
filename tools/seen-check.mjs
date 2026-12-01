@@ -86,7 +86,7 @@ async function run(query, o = {}) {
 
     await send('Page.enable'); await send('Runtime.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-    await send('Page.navigate', { url: `${server.url}index.html?seed=${SEED}&paused=1&mute=1&herolight=0${query}` });
+    await send('Page.navigate', { url: `${server.url}index.html?seed=${SEED}&paused=1&start=road&mute=1&herolight=0${query}` });
     await waitFor('window.__game && window.__game.ready', 'the game to boot', 60000);
     await evaluate(o.stage ?? '(__game.autoplay("attack"), true)');
     // in the page: play, keep the danger pixels of the last frames, and at every hit look back

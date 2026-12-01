@@ -25,6 +25,9 @@ const fx = (() => {
 })();
 // ?arrival=x,y moves where a descent begins (for comparing first frames); the room's own socket otherwise
 const arrival = (() => { const m = /^(\d+),(\d+)$/.exec(q.get('arrival') ?? ''); return m ? { x: Number(m[1]), y: Number(m[2]) } : undefined; })();
+// where the page begins: the camp, unless asked for the road (?start=road), or unless given an option
+// only the road has (calm, demo, arrival)
+const start = q.get('start') === 'road' || q.get('start') === 'camp' ? q.get('start') : flag('calm') || flag('demo') || arrival ? 'road' : 'camp';
 const seed = num('seed') ?? (crypto.getRandomValues(new Uint32Array(1))[0] >>> 0);
 const hud = document.getElementById('hud');
 // reduced motion: asked for in the URL, else remembered from last time, else what the system prefers
@@ -46,6 +49,7 @@ try {
     lightGain: num('lightgain'), lightRadius: num('lightradius'), dither: num('dither'), fx, mute: flag('mute'),
     ambient: (() => { const a = (q.get('ambient') ?? '').split(',').map(Number); return a.length === 3 && a.every((v) => Number.isFinite(v) && v >= 0) ? a : undefined; })(),
     calm: flag('calm'), demo: flag('demo'), telegraphs: q.get('telegraphs') !== '0', motion, hud: q.get('hud') !== '0', sword: q.get('sword') !== '0', face: q.get('face'), stride: q.get('stride'), through: q.get('through') !== '0', heroLight: num('herolight'), actorFloor: num('actorfloor'), arrival,
+    start, wrongTable: flag('wrongtable'),
     onStatus: (s) => {
       if (hud) hud.textContent = [s.text || `seed ${s.seed}`, s.motion === 'reduced' ? 'reduced motion' : ''].filter(Boolean).join('  ·  ');
       try { localStorage.setItem('chthonia.motion', s.motion); } catch { /* private window: nothing to remember */ }

@@ -15,6 +15,8 @@ import { PixelBuf } from '../engine/pixelbuf.js';
 import { createRng, hashInts } from '../engine/rng.js';
 import { RAMPS, DANGER } from '../engine/palette.js';
 import { buildRoom } from '../world/room.js';
+import { buildBardo, validateBardo } from '../world/bardo.js';
+import { paintSky, paintFar, SKY_PACE, FAR_PACE } from '../art/pieces/bardo/terrain.js';
 import { bakeRoom } from '../world/bake.js';
 import { bakeArt, getArt } from '../art/registry.js';
 import { ANIMS, runContacts } from '../art/pieces/hero/wayfarer.js';
@@ -22,8 +24,9 @@ import { CREATURE_ANIMS, CREATURE_SIZE, CREATURE_WALLS } from '../art/pieces/mic
 import { enemyDrawing as drawingOf } from './foe-drawing.js';
 import { facingVec, smearHidden, SMEAR_OVER } from './player.js';
 import { VERBS, HITS, FEEDBACK } from './tuning.js';
-import { ENEMIES, WAVES, DESCENT } from './fight-tuning.js';
+import { ENEMIES, WAVES, DESCENT, CAMP } from './fight-tuning.js';
 import { createSim } from './sim.js';
+import { createCamp } from './camp.js';
 import { spawnEnemy } from './enemies.js';
 import { paintTelegraphs } from './telegraph.js';
 import { paintHud, reticleBuf, RETICLE } from './hud.js';
@@ -53,12 +56,24 @@ const DEATH_WHITE = 3, DEATH_TICKS = 18;
 const SWING = { light1: ['swing1', 1, 1], light2: ['swing2', 1, 1], light3: ['swing3', 1, 1], dashStrike: ['swing1', 1.3, 0.9], heavy: ['swing3', 0.7, 1.3], heavyChain: ['swing3', 0.75, 1.25] };
 /** how each enemy's wind-up is pitched: the big one low, the small one high */
 const TELE_RATE = { centipede: 1, owl: 1.3, scorpion: 0.7 };
+/** the page's one line in the camp, by how the traveller came to be beside the fire */
+const WOKE = {
+  first: 'You wake beside a fire.  A stair goes down to the south',
+  fell: 'You fell on the bank.  You wake beside the fire',
+  crossed: 'You crossed with the dog.  You wake beside the fire',
+};
 
 /**
  * @param {{ canvas: HTMLCanvasElement, seed: number, view?: string, paused?: boolean, scale?: number, res?: { w: number, h: number },
  *   lightGain?: number, lightRadius?: number, ambient?: number[], dither?: number, fx?: Record<string, boolean>, mute?: boolean,
  *   calm?: boolean, motion?: 'full' | 'reduced', hud?: boolean, heroLight?: number, demo?: boolean, telegraphs?: boolean, arrival?: { x: number, y: number },
+ *   start?: 'camp' | 'road', wrongTable?: boolean,
  *   onStatus?: (s: { seed: number, state: string, text: string }) => void }} o
+ *   start: 'camp' begins in the Bardo, beside the fire; walking down its stair is the descent to the
+ *   road, and a fall or a crossing there, then one press, wakes the traveller in the camp again.
+ *   'road' (the default here) is the river bank alone, a fight begun again on each press, and never
+ *   shows the camp. wrongTable: on the road after the camp, the Bardo's colour table is left set
+ *   (only for the control of tools/camp-check.mjs, which must then fail).
  *   calm: the room with nothing in it (for looking at the art), the hero beside the fire. Otherwise
  *   each fight is a descent from the room's arrival (D-51); `arrival` moves that socket (captures). demo: a rule-made player fights
  *   until a key is pressed, then a fresh fight is the player's. heroLight: scales the light the
@@ -135,18 +150,82 @@ export function createGame(o) {
   const slashBufs = new Map(); let cutSprite = null, cutKey = '';
   let lastShift = { x: 0, y: 0 };
 
-  function enterRoom(seed) {
-    world = bakeRoom(buildRoom(seed));
-    // where a descent begins is the room's own socket; moved here only when asked (?arrival=x,y)
-    if (o.arrival) world.room.sockets.arrival = { x: o.arrival.x, y: o.arrival.y };
+  // ---- the two places --------------------------------------------------------------
+  /** how the page began ('camp': the camp first, and back to it after the road), and where the traveller is now */
+  const startMode = o.start === 'camp' ? 'camp' : 'road';
+  let place = startMode;
+  /** the camp: its world, baked once per page and kept; its rules (camp.js), made new each time it is entered */
+  /** @type {ReturnType<typeof bakeRoom> | null} */ let campWorld = null;
+  /** @type {ReturnType<typeof createCamp> | null} */ let camp = null;
+  let campProblems = [], campProps = [], campSky = null, campFar = null, campShade = null;
+  /** the camp's sprites: its sky, its far layer, the motes, the traveller's shade, and each pose of the traveller */
+  let skySprite = null, farSprite = null, campMoteSprite = null, shadeSprite = null, campMoteBuf = null;
+  const heroSprites = new Map();
+  /** the tick of the last change of place (the picture comes up from black after it); -1: none yet */
+  let riseAt = -1;
+  /** descents made from the camp on this page: the first is attempt 0 */
+  let descents = 0;
+
+  /** a change of place throws away every sprite the renderer holds, and every handle to one */
+  function dropSprites() {
     renderer.disposeSprites(); spriteCache.clear(); fxSprite = teleSprite = hudSprite = cutSprite = reticleSprite = null; hudKey = cutKey = '';
+    skySprite = farSprite = campMoteSprite = shadeSprite = null; heroSprites.clear(); campProps = []; propSprites = [];
+  }
+  /** what every change of place does, after the new place is up (never at the page's boot) */
+  function changedPlace() {
+    input.discardPending();
+    // the system's arrow is shown in the camp (no reticle there); the road hides it again while the reticle is up
+    arrowHidden = false; if (o.canvas.style) o.canvas.style.cursor = '';
+    lastStepFrame = -1;
+    riseAt = ticks;
+  }
+  /** 0..1: how far the picture still is from coming up out of black after the last change of place */
+  const riseFade = () => (riseAt < 0 ? 0 : Math.max(0, 1 - (ticks - riseAt) / CAMP.rise));
+
+  /** the road (the river bank). `from`: the place left for it, or null at the page's boot */
+  function enterRoom(seed, from = null) {
+    // baked once per page and kept: a change of place never bakes again
+    if (!world) {
+      world = bakeRoom(buildRoom(seed));
+      // where a descent begins is the room's own socket; moved here only when asked (?arrival=x,y)
+      if (o.arrival) world.room.sockets.arrival = { x: o.arrival.x, y: o.arrival.y };
+    }
+    place = 'road';
+    dropSprites();
+    if (from && !o.wrongTable) renderer.setPlace('mictlan');
     renderer.setLayer(world.layer);
     renderer.setOccluders(world.occ);
     propSprites = world.sprites.map((s) => ({ ...s, sprite: renderer.createSprite(s.buf), frameSprites: s.frames?.map((f) => renderer.createSprite(f)) }));
     for (const s of propSprites) if (s.art === 'mictlan.dog') s.dogSprites = [0, 1, 2, 3, 4].map((pose) => renderer.createSprite(bakeArt('mictlan.dog', { pose }, 1)));
     embers = []; fxRng = createRng(hashInts(seed, 0xe3be));
+    // the fight is made now, at the foot of the stair: nothing of it exists or ticks in the camp
+    if (from && descents++) attempt++;
     startFight();
     state = 'play';
+    if (from) changedPlace();
+    status(true);
+  }
+
+  /** the camp (the Bardo): the traveller wakes beside its fire. `woke`: how they came to be there */
+  function enterCamp(woke, boot = false) {
+    if (!campWorld) {
+      campWorld = bakeRoom(buildBardo(runSeed));
+      campProblems = validateBardo(campWorld.room);
+      campSky = paintSky(campWorld.room.noiseSeed); campFar = paintFar(campWorld.room.noiseSeed);
+      // the traveller's shade on the stone: one flat shape, as everything else there has
+      campShade = new PixelBuf(12, 5); campShade.ellipse(6, 2.5, 5.5, 2.2, () => ({ c: RAMPS.dusk[0], h: 0, n: [0, 0] }));
+    }
+    place = 'camp';
+    dropSprites();
+    renderer.setPlace('bardo');
+    renderer.setLayer(campWorld.layer);
+    renderer.setOccluders(campWorld.occ);
+    campProps = campWorld.sprites.map((s) => ({ ...s, sprite: renderer.createSprite(s.buf), frameSprites: s.frames?.map((f) => renderer.createSprite(f)) }));
+    skySprite = renderer.createSprite(campSky); farSprite = renderer.createSprite(campFar); shadeSprite = renderer.createSprite(campShade);
+    camp = createCamp({ room: campWorld.room, woke });
+    sim = null; player = camp.player;
+    state = 'play';
+    if (!boot) changedPlace();
     status(true);
   }
 
@@ -258,10 +337,14 @@ export function createGame(o) {
     ticks++;
     input.update();
     if (input.pressed('view')) view = VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length];
+    if (state === 'play' && place === 'camp') { updateCamp(); return; }
     if (state !== 'play' || !world || !sim) return;
 
-    // after the end, one press begins again
-    if (sim.result && ++over > 80 && (demo ? over > 240 : input.pressed('attack') || input.pressed('interact'))) { attempt++; audio.play('rise'); startFight(); status(true); }
+    // after the end, one press begins again: on the road alone, a new descent; from the camp, the traveller wakes there
+    if (sim.result && ++over > 80 && (demo ? over > 240 : input.pressed('attack') || input.pressed('interact'))) {
+      if (startMode === 'camp' && !demo) { enterCamp(sim.result === 'dead' ? 'fell' : 'crossed'); return; }
+      attempt++; audio.play('rise'); startFight(); status(true);
+    }
 
     const was = sim.tick;
     sim.step(auto && !sim.result ? auto(sim, autoMem) : {
@@ -316,6 +399,19 @@ export function createGame(o) {
     status();
   }
 
+  /** a tick in the camp: the traveller walks (a swing does nothing there), and is heard; down the stair, the road */
+  function updateCamp() {
+    camp.step({ axis: input.axis(), dodge: input.pressed('dodge') });
+    if (camp.phase === 'gone') { enterRoom(runSeed, 'camp'); return; }
+    if (player.state === 'run') {
+      // a footfall on the drawing where a foot comes down, on dry stone
+      const f = player.anim().frame, down = (stepFrames[player.facing] ??= runContacts(player.facing, player.side ? 'side' : undefined));
+      if (down.includes(f) && f !== lastStepFrame) audio.play('step', { gain: 0.8, pan: panOf(player.x), wet: 0 });
+      lastStepFrame = f;
+    } else lastStepFrame = -1;
+    status();
+  }
+
   /** bake creature drawings ahead of need, a few milliseconds at a time; returns how many are left */
   function prebakeCreatures(budgetMs) {
     if (!creatureQueue) { creatureQueue = []; for (const [kind, A] of Object.entries(CREATURE_ANIMS)) for (const [anim, n] of Object.entries(A)) for (let f = 0; f < n; f++) for (let facing = 0; facing < 8; facing++) creatureQueue.push([kind, anim, f, facing]);
@@ -331,6 +427,7 @@ export function createGame(o) {
 
   // ---- drawing -------------------------------------------------------------------
   function render(alpha) {
+    if (place === 'camp') { if (campWorld && camp) renderCamp(); return; }
     if (!world || !sim) return;
     // fill the drawing caches between frames, the hero's first
     if (!loop.paused) { if (toBake > 0) toBake = player.prebake(ANIMS, 4); else if (toBake === 0 && (creatureQueue === null || creatureQueue.length)) prebakeCreatures(4); }
@@ -529,10 +626,66 @@ export function createGame(o) {
       cam, time, sprites, reflections, casters, lights, ambient, fill: FILL, overlays, shift,
       mist: { ...MIST, waterline: world.room.waterline },
       // struck: the whole picture dips for a breath. Crossing with the dog: it goes out, and stays out
-      view, fade: sim.phase === 'crossing' ? sim.fade / DESCENT.fade : sim.phase === 'won' ? 1 : hurtFlash > 0 && !soft ? 0.2 * (hurtFlash / 16) : 0, dither: o.dither,
+      // ...and after a change of place it comes up out of black
+      view, fade: Math.max(sim.phase === 'crossing' ? sim.fade / DESCENT.fade : sim.phase === 'won' ? 1 : hurtFlash > 0 && !soft ? 0.2 * (hurtFlash / 16) : 0, riseFade()), dither: o.dither,
           // the least light the hero and the creatures are drawn with (0: off). A look setting: provisional until judged blind.
       actorFloor: o.actorFloor ?? 0,
     });
+  }
+
+  // ---- the camp, drawn ------------------------------------------------------------------
+  // As the Bardo's preview drew it, and judged in it (D-52): the hero at its feet with no easing,
+  // the camera keeping the traveller well below the middle of the frame, even light from nowhere.
+  /** The camera keeps the traveller well below the middle of the frame: more of the north, where the light is, in view */
+  function campFollow() {
+    const room = campWorld.room;
+    cam.x = Math.max(0, Math.min(room.w - VIEW_W, Math.round(player.x - VIEW_W / 2)));
+    cam.y = Math.max(0, Math.min(room.h - VIEW_H, Math.round(player.y - 40 - VIEW_H / 2)));
+  }
+  /** draws the camp; returns how many lights were in view */
+  function renderCamp() {
+    const room = campWorld.room;
+    campFollow();
+    const pose = player.pose(), key = pose.key;
+    let hs = heroSprites.get(key); if (!hs) { hs = renderer.createSprite(pose.buf); heroSprites.set(key, hs); }
+    const sprites = campProps.filter((s) => s.x < cam.x + VIEW_W + 48 && s.x + s.buf.w > cam.x - 48 && s.y < cam.y + VIEW_H + 48 && s.y + s.buf.h > cam.y - 48)
+      .map((s) => (s.frameSprites ? { ...s, sprite: s.frameSprites[Math.floor(ticks / s.frameTicks + s.phase) % s.frameSprites.length] } : s.swayAmount ? { ...s, sway: s.swayAmount * 0.35 } : s));
+    sprites.push({ sprite: shadeSprite, x: Math.round(player.x) - 4, y: Math.round(player.y) - 2, sortY: -1e6, flat: true });
+    sprites.push({ sprite: hs, x: Math.round(player.x) - pose.anchor.x, y: Math.round(player.y) - pose.anchor.y, sortY: player.y, id: HERO_ID });
+    sprites.sort((a, b) => a.sortY - b.sortY);
+    // Motes of light, rising slowly out of the void and past the terrace: forty of them, each on a
+    // path fixed by its number and the tick, so the same tick always draws the same frame.
+    campMoteBuf ??= new PixelBuf(VIEW_W, VIEW_H);
+    const mb = campMoteBuf, seed = runSeed;
+    mb.color.fill(0); mb.data.fill(0); mb.aux.fill(0);
+    for (let k = 0; k < 40; k++) {
+      const life = 520 + (hashInts(seed, k, 1) % 360), t = (ticks + (hashInts(seed, k, 2) % life)) % life, u = t / life;
+      const wx = (hashInts(seed, k, 3) % (room.w + 200)) - 100 + Math.sin((ticks + k * 97) * 0.011) * 9, wy = room.h + 40 - u * (room.h + 120) + (hashInts(seed, k, 4) % 300);
+      const x = Math.round(wx - cam.x * 0.8 - (1 - 0.8) * 384), y = Math.round(((wy % (room.h + 120)) - 60) - cam.y * 0.8);
+      if (x < 0 || y < 0 || x >= VIEW_W - 1 || y >= VIEW_H || u < 0.04 || u > 0.96) continue;
+      const warm = hashInts(seed, k, 5) % 3 === 0;
+      mb.put(x, y, { c: warm ? RAMPS.ember[6] : RAMPS.turq[6], h: 60, e: 1, n: [0, 0], m: 3 });
+      if (hashInts(seed, k, 6) % 4 === 0) mb.put(x + 1, y, { c: warm ? RAMPS.ember[5] : RAMPS.turq[5], h: 60, e: 1, n: [0, 0], m: 3 });
+    }
+    if (!campMoteSprite) campMoteSprite = renderer.createSprite(mb); else campMoteSprite.update(mb);
+    sprites.push({ sprite: campMoteSprite, x: cam.x, y: cam.y, flat: true, sortY: 2e6 });
+    const cx = cam.x + VIEW_W / 2, cy = cam.y + VIEW_H / 2, time = ticks * STEP;
+    const lights = campWorld.lights.filter((l) => Math.abs(l.x - cx) <= VIEW_W / 2 + l.radius && Math.abs(l.y - cy) <= VIEW_H / 2 + l.radius)
+      .map((l) => ({ ...l, intensity: l.intensity * (1 + l.flicker * Math.sin(time * 7.1 + l.phase * 40)) }));
+    // the ear: how near the camp's fire is, and the same air as on the road; there is no water here
+    const F = room.sockets.hearth;
+    audio.ambience({ fire: Math.max(0, 1 - Math.hypot(player.x - F.x, player.y - F.y) / 190) ** 1.2, river: 0, wind: windAt(ticks) });
+    lastShift = { x: 0, y: 0 };
+    renderer.render({
+      cam, time, sprites, lights, casters: [],
+      // the far distance moves at half the camera's pace, the nearer pieces at three quarters of it
+      backdrop: [{ sprite: skySprite, x: Math.round(cam.x * (1 - SKY_PACE)), y: Math.round(cam.y * (1 - SKY_PACE)) }, { sprite: farSprite, x: Math.round(cam.x * (1 - FAR_PACE)), y: Math.round(cam.y * (1 - FAR_PACE)) }],
+      // the Bardo's light: even, from nowhere. No contact shade, no fall-off toward the frame's sides, no dark corners.
+      ambient: [1, 1, 1], fill: { dir: [0, 0, 1], color: [0, 0, 0] }, fx: { ao: false, mist: false, glow: false }, edgeFade: 0, vignette: 0, groundLight: 0,
+      // going down the stair the picture goes dark; after a change of place it comes up out of black
+      view, fade: Math.max(camp.phase === 'walk' ? 0 : camp.fade / CAMP.fade, riseFade()),
+    });
+    return lights.length;
   }
 
   const loop = createLoop({ update, render });
@@ -557,8 +710,10 @@ export function createGame(o) {
 
   /** one line for the page to show; sent only when it changes */
   function status(force = false) {
-    const text = !sim || o.calm ? '' : demo ? 'a demonstration  ·  click or press any key to play' : sim.result === 'dead' ? (over > 80 ? 'You fell on the bank.  Click or J: rise' : 'You fell on the bank.')
-      : sim.result === 'won' ? (over > 80 ? 'You crossed with the dog.  Click or J: descend again' : 'You crossed with the dog.')
+    const wake = startMode === 'camp';
+    const text = place === 'camp' ? (!camp ? '' : camp.phase !== 'walk' ? 'You go down.' : camp.zone === 'stair' ? 'The stair goes down into the dark' : camp.zone === 'south' ? 'The light gives out here.  The stair goes on down' : WOKE[camp.woke])
+      : !sim || o.calm ? '' : demo ? 'a demonstration  ·  click or press any key to play' : sim.result === 'dead' ? (over > 80 ? (wake ? 'You fell on the bank.  Click or J: wake' : 'You fell on the bank.  Click or J: rise') : 'You fell on the bank.')
+      : sim.result === 'won' ? (over > 80 ? (wake ? 'You crossed with the dog.  Click or J: wake' : 'You crossed with the dog.  Click or J: descend again') : 'You crossed with the dog.')
         : sim.phase === 'crossing' ? 'You cross with the dog.'
           : sim.phase === 'quiet' ? (sim.dog.state === 'edge' && approaching(player, world.room.sockets.crossing) ? 'E: cross with the dog' : 'The bank is quiet.  The dog waits across the water')
             : sim.phase === 'arrive' ? 'A fire burns to the east'
@@ -570,21 +725,25 @@ export function createGame(o) {
   }
 
   const game = {
-    get ready() { return state === 'play' && !!world; },
+    get ready() { return state === 'play' && !!(place === 'camp' ? campWorld : world); },
+    /** where the traveller is: 'camp' or 'road' */
+    get place() { return place; },
+    /** the camp's rules while the traveller is there (camp.js), else null */
+    get camp() { return place === 'camp' ? camp : null; },
     get state() { return state; },
     get view() { return view; },
     views: VIEWS, fxNames: FX,
     loop, renderer, audio,
     get player() { return player; },
     get sim() { return sim; },
-    get world() { return world; },
+    get world() { return place === 'camp' ? campWorld : world; },
     get motion() { return motion; },
     /** 'reduced': no shake or kick, softer flashes, half-length holds. Remembered by the page. */
     setMotion(m) { motion = m === 'reduced' ? 'reduced' : 'full'; if (sim) sim.holds = motion === 'reduced' ? 0.5 : 1; status(); return motion; },
 
     async boot() {
       state = 'loading';
-      enterRoom(runSeed);
+      if (startMode === 'camp') enterCamp('first', true); else enterRoom(runSeed);
       if (o.paused) loop.pause(true);
       loop.start();
       render(1);
@@ -592,8 +751,21 @@ export function createGame(o) {
 
     info() {
       const a = player.anim();
+      if (place === 'camp') {
+        campFollow();
+        return {
+          state, runSeed, tick: ticks, view, place, room: campWorld.room.id,
+          x: Math.round(player.x * 100) / 100, y: Math.round(player.y * 100) / 100, facing: player.facing,
+          hero: { state: player.state, t: player.t, anim: a.anim, frame: a.frame },
+          camp: { tick: camp.tick, phase: camp.phase, fade: camp.fade, woke: camp.woke, zone: camp.zone, problems: [...campProblems] },
+          fight: null, attempt, sound: { ready: audio.ready, muted: audio.muted },
+          sprites: campWorld.sprites.length, lights: campWorld.lights.length,
+          cam: { ...cam }, viewSize: { w: VIEW_W, h: VIEW_H },
+          render: { ...renderer.stats }, fx: { ...renderer.fx },
+        };
+      }
       return {
-        state, runSeed, tick: ticks, view, room: world?.room.id,
+        state, runSeed, tick: ticks, view, place, room: world?.room.id,
         x: Math.round(player.x * 100) / 100, y: Math.round(player.y * 100) / 100, facing: player.facing,
         hero: { state: player.state, t: player.t, anim: a.anim, frame: a.frame, invulnerable: sim.heroInvulnerable(), cooldown: player.cooldown },
         fight: {
@@ -611,6 +783,7 @@ export function createGame(o) {
     },
     /** for each living enemy: the share (0..1) of its drawing that props standing in front of it cover (tools) */
     foesHidden() {
+      if (place === 'camp') return [];
       return sim.enemies.filter((e) => e.state !== 'dead').map((e) => {
         const size = CREATURE_SIZE[e.kind], [anim, frame, wall] = enemyDrawing(e), buf = creatureBuf(e.kind, anim, frame, e.facing, wall), x = Math.round(e.x) - size.ox, y = Math.round(e.y - e.z) - size.oy;
         const front = propSprites.filter((p) => p.sortY > e.y && p.x < x + buf.w && p.x + p.buf.w > x && p.y < y + buf.h && p.y + p.buf.h > y);
@@ -656,6 +829,7 @@ export function createGame(o) {
      * tools/seen-check.mjs uses it to prove a hit was drawn before it landed.
      */
     dangerNear(r = 9) {
+      if (place === 'camp') return 0;
       render(1);
       const f = renderer.readFrame(), cx = Math.round(player.x - cam.x), cy = Math.round(player.y - cam.y); let n = 0;
       for (let y = Math.max(0, cy - r); y <= Math.min(f.h - 1, cy + r); y++) for (let x = Math.max(0, cx - r); x <= Math.min(f.w - 1, cx + r); x++) {
@@ -664,14 +838,16 @@ export function createGame(o) {
       }
       return n;
     },
-    teleport(x, y, facing) { player.place(x, y); if (facing !== undefined) player.facing = facing; snapCamera(); return game.info(); },
-    /** hand the controls to a rule-made player ('skilled', 'attack', 'heavy', 'dash', 'random'), or back to the keys (null) */
-    autoplay(name) { auto = name === 'skilled' ? skilled : MASHERS[name] ?? null; autoMem = { seed: runSeed }; return !!auto; },
+    /** put the hero (in the camp, the traveller) at a place, facing a way */
+    teleport(x, y, facing) { player.place(x, y); if (facing !== undefined) player.facing = facing; if (place === 'road') snapCamera(); return game.info(); },
+    /** hand the controls to a rule-made player ('skilled', 'attack', 'heavy', 'dash', 'random'), or back to the keys (null). The road only. */
+    autoplay(name) { if (place === 'camp') return game.info(); auto = name === 'skilled' ? skilled : MASHERS[name] ?? null; autoMem = { seed: runSeed }; return !!auto; },
     /**
      * Set a scene by hand (tools and checks of what is seen): the hero at a place and facing, and
      * enemies put down in a given state, replacing whatever was there. `foes`: [kind, x, y, state].
      */
     stage(hero, foes = []) {
+      if (place === 'camp') return game.info();
       player.place(hero.x, hero.y); if (hero.facing !== undefined) player.facing = hero.facing;
       sim.enemies.length = 0; sim.tokens.held.clear();
       for (const [kind, x, y, st] of foes) { const e = spawnEnemy(sim.nextId++, kind, x, y, createRng(hashInts(runSeed, sim.nextId))); e.state = st ?? 'idle'; e.t = 0; e.age = 999; e.px = x; e.py = y; sim.enemies.push(e); }
@@ -679,7 +855,7 @@ export function createGame(o) {
       return game.info();
     },
     /** begin the fight again from the top (tools) */
-    restart() { attempt++; startFight(); status(true); return game.info(); },
+    restart() { if (place === 'camp') return game.info(); attempt++; startFight(); status(true); return game.info(); },
     input: {
       hold: (a, t) => input.script.hold(a, t), release: (a) => input.script.release(a),
       tap: (a, t) => input.script.tap(a, t), releaseAll: () => input.script.releaseAll(),

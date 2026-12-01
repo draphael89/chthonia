@@ -5,7 +5,10 @@
 //
 //   node tools/capture.mjs [--seed 7] [--views final,lit,albedo,normal,height,emissive,light]
 //                          [--script right:40,down:24] [--eval JS] [--query k=v&k=v] [--name prefix]
-//                          [--page] [--gallery] [--out out/captures] [--html hub.html]
+//                          [--page] [--gallery] [--out out/captures] [--html page.html]
+//
+// The game's page begins in the camp; a capture of index.html is of the road (start=road) unless
+// --query names a start (--query "start=camp" captures the camp).
 //
 // --script holds each action for N ticks in turn (actions: up, down, left, right).
 // --strict makes page errors (exceptions, console errors and warnings) fail the run with exit 1.
@@ -28,7 +31,9 @@ const OUT = arg('--out', join(ROOT, 'out', 'captures'));
 const QUERY = arg('--query', '');   // extra URL options, e.g. "dither=nearest"
 const EVAL = arg('--eval', '');     // JS run in the page after boot and before the script, e.g. "__game.teleport(232,214)"
 const NAME = arg('--name', '');     // file name prefix (default game-seed<N>)
-const HTML = arg('--html', 'index.html');   // which page to load: the game, or the Bardo's preview (hub.html)
+const HTML = arg('--html', 'index.html');   // which page to load
+// the game begins in the camp; these captures are of the road unless the query says otherwise (--query "start=camp")
+const START = HTML === 'index.html' && !/(^|&)start=/.test(QUERY) ? '&start=road' : '';
 
 function findBrowser() {
   if (process.env.CHROME_HEADLESS) return process.env.CHROME_HEADLESS;
@@ -93,7 +98,7 @@ async function main() {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 
     // the game, stepped
-    await send('Page.navigate', { url: `${server.url}${HTML}?seed=${SEED}&paused=1${QUERY ? `&${QUERY}` : ''}` });
+    await send('Page.navigate', { url: `${server.url}${HTML}?seed=${SEED}&paused=1${START}${QUERY ? `&${QUERY}` : ''}` });
     await waitFor('window.__game && window.__game.ready', 'the game to boot');
     if (EVAL) await evaluate(`(${EVAL}, true)`);
     for (const part of SCRIPT.split(',').filter(Boolean)) {

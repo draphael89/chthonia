@@ -90,7 +90,7 @@ async function main() {
     await send('Page.enable'); await send('Runtime.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: DPR, mobile: false });
     const t0 = Date.now();
-    await send('Page.navigate', { url: `${server.url}index.html?seed=${SEED}` });
+    await send('Page.navigate', { url: `${server.url}index.html?seed=${SEED}&start=road` });
     await waitFor('window.__game && window.__game.ready', 'the game to boot', 60000);
     const bootMs = Date.now() - t0;
     const key = (type, code, k) => evaluate(`(window.dispatchEvent(new KeyboardEvent(${JSON.stringify(type)}, { code: ${JSON.stringify(code)}, key: ${JSON.stringify(k)}, bubbles: true })), true)`);

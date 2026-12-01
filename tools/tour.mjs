@@ -81,7 +81,7 @@ async function main() {
     await send('Page.enable'); await send('Runtime.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     // the tour shows the hero alone: the room with nothing in it
-    await send('Page.navigate', { url: `${server.url}index.html?seed=${SEED}&paused=1&calm=1&mute=1${QUERY ? `&${QUERY}` : ''}` });
+    await send('Page.navigate', { url: `${server.url}index.html?seed=${SEED}&paused=1${/(^|&)start=/.test(QUERY) ? '' : '&start=road'}&calm=1&mute=1${QUERY ? `&${QUERY}` : ''}` });
     await waitFor('window.__game && window.__game.ready', 'the game to boot', 60000);
     let tick = 0, n = 0;
     const snap = async () => saveDataUrl(await evaluate('__game.capture("final")'), join(OUT, `frame-${String(++n).padStart(4, '0')}.png`));
