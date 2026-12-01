@@ -1,5 +1,5 @@
-// A 30-second capture that proves the hero's verbs in every facing: for each of the eight
-// directions the hero idles, runs, dodges and swings the three-swing string. It is stepped,
+// A capture that proves the hero's verbs in every facing: for each of the eight directions
+// the hero idles, runs, swings the three-cut string and the heavy, dodges and dash-strikes. It is stepped,
 // not recorded: every frame is the simulation at an exact tick, so the same seed gives the
 // same film. Frames go to out/tour/, then ffmpeg (if present) makes an mp4 at 4x.
 //
@@ -80,7 +80,8 @@ async function main() {
 
     await send('Page.enable'); await send('Runtime.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-    await send('Page.navigate', { url: `${server.url}index.html?seed=${SEED}&paused=1${QUERY ? `&${QUERY}` : ''}` });
+    // the tour shows the hero alone: the room with nothing in it
+    await send('Page.navigate', { url: `${server.url}index.html?seed=${SEED}&paused=1&calm=1&mute=1${QUERY ? `&${QUERY}` : ''}` });
     await waitFor('window.__game && window.__game.ready', 'the game to boot', 60000);
     let tick = 0, n = 0;
     const snap = async () => saveDataUrl(await evaluate('__game.capture("final")'), join(OUT, `frame-${String(++n).padStart(4, '0')}.png`));
@@ -90,7 +91,7 @@ async function main() {
       for (let k = 0; k < s.ticks; k++) { await evaluate('(__game.step(1), true)'); if (++tick % EVERY === 0) await snap(); }
     }
     await evaluate('(__game.input.releaseAll(), true)');
-    while (tick < 1800) { await evaluate('(__game.step(1), true)'); if (++tick % EVERY === 0) await snap(); }
+    for (let k = 0; k < 60; k++) { await evaluate('(__game.step(1), true)'); if (++tick % EVERY === 0) await snap(); }
     console.log(JSON.stringify({ ticks: tick, frames: n, seconds: tick / 60 }));
     if (errors.length) console.log(`page reported:\n  ${errors.join('\n  ')}`);
     send('Browser.close').catch(() => {});

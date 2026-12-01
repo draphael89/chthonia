@@ -39,6 +39,8 @@ const MIST = { amount: 0.3, top: 9, color: [0.42, 0.52, 0.6] };
 /** shadow id of the hero: its own footprint never shadows it */
 const HERO_ID = 255;
 const GHOST_EVERY = 3, GHOST_LIFE = 11;
+/** a death, in this file's ticks: the body white for WHITE of them, then breaking up in three steps to DEATH_TICKS */
+const DEATH_WHITE = 3, DEATH_TICKS = 18;
 /** which swing sound each verb makes, and how it is pitched and weighted */
 const SWING = { light1: ['swing1', 1, 1], light2: ['swing2', 1, 1], light3: ['swing3', 1, 1], dashStrike: ['swing1', 1.3, 0.9], heavy: ['swing3', 0.7, 1.3], heavyChain: ['swing3', 0.75, 1.25] };
 /** how each enemy's wind-up is pitched: the big one low, the small one high */
@@ -96,6 +98,13 @@ export function createGame(o) {
   let motes = [];
   /** the light a blow throws for a few ticks */
   let flashes = [];
+  /** bodies breaking into ash: on this file's clock, so they finish breaking while the world holds */
+  let deaths = [];
+  /** what a fight leaves on the ground for a while: ash heaps, the gouge of a heavy blow */
+  let decals = [];
+  /** when and which way each enemy was last struck: it is shoved along the blow for a few ticks */
+  const flinch = new Map();
+  let hudJolt = 0;
   let embers = [], fxRng = createRng(1);
   const fxBuf = new PixelBuf(VIEW_W, VIEW_H), teleBuf = new PixelBuf(VIEW_W, VIEW_H), hudBuf = new PixelBuf(VIEW_W, VIEW_H);
   let fxSprite = null, teleSprite = null, hudSprite = null, hudKey = '';
@@ -120,7 +129,7 @@ export function createGame(o) {
     sim = createSim({ seed: hashInts(runSeed, 0xf19, attempt), room: world.room, waves: !o.calm, holds: motion === 'reduced' ? 0.5 : 1 });
     player = sim.player;
     advanced = true; over = 0; trauma = 0; kick = { x: 0, y: 0 }; hurtFlash = 0;
-    ghosts = []; bursts = []; motes = []; flashes = [];
+    ghosts = []; bursts = []; motes = []; flashes = []; deaths = []; decals = []; flinch.clear(); hudJolt = 0;
     snapCamera();
   }
 
@@ -151,6 +160,8 @@ export function createGame(o) {
   const GLINT = { spread: 0.5, speed: [70, 170], up: [20, 70], g: 200, life: [6, 12], tones: [RAMPS.bone[6], RAMPS.turq[6], RAMPS.turq[4]], e: 1 };
   const ASH = { spread: 0, speed: [6, 30], up: [14, 46], g: 22, life: [26, 54], tones: [RAMPS.ash[4], RAMPS.ash[3], RAMPS.ash[2]] };
   const DUST = { spread: 2.4, speed: [8, 28], up: [6, 22], g: 60, life: [12, 22], tones: [RAMPS.silt[5], RAMPS.silt[4], RAMPS.silt[3]] };
+  const PANT = { spread: 0, speed: [1, 6], up: [10, 20], g: 0, life: [16, 26], tones: [RAMPS.ash[4], RAMPS.ash[3], RAMPS.ash[2]] };
+  const SHARD = { spread: 0.9, speed: [40, 110], up: [30, 80], g: 240, life: [12, 22], tones: [RAMPS.bone[6], RAMPS.bone[4], RAMPS.ash[3]] };
 
   function onEvent(ev) {
     const pan = ev.x !== undefined ? panOf(ev.x) : 0;
@@ -167,19 +178,32 @@ export function createGame(o) {
         throwMotes([4, 7, 12][ev.tier], ev.x, ev.y, 6 + ev.z, ev.dir, CHIP);
         throwMotes([3, 5, 9][ev.tier], ev.x, ev.y, 8 + ev.z, ev.dir, GLINT);
         flashes.push({ x: ev.x, y: ev.y, z: 10 + ev.z, radius: 46 + 18 * ev.tier, intensity: 1.2 + 0.6 * ev.tier, age: 0, life: 5 + ev.tier * 2 });
+        flinch.set(ev.id, { t: ticks, dir: ev.dir, tier: ev.tier });
+        // the heavy leaves its mark in the earth
+        if (ev.tier === 2) decals.push({ art: 'fx.scuff', x: ev.x, y: ev.y + 2, params: { dir: ev.facing }, age: 0, life: 420 });
         // a wind-up broken by the blow: the loudest thing a sword can do here
         if (ev.broke) { audio.play('hit3', { pan, rate: 0.8, gain: 0.8 }); shakeBy(0.15); throwMotes(8, ev.x, ev.y, 8 + ev.z, null, CHIP); }
+        // ...and a blow it did not even notice: a thin ring off the shell, so the player knows to get out
+        if (ev.shrugged) audio.play('hit1', { pan, rate: 1.8, gain: 0.7 });
         break;
       }
-      case 'kill':
+      case 'kill': {
         shakeBy(FEEDBACK.kill.trauma); audio.play('kill', { pan });
-        bursts.push({ art: 'fx.ash', x: ev.x, y: ev.y - ev.z, frames: 5, per: 5, age: 0, params: {} });
+        const e = sim.enemies.find((q) => q.id === ev.id);
+        deaths.push({ kind: ev.kind, x: ev.x, y: ev.y, z: ev.z, facing: e?.facing ?? 0, dir: ev.dir, age: 0 });
+        bursts.push({ art: 'fx.ash', x: ev.x, y: ev.y - ev.z, frames: 5, per: 5, age: -6, params: {} });
+        decals.push({ art: 'fx.pile', x: ev.x, y: ev.y, params: { size: ev.kind === 'scorpion' ? 2 : ev.kind === 'owl' ? 0 : 1 }, age: -12, life: 900 });
         throwMotes(16, ev.x, ev.y, 4 + ev.z, null, ASH); throwMotes(6, ev.x, ev.y, 6 + ev.z, ev.dir, CHIP);
+        flinch.delete(ev.id);
         break;
+      }
       case 'last': shakeBy(FEEDBACK.last.trauma); break;
       case 'hurt':
         shakeBy(FEEDBACK.hurt.trauma); kickBy(ev.dir, FEEDBACK.hurt.kick); audio.play('hurt', { pan });
-        hurtFlash = 16; throwMotes(8, ev.x, ev.y, 10, ev.dir, CHIP);
+        hurtFlash = 16; hudJolt = 10;
+        // being struck is the one thing the player must never miss: a star on the body, shards thrown the way the blow went
+        bursts.push({ art: 'fx.spark', x: ev.x, y: ev.y - 11, frames: 4, per: 2, age: 0, params: { tier: 1, dir: Math.round(Math.atan2(ev.dir[0], ev.dir[1]) / (Math.PI / 4) + 8) % 8 }, top: true });
+        throwMotes(12, ev.x, ev.y, 10, ev.dir, SHARD);
         break;
       case 'cleared': audio.play('wave'); break;
       case 'dead': audio.play('dead'); break;
@@ -227,8 +251,13 @@ export function createGame(o) {
     trauma = Math.max(0, trauma - FEEDBACK.decayPerSecond * dt);
     kick.x *= 0.7; kick.y *= 0.7; if (Math.abs(kick.x) + Math.abs(kick.y) < 0.4) kick.x = kick.y = 0;
     if (hurtFlash > 0) hurtFlash--;
+    if (hudJolt > 0) hudJolt--;
     bursts = bursts.filter((b) => ++b.age < b.frames * b.per);
     flashes = flashes.filter((f) => ++f.age < f.life);
+    deaths = deaths.filter((d) => ++d.age < DEATH_TICKS);
+    decals = decals.filter((d) => ++d.age < d.life);
+    // an enemy standing open breathes dust: the window to hit it is something you can see
+    if (ticks % 9 === 0) for (const e of sim.enemies) if (e.state === 'recover' || e.state === 'stagger') throwMotes(1, e.x + fxRng.range(-5, 5), e.y - 2, 6, null, PANT);
     for (const m of motes) {
       m.life++; m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt; m.vz -= m.g * dt;
       if (m.z < 0) { m.z = 0; m.vz *= -0.3; m.vx *= 0.5; m.vy *= 0.5; }
@@ -275,8 +304,9 @@ export function createGame(o) {
     const hx = player.px + (player.x - player.px) * al, hy = player.py + (player.y - player.py) * al;
     const soft = motion === 'reduced';
     // struck: white for a few ticks; then a slow blink for as long as nothing else can land
+    // (white means struck, for anyone; the blink dims instead, so the two are never confused)
     const blink = sim.mercy > 0 && sim.stun === 0 && !sim.result && ((ticks >> 2) & 1) === 1;
-    const hero = { sprite: sprite(`hero:${pose.key}`, () => pose.buf), buf: pose.buf, x: Math.round(hx) - pose.anchor.x, y: Math.round(hy) - pose.anchor.y, sortY: hy, id: HERO_ID, flash: hurtFlash > 10 ? (soft ? 0.5 : 1) : blink ? 0.35 : 0 };
+    const hero = { sprite: sprite(`hero:${pose.key}`, () => pose.buf), buf: pose.buf, x: Math.round(hx) - pose.anchor.x, y: Math.round(hy) - pose.anchor.y, sortY: hy, id: HERO_ID, flash: hurtFlash > 10 ? (soft ? 0.5 : 1) : blink ? -0.45 : 0 };
     const casters = [{ x: Math.round(hx), y: Math.round(hy) - 1, rx: 4.5, ry: 2.4, h: player.state === 'fall' && player.t > 22 ? 5 : 19, id: HERO_ID }];
     const extra = [hero];
 
@@ -299,15 +329,17 @@ export function createGame(o) {
       const d = ENEMIES[e.kind], size = CREATURE_SIZE[e.kind];
       if (e.tele && e.state !== 'dead') telegraphs.push(e.tele);
       if (e.state === 'spawn' && e.t < d.spawn - 10) continue;       // still only a mark on the ground
-      if (e.state === 'dead' && e.dead > 4) continue;                // gone to ash (the ash is a burst)
+      if (e.state === 'dead') continue;                              // its death is drawn below, on this file's clock
       const ex = e.px + (e.x - e.px) * al, ey = e.py + (e.y - e.py) * al, ez = e.pz + (e.z - e.pz) * al;
       const [anim, frame] = enemyDrawing(e), buf = creatureBuf(e.kind, anim, frame, e.facing);
-      // a struck body shudders for as long as the world holds
+      // a struck body is shoved along the blow and shudders for as long as the world holds
+      const fl = flinch.get(e.id), push = fl && !soft ? Math.max(0, 3 + fl.tier * 1.5 - (ticks - fl.t) * 0.55) : 0;
       const jolt = e.flash > 0 && sim.hitstop > 0 && !soft ? ((ticks & 1) ? 1 : -1) : e.state === 'stagger' && e.t < 10 ? ((ticks >> 1) & 1) : 0;
+      const open = e.state === 'recover' || e.state === 'stagger', waking = e.state === 'recover' && d.attack.recovery - e.t <= 8 && ((ticks >> 1) & 1) === 1;
       const id = 200 + (e.id % 45);
       extra.push({
-        sprite: sprite(`foe:${e.kind}:${anim}:${frame}:${e.facing}`, () => buf), buf, x: Math.round(ex) - size.ox + jolt, y: Math.round(ey - ez) - size.oy, sortY: ey, id,
-        flash: e.state === 'dead' || e.flash > 0 ? (soft ? 0.5 : 1) : e.state === 'spawn' ? 0.5 : 0,
+        sprite: sprite(`foe:${e.kind}:${anim}:${frame}:${e.facing}`, () => buf), buf, x: Math.round(ex + (fl ? fl.dir[0] * push : 0)) - size.ox + jolt, y: Math.round(ey - ez + (fl ? fl.dir[1] * push * 0.6 : 0)) - size.oy + (open ? 1 : 0), sortY: ey, id,
+        flash: e.flash > 0 ? (soft ? 0.5 : 1) : e.state === 'spawn' ? 0.5 : waking ? 0.3 : 0,
       });
       if (d.flies) {
         // what flies is placed by its shadow: smaller and fainter the higher it is
@@ -315,9 +347,24 @@ export function createGame(o) {
         extra.push({ sprite: sprite(`shadow:${rx}:${ry}`, () => bakeArt('fx.shadow', { rx, ry }, 1)), x: Math.round(ex) - sa.x, y: Math.round(ey) - sa.y, sortY: ey - 0.6 });
       } else casters.push({ x: Math.round(ex), y: Math.round(ey) - 1, rx: d.r * 0.9, ry: d.r * 0.45, h: e.kind === 'scorpion' ? 12 : 6, id });
     }
+    // the dying: white for a moment where they were struck, then the shape breaks into ash and sinks
+    for (const dth of deaths) {
+      const size = CREATURE_SIZE[dth.kind], buf = creatureBuf(dth.kind, 'recover', 0, dth.facing), step = Math.min(2, Math.floor(((dth.age - DEATH_WHITE) * 3) / (DEATH_TICKS - DEATH_WHITE)));
+      const px = Math.round(dth.x + dth.dir[0] * Math.min(4, dth.age)) - size.ox, py = Math.round(dth.y - dth.z + dth.dir[1] * Math.min(4, dth.age) * 0.6) - size.oy;
+      if (dth.age < DEATH_WHITE) extra.push({ sprite: sprite(`foe:${dth.kind}:recover:0:${dth.facing}`, () => buf), buf, x: px, y: py, sortY: dth.y, flash: soft ? 0.6 : 1 });
+      else extra.push({ sprite: sprite(`ashes:${dth.kind}:${dth.facing}:${step}`, () => ashOf(buf, step)), buf, x: px, y: py + step, sortY: dth.y });
+    }
     for (const b of bursts) {
+      if (b.age < 0) continue;
       const frame = Math.min(b.frames - 1, Math.floor(b.age / b.per)), art = getArt(b.art), key = `${b.art}:${frame}:${b.params.tier ?? 0}:${b.params.dir ?? 0}`;
-      extra.push({ sprite: sprite(key, () => bakeArt(b.art, { ...b.params, frame }, 1)), x: Math.round(b.x) - art.anchor.x, y: Math.round(b.y) - art.anchor.y, sortY: b.y + (b.top ? 12 : 0.4) });
+      // the star of contact is drawn over the body for its one frame; after that the rays fly from behind it
+      extra.push({ sprite: sprite(key, () => bakeArt(b.art, { ...b.params, frame }, 1)), x: Math.round(b.x) - art.anchor.x, y: Math.round(b.y) - art.anchor.y, sortY: b.y + (b.top ? (frame === 0 ? 12 : -0.4) : 0.4) });
+    }
+    // what lies on the ground lies under everything that stands
+    for (const dc of decals) {
+      if (dc.age < 0) continue;
+      const k = dc.age / dc.life, fade = k < 0.6 ? 0 : k < 0.85 ? 1 : 2, art = getArt(dc.art), key = `${dc.art}:${dc.params.size ?? 0}:${dc.params.dir ?? 0}:${fade}`;
+      extra.push({ sprite: sprite(key, () => bakeArt(dc.art, { ...dc.params, fade }, 1)), x: Math.round(dc.x) - art.anchor.x, y: Math.round(dc.y) - art.anchor.y, sortY: -1e6 + dc.y });
     }
 
     const margin = 48;
@@ -358,7 +405,7 @@ export function createGame(o) {
     const overlays = [];
     if (telegraphs.length) {
       teleBuf.color.fill(0);
-      paintTelegraphs(teleBuf, cam, telegraphs);
+      paintTelegraphs(teleBuf, cam, telegraphs, sim.tick);
       if (!teleSprite) teleSprite = renderer.createSprite(teleBuf); else teleSprite.update(teleBuf);
       overlays.push({ sprite: teleSprite, x: cam.x, y: cam.y, groundOnly: true });
     }
@@ -369,7 +416,8 @@ export function createGame(o) {
         paintHud(hudBuf, { hp: sim.hp, maxHp: sim.maxHp, wave: sim.wave, waves: WAVES.length, left, hurtFlash });
         if (!hudSprite) hudSprite = renderer.createSprite(hudBuf); else hudSprite.update(hudBuf);
       }
-      overlays.push({ sprite: hudSprite, x: cam.x, y: cam.y });
+      // the flames jump when one is lost
+      overlays.push({ sprite: hudSprite, x: cam.x + (hudJolt > 0 && !soft ? ((ticks & 1) ? 1 : -1) : 0), y: cam.y + (hudJolt > 6 && !soft ? 1 : 0) });
     }
 
     // every animated quantity runs on the tick count, never the wall clock
@@ -393,7 +441,8 @@ export function createGame(o) {
     renderer.render({
       cam, time, sprites, reflections, casters, lights, ambient, fill: FILL, overlays, shift,
       mist: { ...MIST, waterline: world.room.waterline },
-      view, fade: 0, dither: o.dither,
+      // struck: the whole picture dips for a breath
+      view, fade: hurtFlash > 0 && !soft ? 0.2 * (hurtFlash / 16) : 0, dither: o.dither,
     });
   }
 
@@ -510,6 +559,16 @@ function ghostOf(buf, tone) {
     // keep the body, drop the outline: a ghost has no line
     let inner = 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (buf.covered(x + dx, y + dy)) inner++;
     if (inner === 4) g.put(x, y, { c, h: buf.heightAt(x, y), e: 0.5, n: [0, 0] });
+  }
+  return g;
+}
+
+/** a body breaking up: its shape in ash tones, eaten away in clusters, more of it gone at each step */
+function ashOf(buf, step) {
+  const g = new PixelBuf(buf.w, buf.h), c = [RAMPS.ash[4], RAMPS.ash[3], RAMPS.ash[2]][step];
+  for (let y = 0; y < buf.h; y++) for (let x = 0; x < buf.w; x++) {
+    if (!buf.covered(x, y) || (hashInts(x >> 1, y >> 1, 77) & 255) < step * 85) continue;   // it goes two pixels at a time, never one
+    g.put(x, y, { c, h: buf.heightAt(x, y) * (1 - step * 0.3), e: 0.12, n: [0, 0] });
   }
   return g;
 }

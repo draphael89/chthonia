@@ -1,35 +1,34 @@
 // The 30-second tour's input script, shared by the recorder (tools/tour.mjs) and by the check
 // that proves it shows every verb in every facing (node tools/tour-script.mjs [seed]).
-// One leg per facing: turn, stand, run, the three-swing string, dodge, brake. Each leg starts
-// from a spot found by simulating it, so the hero never runs into a stone or the water; the
-// film cuts between legs and ends with the hero at the crossing, facing the dog.
+// One leg per facing: turn, stand, run, the three-cut string, the heavy, then a dodge turned
+// into a dash strike. Each leg starts from a spot found by playing it through the fight's own
+// simulation (an empty room), so the hero never runs into a stone or the water; the film cuts
+// between legs and ends with the hero at the crossing, facing the dog.
 
 import { fileURLToPath } from 'node:url';
-import { createPlayer } from '../src/game/player.js';
+import { createSim } from '../src/game/sim.js';
 import { createInput } from '../src/engine/input.js';
 import { buildRoom } from '../src/world/room.js';
-import { BUFFER } from '../src/game/tuning.js';
-import { STEP } from '../src/engine/loop.js';
 
 const DIRS = { 0: ['down'], 1: ['down', 'right'], 2: ['right'], 3: ['up', 'right'], 4: ['up'], 5: ['up', 'left'], 6: ['left'], 7: ['down', 'left'] };
 export const ORDER = [2, 6, 0, 4, 1, 5, 7, 3];
-const WANT = ['idle', 'run', 'dodge', 'light1', 'light2', 'light3'];
+const WANT = ['idle', 'run', 'dodge', 'light1', 'light2', 'light3', 'heavy', 'dashStrike'];
 
 /** one facing's leg, as [ticks, held actions, tapped action] */
 function leg(f) {
   const d = DIRS[f], run = f === 2 || f === 6 ? 40 : 14;
   return [
-    [2, d, null], [38, [], null],                                           // turn to face, stand
+    [2, d, null], [22, [], null],                                           // turn to face, stand
     [run, d, null],                                                         // run
-    [1, d, 'attack'], [16, [], null], [1, [], 'attack'], [16, [], null], [1, [], 'attack'], [44, [], null],   // the string
-    [1, d, 'dodge'], [42, [], null],                                        // dodge, brake, settle
+    [1, d, 'attack'], [16, [], null], [1, [], 'attack'], [16, [], null], [1, [], 'attack'], [38, [], null],   // the string
+    [1, [], 'heavy'], [46, [], null],                                       // the heavy, to the end of its recovery
+    [1, d, 'dodge'], [7, [], null], [1, [], 'attack'], [34, [], null],      // dodge, and the dash strike out of it
   ];
 }
 
-/** play segments from a start; report what was seen and whether the hero was ever blocked */
+/** play segments from a start, through the fight's own simulation; report what was seen and whether the hero was ever blocked */
 function simulate(room, start, segs) {
-  const p = createPlayer(), input = createInput(null);
-  const solidAt = (x, y) => x < 0 || y < 0 || x >= room.w || y >= room.h || room.solid[y * room.w + x] === 1;
+  const S = createSim({ seed: 1, room, waves: false }), p = S.player, input = createInput(null);
   p.place(start.x, start.y); p.facing = start.facing;
   const seen = new Set(); let stuck = 0, ticks = 0;
   for (const [n, held, tap] of segs) {
@@ -37,7 +36,7 @@ function simulate(room, start, segs) {
     for (let k = 0; k < n; k++) {
       input.update();
       const bx = p.x, by = p.y, want = p.verb?.travel && p.t < p.verb.startup + p.verb.active;
-      p.update(STEP, { axis: input.axis(), attack: input.buffered('attack', BUFFER.attack), dodge: input.buffered('dodge', BUFFER.dodge), consume: (a) => input.consume(a) }, solidAt);
+      S.step({ axis: input.axis(), attack: input.pressed('attack'), heavy: input.pressed('heavy'), dodge: input.pressed('dodge') });
       seen.add(`${p.facing}:${p.state}`);
       const moved = Math.hypot(p.x - bx, p.y - by);
       if ((held.length && n > 4 && !p.verb && moved < 0.2) || (want && p.state === 'dodge' && moved < 0.05 && p.t > 3 && p.t < 10)) stuck++;

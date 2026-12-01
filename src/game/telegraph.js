@@ -1,13 +1,20 @@
 // Enemy attacks, drawn before they land. Every one uses the reserved danger colour and
 // nothing else does, so a player learns one rule: that colour on the ground is about to hurt.
-// The whole shape is outlined from the first tick (what will be hit), and fills like a clock
-// (when), flashing on the last ticks. Painted into a screen-sized buffer that the renderer
-// lays over the snapped frame, on the ground only, so the colour never passes through the
-// palette or the lights. DOM-free.
+// A shape says three things, each in its own way:
+//   where   its outline, there from the first tick
+//   whether it is still following you   a thin dotted outline while it follows; the moment it
+//           locks the outline goes solid and two pixels thick, with a bright flash on that tick
+//   when    it fills like a clock: a line from the enemy outward (the way the body will come),
+//           a circle from its rim inward (closing on whoever stands in it); full is the strike,
+//           and the last ticks flash
+// Painted into a screen-sized buffer that the renderer lays over the snapped frame, on the
+// ground only, so the colour never passes through the palette or the lights. DOM-free.
 
 import { DANGER } from '../engine/palette.js';
 
-const EDGE = DANGER[3], FILL = DANGER[1], LEAD = DANGER[4], HOT = DANGER[4], HINT = DANGER[0];
+const HINT = DANGER[0], FILL = DANGER[1], LOOSE = DANGER[2], EDGE = DANGER[3], HOT = DANGER[4], WHITE = DANGER[5];
+/** ticks the outline flashes when a shape locks */
+const LOCK_FLASH = 4;
 
 /**
  * @typedef {Object} Telegraph
@@ -20,6 +27,8 @@ const EDGE = DANGER[3], FILL = DANGER[1], LEAD = DANGER[4], HOT = DANGER[4], HIN
  * @property {number} [r]       radius of a circle
  * @property {number} progress  0..1 through the telegraph
  * @property {boolean} [flash]  the last ticks before it lands
+ * @property {boolean} [locked] it has stopped following the hero: from here the shape is a promise
+ * @property {number} [lockTick] the fight's tick on which it locked
  */
 
 /** is world point (px, py) inside the shape, and how far along its clock (0..1)? returns -1 outside */
@@ -36,19 +45,26 @@ export function telegraphAt(t, px, py) {
 /**
  * Paint telegraphs into a screen-sized buffer (cleared by the caller).
  * @param {import('../engine/pixelbuf.js').PixelBuf} buf @param {{ x: number, y: number }} cam @param {Telegraph[]} list
+ * @param {number} [tick] the fight's tick, for the flash on the tick a shape locks
  */
-export function paintTelegraphs(buf, cam, list) {
+export function paintTelegraphs(buf, cam, list, tick = 0) {
   for (const t of list) {
     const R = t.shape === 'circle' ? t.r : t.reach + (t.width ?? 0);
     const x0 = Math.max(0, Math.floor(t.x - R - cam.x)), x1 = Math.min(buf.w - 1, Math.ceil(t.x + R - cam.x));
     const y0 = Math.max(0, Math.floor(t.y - R - cam.y)), y1 = Math.min(buf.h - 1, Math.ceil(t.y + R - cam.y));
+    const locked = !!t.locked, justLocked = locked && tick - (t.lockTick ?? -99) < LOCK_FLASH, thick = locked ? 2 : 1;
+    const out = (wx, wy) => telegraphAt(t, wx + 0.5, wy + 0.5) < 0;
     for (let sy = y0; sy <= y1; sy++) for (let sx = x0; sx <= x1; sx++) {
       const wx = sx + cam.x, wy = sy + cam.y, f = telegraphAt(t, wx + 0.5, wy + 0.5);
       if (f < 0) continue;
-      const edge = telegraphAt(t, wx + 1.5, wy + 0.5) < 0 || telegraphAt(t, wx - 0.5, wy + 0.5) < 0 || telegraphAt(t, wx + 0.5, wy + 1.5) < 0 || telegraphAt(t, wx + 0.5, wy - 0.5) < 0;
+      const edge = out(wx + thick, wy) || out(wx - thick, wy) || out(wx, wy + thick) || out(wx, wy - thick);
+      // the clock: how much of the shape has filled, and where its leading edge is
+      const done = t.shape === 'circle' ? 1 - f <= t.progress : f <= t.progress, lead = Math.abs((t.shape === 'circle' ? 1 - f : f) - t.progress) < 1.5 / R;
       let c = -1;
-      if (edge) c = t.flash ? HOT : EDGE;
-      else if (f <= t.progress) c = t.flash ? ((wx + wy) & 1 ? HOT : EDGE) : Math.abs(f - t.progress) < 1.5 / R ? LEAD : (wx + wy) & 1 ? FILL : -1;
+      if (edge) c = t.flash || justLocked ? WHITE : locked ? EDGE : ((wx + wy) & 1) ? LOOSE : -1;
+      else if (t.flash) c = (wx + wy) & 1 ? HOT : EDGE;
+      else if (lead && locked) c = HOT;
+      else if (done) c = (wx + wy) & 1 ? (locked ? LOOSE : FILL) : -1;  // filled: a bright weave once it is a promise
       else if (((wx + wy * 2) & 3) === 0) c = HINT;                  // the part still to fill: a faint lattice
       if (c >= 0) buf.put(sx, sy, { c });
     }

@@ -35,7 +35,8 @@ export const TOKENS = {
   gap: 20,                   // least ticks between two wind-ups starting
   impactGap: 30,             // least ticks between two strikes beginning: one dodge every 30 ticks can always answer
   fresh: 100,                // ticks from an enemy's spawn marker before it may take a turn (40 of marker, 60 standing)
-  spawnDistance: 110,
+  spawnDistance: 110,        // least px from the hero that anything rises
+  spawnNearFire: 150,        // and, while there is room, no further than this from the fire
   lull: 120,                 // ticks of quiet between waves; the hero's health carries over
   minWarning: 22,            // least ticks between a shape locking and its first hit: a 250 ms reaction, the dodge, and margin
   minTelegraph: 40,          // least ticks a shape is drawn at all

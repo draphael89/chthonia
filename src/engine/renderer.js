@@ -80,8 +80,9 @@ void main() {
     return;
   }
   // a struck thing goes white for a few ticks: the oldest way to say a hit landed
-  o_color = vec4(mix(c.rgb, vec3(1.0), u_flash), 1.0);
-  o_data = vec4(d.r, max(d.g, u_flash), d.b, d.a);
+  // (a negative flash dims toward black instead: the blink of someone who cannot be hit just now)
+  o_color = vec4(mix(c.rgb, u_flash >= 0.0 ? vec3(1.0) : vec3(0.0), abs(u_flash)), 1.0);
+  o_data = vec4(d.r, max(d.g, max(u_flash, 0.0)), d.b, d.a);
   vec4 a = texelFetch(u_aux, local, 0);
   o_aux = vec4(a.r, a.g, float(u_id) / 255.0, a.a);
   o_extra = u_hasExtra ? texelFetch(u_extra, local, 0) : vec4(0.502, 0.502, 0.0, 0.0);
@@ -339,7 +340,7 @@ void main() {
 // reserved danger hue reaches the screen.
 const FS_OVERLAY = `#version 300 es
 precision highp float; precision highp int;
-uniform sampler2D u_color, u_aux;
+uniform sampler2D u_color, u_aux, u_gdata;
 uniform ivec2 u_origin, u_size, u_cam;
 uniform int u_th;
 uniform bool u_groundOnly;
@@ -351,7 +352,8 @@ void main() {
   vec4 c = texelFetch(u_color, local, 0);
   if (c.a < 0.5) discard;
   // a telegraph is painted on the ground: anything standing there stays in front of it
-  if (u_groundOnly && floor(texelFetch(u_aux, ivec2(gl_FragCoord.xy), 0).b * 255.0 + 0.5) != 0.0) discard;
+  // (whatever has a shadow id of its own, or stands more than a few pixels tall: a stone, a reed, a body)
+  if (u_groundOnly && (floor(texelFetch(u_aux, ivec2(gl_FragCoord.xy), 0).b * 255.0 + 0.5) != 0.0 || texelFetch(u_gdata, ivec2(gl_FragCoord.xy), 0).r * 255.0 > 4.5)) discard;
   o = vec4(c.rgb, 1.0);
 }`;
 
@@ -639,6 +641,7 @@ export function createRenderer(canvas, opts = {}) {
         gl.uniform2i(P.overlay.u.u_cam, cam.x, cam.y);
         gl.uniform1i(P.overlay.u.u_th, VIEW_H);
         bind(P.overlay, 1, 'u_aux', gAux);
+        bind(P.overlay, 2, 'u_gdata', gData);
         for (const s of f.overlays) { gl.uniform1i(P.overlay.u.u_groundOnly, s.groundOnly ? 1 : 0); draw(P.overlay, s.sprite.tex, Math.round(s.x), Math.round(s.y)); }
       }
 

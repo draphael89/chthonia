@@ -18,7 +18,8 @@ registerArt({
   notes: 'A hit spark: a bright core for one frame, then rays thrown along the swing that thin and break. Three tiers.',
   bake(p, rng) {
     const b = new PixelBuf(32, 32), a0 = Math.atan2(Math.cos(p.dir * Math.PI / 4), Math.sin(p.dir * Math.PI / 4));   // screen angle of the facing
-    const size = [5, 8, 12][p.tier], rays = [4, 6, 8][p.tier], k = p.frame / (SPARK_FRAMES - 1);
+    // small enough that the body it lands on stays in view: the star is the blow, not a curtain over it
+    const size = [4, 6, 8][p.tier], rays = [4, 6, 8][p.tier], k = p.frame / (SPARK_FRAMES - 1);
     const put = (x, y, c) => { if (b.inside(Math.round(x), Math.round(y))) b.put(Math.round(x), Math.round(y), { c, h: 12, e: 1, n: [0, 0] }); };
     if (p.frame === 0) {                                             // the contact frame: a hard white star
       for (let i = -size; i <= size; i++) { const w = Math.abs(i) < size * 0.4 ? 1 : 0; for (let j = -w; j <= w; j++) { put(16 + i * 0.6, 16 + j, R('bone', 6)); put(16 + j, 16 + i * 0.6, R('bone', 6)); } }
@@ -53,3 +54,45 @@ registerArt({
     return b;
   },
 });
+
+// ---- what a fight leaves on the ground -----------------------------------------------------
+registerArt({
+  id: 'fx.pile',
+  kind: 'decal',
+  size: { w: 20, h: 12 },
+  anchor: { x: 10, y: 7 },
+  params: { size: 1, fade: 0 },
+  variants: [{ size: 0, fade: 0 }, { size: 1, fade: 0 }, { size: 2, fade: 0 }, { size: 1, fade: 1 }, { size: 1, fade: 2 }],
+  notes: 'The ash one of them leaves: a low grey heap with a paler crest and a few flecks, lying flat. Three sizes; it sinks into the ground in two fades before it goes.',
+  bake(p, rng) {
+    const b = new PixelBuf(20, 12), rx = [4.5, 6, 8][p.size] * (1 - p.fade * 0.14), ry = rx * 0.42;
+    const body = p.fade === 0 ? R('ash', 2) : p.fade === 1 ? R('ash', 1) : R('silt', 2), crest = p.fade === 0 ? R('ash', 3) : p.fade === 1 ? R('ash', 2) : R('silt', 3);
+    b.ellipse(10, 7, rx, ry, { c: body, h: 1, n: [0, 0] });
+    b.ellipse(9.4, 6.4, rx * 0.55, ry * 0.5, { c: crest, h: 2, n: [-0.2, -0.3] });
+    // flecks at the rim, in pairs, so the heap has a broken edge and no lone pixel
+    if (p.fade < 2) for (let i = 0; i < 3 + p.size; i++) { const a = rng.range(0, Math.PI * 2), x = Math.round(10 + Math.cos(a) * (rx + 1.2)), y = Math.round(7 + Math.sin(a) * (ry + 0.8)); b.put(x, y, { c: body, h: 0, n: [0, 0] }); b.put(x + 1, y, { c: body, h: 0, n: [0, 0] }); }
+    return b;
+  },
+});
+
+registerArt({
+  id: 'fx.scuff',
+  kind: 'decal',
+  size: { w: 24, h: 12 },
+  anchor: { x: 12, y: 6 },
+  params: { dir: 2, fade: 0 },
+  variants: [{ dir: 2, fade: 0 }, { dir: 0, fade: 0 }, { dir: 3, fade: 1 }, { dir: 5, fade: 2 }],
+  notes: 'Where a heavy blow landed: earth gouged along the swing, dark in the cut with a paler thrown lip on the far side. It weathers out in two fades.',
+  bake(p) {
+    const b = new PixelBuf(24, 12), a = Math.atan2(Math.cos(p.dir * Math.PI / 4) * 0.5, Math.sin(p.dir * Math.PI / 4)), ux = Math.cos(a), uy = Math.sin(a);
+    const cut = p.fade === 0 ? R('silt', 0) : p.fade === 1 ? R('silt', 1) : R('silt', 2), lip = p.fade === 0 ? R('silt', 5) : R('silt', 4), len = 8 - p.fade;
+    for (let t = -len; t <= len; t += 0.5) {
+      const w = 1.6 * (1 - Math.abs(t) / (len + 1)), x = 12 + ux * t, y = 6 + uy * t;
+      for (let o = -w; o <= w; o += 0.5) b.put(Math.round(x - uy * o), Math.round(y + ux * o * 0.6), { c: cut, h: 0, n: [0, 0] });
+      // the thrown lip, on the side the blow travelled toward, only along the middle of the cut
+      if (p.fade < 2 && Math.abs(t) < len * 0.6) { const lx = Math.round(x + ux * 1.2 - uy * (w + 1)), ly = Math.round(y + uy * 1.2 + ux * (w + 1) * 0.6); if (!b.covered(lx, ly)) b.put(lx, ly, { c: lip, h: 1, n: [0, 0] }); }
+    }
+    return b;
+  },
+});
+

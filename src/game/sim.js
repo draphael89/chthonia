@@ -62,6 +62,9 @@ export function createSim(o) {
       let x = 0, y = 0, found = false;
       for (let tries = 0; tries < 200 && !found; tries++) {
         x = rng.range(24, room.w - 24); y = ENEMIES[kind].flies ? rng.range(36, 70) : rng.range(100, 190);
+        // they rise at the edge of the firelight, so the fight is seen: within reach of the fire
+        // while there is room there, anywhere on the bank once there is not
+        if (tries < 120 && Math.hypot(x - room.sockets.fire.x, (y - room.sockets.fire.y) * 1.3) > TOKENS.spawnNearFire) continue;
         const far = Math.hypot(x - player.x, y - player.y) >= TOKENS.spawnDistance - tries * 0.5;
         const clear = ENEMIES[kind].flies || (nav.reaches(reach, x, y, ENEMIES[kind].r) && !solidAt(Math.round(x), Math.round(y)) && !solidAt(Math.round(x + 8), Math.round(y)) && !solidAt(Math.round(x - 8), Math.round(y)) && !solidAt(Math.round(x), Math.round(y - 5)));
         const apart = S.enemies.every((e) => Math.hypot(e.x - x, e.y - y) > 26);
@@ -155,7 +158,7 @@ export function createSim(o) {
         S.swingHit.add(e.id); landed = true; S.stats.hits++; S.stats.hitsBy[player.state] = (S.stats.hitsBy[player.state] ?? 0) + 1;
         const dx = e.x - player.x, dy = e.y - player.y, l = Math.hypot(dx, dy) || 1, dir = [(dx / l) * 0.6 + F.x * 0.4, (dy / l) * 0.6 + F.y * 0.4];
         const was = e.state, dead = strikeEnemy(e, hit, dir, S);
-        emit({ type: 'hit', x: e.x, y: e.y, z: e.z, tier: hit.tier, verb: player.state, dir, facing: player.facing, id: e.id, kind: e.kind, dead, broke: !dead && was === 'tele' && e.state === 'stagger' });
+        emit({ type: 'hit', x: e.x, y: e.y, z: e.z, tier: hit.tier, verb: player.state, dir, facing: player.facing, id: e.id, kind: e.kind, dead, broke: !dead && was === 'tele' && e.state === 'stagger', shrugged: !dead && was === 'tele' && e.state === 'tele' });
         if (dead) { killed = true; S.stats.kills++; emit({ type: 'kill', x: e.x, y: e.y, z: e.z, dir, kind: e.kind, id: e.id }); }
       }
       if (landed) {
