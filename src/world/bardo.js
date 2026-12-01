@@ -37,8 +37,9 @@ export const TERRACES = [
   { id: 'descent', name: 'the way down', cx: 576, cy: 556, rx: 100, ry: 54, cut: 24 },
 ];
 /**
- * A bridge: a straight deck between two terraces, `half` px to either side of its line.
- * @typedef {{ id: string, x0: number, y0: number, x1: number, y1: number, half: number }} Bridge
+ * A bridge: a straight deck between two terraces, `half` px to either side of its line. `stair`:
+ * the painter steps it (it is walked as a slope).
+ * @typedef {{ id: string, x0: number, y0: number, x1: number, y1: number, half: number, stair?: boolean }} Bridge
  */
 /** @type {Bridge[]} */
 export const BRIDGES = [
@@ -47,8 +48,10 @@ export const BRIDGES = [
   // the north way: one stem up from the hearth, and a crossbar between the two northern terraces
   { id: 'north', x0: 576, y0: 90, x1: 576, y1: 262, half: 13 },
   { id: 'crossbar', x0: 540, y0: 90, x1: 612, y1: 90, half: 12 },
-  // the way down: broader than the others, and a stair (the painter steps it; it is walked as a slope)
-  { id: 'south', x0: 576, y0: 386, x1: 576, y1: 514, half: 21 },
+  // the way down: broader than the others, and a stair
+  { id: 'south', x0: 576, y0: 386, x1: 576, y1: 514, half: 21, stair: true },
+  // the stair down off the south terrace's edge, into the dark: walking onto it is the descent
+  { id: 'down', x0: 576, y0: 598, x1: 576, y1: 646, half: 17, stair: true },
 ];
 
 /**
@@ -100,8 +103,8 @@ export function buildBardo(seed = 1, o = {}) {
     hearth: { x: H.cx, y: H.cy },
     /** where the traveller wakes: south of the fire, just outside its rings, on the worn way that leads down */
     entrance: { x: H.cx, y: H.cy + 47 },
-    /** the head of the stair on the south terrace */
-    descent: { x: D.cx, y: D.cy + 8 },
+    /** the head of the stair down, at the south terrace's edge */
+    descent: { x: D.cx, y: 600 },
   };
   /** @type {Prop[]} */
   const props = [];
@@ -184,6 +187,10 @@ export function validateBardo(room) {
   const reach = (p) => { for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) { const x = Math.round(p.x) + dx, y = Math.round(p.y) + dy; if (x >= 0 && y >= 0 && x < w && y < h && seen[y * w + x]) return true; } return false; };
   for (const t of room.terraces) if (!reach({ x: t.cx, y: t.cy + (t.id === 'hearth' ? 30 : 0) })) problems.push(`${t.name} cannot be walked to from the hearth`);
   if (!reach(sockets.descent)) problems.push('the head of the way down cannot be reached');
+  // the stair down itself, far enough onto it that the south terrace's own floor (open to about
+  // y 605) cannot stand in for it: walking onto it is the descent (src/game/camp.js)
+  const down = room.bridges.find((b) => b.id === 'down');
+  if (!down || !reach({ x: down.x0, y: sockets.descent.y + 20 })) problems.push('the stair down cannot be walked onto');
   // every pixel that can be stood on has ground drawn under it
   for (let y = 0; y < h; y += 3) for (let x = 0; x < w; x += 3) if (!solid[y * w + x] && !groundAt(x + 0.5, y + 0.5)) { problems.push(`open air can be stood on at ${x},${y}`); y = h; break; }
   if (area * 4 < 60000) problems.push(`very little can be walked (${area * 4} px)`);

@@ -25,6 +25,12 @@ import { R, KY } from '../../paintkit.js';
 import { FACE, UNDER, groundAt, terraceDist, bridgeDist } from '../../../world/bardo.js';
 
 const D = (i) => R('dusk', i), M = (i) => R('mauve', i);
+/**
+ * The step a stair's first step is painted as, by bridge. The stair down off the south terrace
+ * goes on where the hearth's stair ends up in the dark: its first step is already the tone of the
+ * hearth stair's step 8, and it darkens from there.
+ */
+const STAIR_FROM = { down: 8 };
 /** the far distance's buffer: big enough for the camera's whole travel at half pace */
 export const SKY_W = 768, SKY_H = 432, SKY_PACE = 0.5;
 /** the nearer distance's buffer, for three quarters of the camera's travel */
@@ -290,14 +296,15 @@ export function paintBardo(room) {
   };
   /**
    * A bridge's deck at a pixel: a kerb of long stones down each side, and between them two courses
-   * of slabs of unequal length, so no joint runs straight across. The way south is a stair: four
+   * of slabs of unequal length, so no joint runs straight across. A bridge marked `stair` is a stair: four
    * rows of tread and two of riser to a step, each pair of steps a tone darker than the pair above,
    * until it is the dark's own colour. That is where the light gives out. The way north does the
    * other thing: its stone pales as it goes, until it is the colour of the light it goes into.
    */
   const deck = (bd, x, y) => {
     const horizontal = bd.y0 === bd.y1, along = Math.floor(horizontal ? x - bd.x0 : y - bd.y0), a = horizontal ? y + 0.5 - bd.y0 : x + 0.5 - bd.x0, edgeIn = bd.half - Math.abs(a);
-    const stair = bd.id === 'south' && along >= 12, step = stair ? Math.floor((along - 12) / 6) : 0, inStep = stair ? (along - 12) % 6 : 0, fall = stair ? Math.floor(step / 2) : 0;
+    // (a stair that goes on from where the hearth's ends in the dark begins at that stair's step, not its first)
+    const stair = !!bd.stair && along >= 12, step = stair ? Math.floor((along - 12) / 6) + (STAIR_FROM[bd.id] ?? 0) : 0, inStep = stair ? (along - 12) % 6 : 0, fall = stair ? Math.floor(step / 2) : 0;
     const rise = bd.id === 'north' ? Math.max(0, Math.min(3, Math.floor((bd.y1 - 12 - y) / 14))) : 0;
     if (edgeIn < 3) return { tone: Math.min(7, Math.max(1, ((along + (a < 0 ? 0 : 9)) % 18 === 0 ? 3 : 5) - fall) + rise), kerb: true, edgeIn, rise };
     if (edgeIn < 4) return { tone: 1 + rise, joint: true };
