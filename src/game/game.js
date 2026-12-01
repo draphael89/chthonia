@@ -43,6 +43,8 @@ const HERO_LIGHT = { z: 9, radius: 28, color: 0x9fd4f2, intensity: 0.9 };
 const HERO_ID = 255;
 const GHOST_EVERY = 3, GHOST_LIFE = 7;
 /** a struck body is drawn shoved this many px along the blow, by tier, easing back over RECOIL_TICKS; white for FLASH_FULL ticks, half for FLASH_HALF more */
+/** px round a hidden hero's feet within which a telegraph is drawn over what hides the hero */
+const THROUGH_R = 12;
 const RECOIL = [5, 8, 12], RECOIL_TICKS = 12, FLASH_FULL = 2, FLASH_HALF = 2;
 /** a death, in this file's ticks: the body white for WHITE of them, then breaking up in three steps to DEATH_TICKS */
 const DEATH_WHITE = 3, DEATH_TICKS = 18;
@@ -119,6 +121,8 @@ export function createGame(o) {
   let embers = [], fxRng = createRng(1);
   const fxBuf = new PixelBuf(VIEW_W, VIEW_H), teleBuf = new PixelBuf(VIEW_W, VIEW_H), hudBuf = new PixelBuf(VIEW_W, VIEW_H);
   let fxSprite = null, teleSprite = null, hudSprite = null, hudKey = '';
+  /** the hero is hidden behind something and drawn through it as a plain shape (set each frame) */
+  let heroHidden = false;
   /** the swing's arc drawings, and the one arc redrawn with what a cover stone hides left out */
   const slashBufs = new Map(); let cutSprite = null, cutKey = '';
   let lastShift = { x: 0, y: 0 };
@@ -435,7 +439,7 @@ export function createGame(o) {
 
     // hidden behind a stone or the reeds, the hero shows through as a plain shape: never lost
     {
-      const hid = hiddenShare(pose, hero, propSprites, cam);
+      const hid = hiddenShare(pose, hero, propSprites, cam); heroHidden = hid > 0.35;
       // (a dark shape with a pale line round it: never the bright turquoise of a dodge's afterimage, which means something else)
       if (hid > 0.35) {
         sprites.push({ sprite: sprite(`through:${pose.key}`, () => ghostOf(pose.buf, 2, RAMPS.indigo)), x: hero.x, y: hero.y });
@@ -467,7 +471,10 @@ export function createGame(o) {
       teleBuf.color.fill(0);
       paintTelegraphs(teleBuf, cam, telegraphs, sim.tick);
       if (!teleSprite) teleSprite = renderer.createSprite(teleBuf); else teleSprite.update(teleBuf);
-      overlays.push({ sprite: teleSprite, x: cam.x, y: cam.y, groundOnly: true });
+      // a telegraph lies on the ground, behind whatever stands there. But where the hero is hidden and
+      // shows through as a plain shape, the danger at the hero's feet shows through too: a warning the
+      // player cannot see is no warning (D-48). Where the stone shelters, there is nothing to show.
+      overlays.push({ sprite: teleSprite, x: cam.x, y: cam.y, groundOnly: true, through: heroHidden && o.through !== false ? [Math.round(hx) - cam.x, Math.round(hy) - cam.y, THROUGH_R] : null });
     }
     if (!o.calm && o.hud !== false) {
       const key = `${sim.hp}:${sim.wave}:${hurtFlash > 0}`;

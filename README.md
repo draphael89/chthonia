@@ -37,7 +37,8 @@ Then open http://127.0.0.1:5173/.
 `?paused=1` starts paused; `?motion=reduced`; `?fx=-shadows` switches an effect off (shadows,
 ao, fill, spec, water, mist, glow, vignette, rim); `?res=480x270` tries the other frame. `?sword=0` draws the hero without the sword (for a cold read
 of which way the figure faces); `?face=front` paints the side-on face the other way (D-45);
-`?stride=side` runs the front and back views on the side view's legs, as before D-46.
+`?stride=side` runs the front and back views on the side view's legs, as before D-46. `?through=0` stops a telegraph showing through
+whatever hides the hero (D-48).
 
 ## Read first
 

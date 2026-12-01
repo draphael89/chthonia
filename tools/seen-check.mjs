@@ -4,6 +4,10 @@
 // real page, every frame as rendered is searched for the danger colour, and for each hit the
 // ground where the hero stood when struck must have shown danger colour for the ticks before.
 // Control: the same run with telegraphs not drawn must fail every hit.
+// Then the hits that run never meets: a hero standing behind the tall outcrop, where the stone's
+// drawing hides the ground. A scorpion that has come round the rock and an owl stooping from above
+// both hurt there, and the warning at the hero's feet must still be seen, through the stone, as
+// the hero is. Control: with that switched off (`?through=0`) neither hit counts as seen.
 //
 //   node tools/seen-check.mjs [--seed 7] [--ticks 6000]
 
@@ -35,7 +39,8 @@ function findBrowser() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function run(query) {
+async function run(query, o = {}) {
+  const TICKS = o.ticks ?? Number(arg('--ticks', '6000'));
   const server = await startServer({ quiet: true });
   const profile = mkdtempSync(join(tmpdir(), 'chthonia-capture-'));
   const browser = spawn(findBrowser(), [
@@ -82,7 +87,7 @@ async function run(query) {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: `${server.url}index.html?seed=${SEED}&paused=1&mute=1&herolight=0${query}` });
     await waitFor('window.__game && window.__game.ready', 'the game to boot', 60000);
-    await evaluate('(__game.autoplay("attack"), true)');
+    await evaluate(o.stage ?? '(__game.autoplay("attack"), true)');
     // in the page: play, keep the danger pixels of the last frames, and at every hit look back
     const body = `(() => {
       const g = __game, D = new Set(${JSON.stringify(DANGER)}), W = g.info().viewSize.w, H = g.info().viewSize.h;
@@ -120,6 +125,12 @@ async function run(query) {
 }
 
 const real = await run(''), control = await run('&telegraphs=0');
+// behind the outcrop: the review's staging (the hero at 295,155), an enemy ready to act, and nobody at the controls
+const staged = (foe) => `(__game.stage({ x: 295, y: 155, facing: 0 }, [${JSON.stringify(foe)}]), ((s) => { s.phase = 'fight'; s.hp = s.maxHp; s.mercy = 0; s.tokens.lastStart = -999; s.tokens.lastImpact = -999; for (const e of s.enemies) e.cooldown = 0; })(__game.sim), true)`;
+const hidden = {}, hiddenOff = {};
+for (const [name, foe, ticks] of [['scorpion', ['scorpion', 295, 185], 330], ['owl', ['owl', 295, 110], 90]]) {
+  hidden[name] = await run('', { stage: staged(foe), ticks }); hiddenOff[name] = await run('&through=0', { stage: staged(foe), ticks });
+}
 console.log(JSON.stringify({ seed: SEED, ticks: TICKS, real, control: { hurts: control.hurts, seen: control.seen } }));
 const problems = [];
 if (real.hurts < 8) problems.push(`only ${real.hurts} hits landed, so the run proves little`);
@@ -127,5 +138,11 @@ if (real.seen !== real.hurts) problems.push(`${real.hurts - real.seen} of ${real
 if (real.errors) problems.push(`the page logged errors: ${real.errors[0]}`);
 const controlCaught = control.hurts > 0 && control.seen === 0;
 if (!controlCaught) problems.push(`with telegraphs not drawn, ${control.seen} of ${control.hurts} hits still counted as seen: this check is broken`);
+for (const name of Object.keys(hidden)) {
+  const h = hidden[name], off = hiddenOff[name];
+  if (h.hurts !== 1) problems.push(`behind the outcrop the ${name} hurt the hero ${h.hurts} times (once is the case)`);
+  else if (h.seen !== 1) problems.push(`behind the outcrop the ${name}'s hit was not drawn at the hero's feet: ${JSON.stringify(h.unseen[0])}`);
+  if (off.hurts !== 1 || off.seen !== 0) problems.push(`with the show-through off the ${name}'s hit behind the outcrop still counted as seen (${off.seen} of ${off.hurts}): this check is broken`);
+}
 if (problems.length) { console.log(`FAIL  ${problems.join('; ')}`); process.exit(1); }
-console.log(`PASS  ${real.hurts} hits landed on a hero who never dodges; every one had danger colour drawn where the hero was struck for at least ${MIN_FRAMES} of the ${WARN} ticks before it; with telegraphs not drawn, none of ${control.hurts} counts and the check fails as it should`);
+console.log(`PASS  ${real.hurts} hits landed on a hero who never dodges; every one had danger colour drawn where the hero was struck for at least ${MIN_FRAMES} of the ${WARN} ticks before it; behind the outcrop, where the stone hides the ground, the hit of a scorpion that has come round and of an owl from above are both drawn at the hero's feet through the stone (and neither counts with that switched off); with telegraphs not drawn, none of ${control.hurts} counts and the check fails as it should`);

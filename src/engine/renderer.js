@@ -354,6 +354,7 @@ uniform sampler2D u_color, u_gextra;
 uniform ivec2 u_origin, u_size, u_cam;
 uniform int u_th;
 uniform bool u_groundOnly;
+uniform ivec3 u_through;   // a disc on the frame (x, y, radius; radius 0: none) inside which a ground overlay is drawn over standing things too
 out vec4 o;
 void main() {
   ivec2 screen = ivec2(int(gl_FragCoord.x), u_th - 1 - int(gl_FragCoord.y));
@@ -363,7 +364,13 @@ void main() {
   if (c.a < 0.5) discard;
   // a telegraph is painted on the ground: anything standing there stays in front of it
   // (a stone, a reed, a body: every sprite marks its pixels as standing unless it is drawn as flat)
-  if (u_groundOnly && texelFetch(u_gextra, ivec2(gl_FragCoord.xy), 0).b > 0.5) discard;
+  // ...except right round a hero who is hidden behind one of them: whatever hides the hero must
+  // not hide the danger at the hero's feet (the game passes the disc; it draws the hero's shape
+  // through the same thing on the same condition)
+  if (u_groundOnly && texelFetch(u_gextra, ivec2(gl_FragCoord.xy), 0).b > 0.5) {
+    ivec2 d = screen - u_through.xy;
+    if (u_through.z <= 0 || d.x * d.x + d.y * d.y > u_through.z * u_through.z) discard;
+  }
   o = vec4(c.rgb, 1.0);
 }`;
 
@@ -516,7 +523,7 @@ export function createRenderer(canvas, opts = {}) {
      * @param {{ cam: { x: number, y: number }, time: number,
      *   sprites: Array<{ sprite: any, x: number, y: number, id?: number, sway?: number, baseY?: number, flash?: number, flat?: boolean }>,
      *   reflections?: Array<{ sprite: any, x: number, y: number }>,   mirror images, drawn only onto water
-     *   overlays?: Array<{ sprite: any, x: number, y: number, groundOnly?: boolean }>,
+     *   overlays?: Array<{ sprite: any, x: number, y: number, groundOnly?: boolean, through?: number[] }>,
      *   casters?: Array<{ x: number, y: number, rx: number, ry: number, h: number, id: number }>,
      *   lights: Array<{ x: number, y: number, z: number, radius: number, color: number, intensity: number, glow?: number }>,
      *   ambient: number[], fill?: { dir: number[], color: number[] }, mist?: { amount: number, top: number, color: number[], waterline: number },
@@ -653,7 +660,11 @@ export function createRenderer(canvas, opts = {}) {
         gl.uniform2i(P.overlay.u.u_cam, cam.x, cam.y);
         gl.uniform1i(P.overlay.u.u_th, VIEW_H);
         bind(P.overlay, 1, 'u_gextra', gExtra);
-        for (const s of f.overlays) { gl.uniform1i(P.overlay.u.u_groundOnly, s.groundOnly ? 1 : 0); draw(P.overlay, s.sprite.tex, Math.round(s.x), Math.round(s.y)); }
+        for (const s of f.overlays) {
+          gl.uniform1i(P.overlay.u.u_groundOnly, s.groundOnly ? 1 : 0);
+          gl.uniform3i(P.overlay.u.u_through, s.through ? Math.round(s.through[0]) : 0, s.through ? Math.round(s.through[1]) : 0, s.through ? Math.round(s.through[2]) : 0);
+          draw(P.overlay, s.sprite.tex, Math.round(s.x), Math.round(s.y));
+        }
       }
 
       // 6. present: largest whole-number scale that fits, centred

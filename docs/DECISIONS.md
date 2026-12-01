@@ -595,8 +595,8 @@ ground straight behind the basalt is hidden by the basalt itself. Seed 21 is hel
 check, not by a film. Nobody has judged the look blind; I looked at the frames, which does
 not count.
 
-Open, and worth your word. A hero who stands still behind the outcrop is now safe from both
-ground enemies: in 900 ticks a scorpion swept five times and a centipede lunged five or six
+Open, and worth your word (the scorpion's half of this was answered in D-48). A hero who
+stands still behind the outcrop is now safe from both ground enemies: in 900 ticks a scorpion swept five times and a centipede lunged five or six
 times at a hero standing at (295,155) on seeds 7 and 21, neither came round, and the hero
 kept 100. Only owls reach that pocket. The bots do not use it (their clear rates did not
 move), a person would. The fix is for ground enemies to count stone when they judge range,
@@ -959,3 +959,56 @@ Targets, written before the change, for seeds 7 and 21:
    uncovered on the tick its second wind-up begins, and whether danger colour is drawn near
    the hero in the 22 ticks before the second sweep lands.
 Only the scorpion: the centipede still lunges at stone, and stays open in D-44.
+
+*D-48, what was built (`165ffbc`).* A sweep is *caught* when the hero is inside its reach and
+in the stone's shade as it strikes. The scorpion still gets its whole recovery. After it the
+scorpion is wary: it takes the walker's path round the rock (the cooldown runs while it
+walks); close in, where that path has nothing more to say, it steps sideways the way that
+clears the stone soonest; and it asks for its next turn only when its middle and both edges
+of its body have a straight clear line to the hero. Having come round it stands its ground.
+A sweep with nothing in its way, hit or miss, or a stagger, and it fights as before. No new
+number: the body's own width is the measure.
+
+Against the targets, seeds 7 and 21 alike:
+1. The first sweep strikes on tick 57 and is caught; the scorpion stands open 60 ticks in one
+   place and one facing. Met.
+2. It comes round the west shoulder and winds up again on tick 222 with a clear line. With
+   the response switched off (the control) it winds up again from behind the stone. Met. On
+   the tick that wind-up begins, 73% of the scorpion's drawing is uncovered by anything in
+   front of it; I do not call that seen.
+3. Holding still costs 24 on tick 279. A dodge toward the scorpion four ticks before the
+   strike and a cut on landing leaves the hero on 100 and the scorpion on 98; any press from
+   eleven ticks before the strike to one after works. In the page the same things fall a
+   tick earlier (221, 278; the scorpion on 98 at 290). Met.
+4. The open sweep still hurts on tick 58 and the owl on 57. 200 seeds: skilled 97.5%, the
+   mashers 0, 0, 4 and 0%, no timeout, no violation; those numbers match the last gate to
+   the digit, and the gate does reach this: a sweep was caught in 13 of the skilled bot's
+   200 runs (15 of 6,299 sweeps). Met.
+Round every tall stone on both seeds, a wary scorpion started with the stone in the way came
+round and wound up in 11 of 11 starts (70 to 156 ticks). Two of those stood beside the hero
+for good before the sidestep was added.
+
+5. *What the player can see: a hole, found and closed (its own commit).* With the hero
+   standing behind the basalt, the ground at the hero's feet is behind the basalt's drawing,
+   and a telegraph is painted on the ground. In the 22 ticks before the caught sweep there
+   were 0 danger-coloured pixels within 9 px of the hero, and in the 22 before the sweep
+   that takes 24 there were 3: the safe wind-up and the one that hurts looked the same where
+   the hero stands. `seen-check` asks for 8. The owl's stoop on a hero behind the stone was
+   the same (3 pixels), so the hole dates from D-44, not from this change.
+   The rule now: whatever hides the hero does not hide the danger at the hero's feet. When
+   the hero is drawn through a thing as a plain shape, the telegraph layer is drawn over
+   standing things too within 12 px of the hero's feet, in the same pass and the same exact
+   colours (`?through=0` switches it off). Where the stone shelters there is nothing to
+   show, so the shade stays bare. Measured: before the sweep that lands, 180 pixels on 22 of
+   22 ticks; before the caught sweep, still 0; before the owl's hit, 174 or more on 22 of 22;
+   with it switched off, 3 and 3. `seen-check` now stages both hits behind the outcrop and
+   fails with the switch off.
+   A cold read, one fresh observer, three frames unlabelled: the sweep that lands, with the
+   show-through, "inside" (sure 8 of 10, would move: "the warning pattern shows through the
+   rock where the character stands"); the same frame without it, "cannot tell" (4); the
+   caught sweep, "outside" (6, would not move).
+
+Open. A hero who keeps the stone between them is never swept at: staged for 900 ticks, the
+scorpion wound up once (the caught sweep) and never had a clear line again while the hero
+walked 351 px round the rock. It is slow and the hero is not; alone it is a standoff the
+player chooses, and I left it. The centipede still lunges at stone (D-44).
