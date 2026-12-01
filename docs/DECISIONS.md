@@ -397,8 +397,8 @@ collapse by at least 37%. Still weak, by the artist's own note: the centipede se
 an oval, and the scorpion's shell is low in contrast on the darkest ground.
 
 **D-37. The hero, rounds 2 and 3.** After D-26's cleanliness pass the Claude judge again
-preferred the new hero 6 of 6 over the old one; Neon's verdict on the cleaned hero is recorded
-below when it arrives. The heavy's wind-up now pulls the blade 5 units further behind a
+preferred the new hero 6 of 6 over the old one; Neon preferred it in 4 of 6 (2 of 6 in D-26's
+round), so the target of 5 of 6 with each judge was not met. The heavy's wind-up now pulls the blade 5 units further behind a
 side-on body with a glint at the tip, and its arc has a bone-white core: silhouette of the
 wind-up differs from every light and idle drawing by at least 68 px in every facing, and the
 arc is at least 1.64 times the chop's area. `tools/hero-check.mjs` holds both.
@@ -453,7 +453,13 @@ out from the heaviest hit on level alone (both reach the ceiling); it is told ap
 ambience ducking under it. Nobody has listened to any of it: these are measurements.
 
 **D-42. The final round, and where each thing stands.** Two judges (a fresh Claude worker and
-Gemini Neon), both orders, told nothing.
+Gemini Neon), both orders, told nothing. Every set in this round was filmed while the room's
+third pass was merged and with the hero's light on (the room set compared passes 2 and 3,
+the light set compared it on and off). The room question then sent pass 3 back and the
+light question switched the light off, and nothing else here was judged again on the build
+as it now stands. Each verdict below holds
+for the frames it was given on, which differ from the shipped build in exactly those two
+things.
 - *Room, pass 3 against pass 2.* Neon preferred pass 2 in 6 of 6 (pass 3's dusky violet
   edge reads as "blue veins", its halo as "muddy noise"); the Claude judge split 3 and 3 by
   side. Pass 3 is reverted. Pass 2 stands (it beat pass 1 in 12 of 12, D-38). Neon's verdict
@@ -461,12 +467,13 @@ Gemini Neon), both orders, told nothing.
 - *Seeds and cameras nobody tuned on* (seeds 23 and 41, three cameras): the new room beat the
   old build 6 of 6 with each judge. The frames judged were of pass 3; pass 2 was not put
   through this one separately.
-- *The bar.* Against two Emberwick stills: lost, 0 of 4 with each judge, as in every round
+- *The bar.* Against two Emberwick stills (ours on pass 3, light on): lost, 0 of 4 with each judge, as in every round
   since step 2 (40 of 40 answers). Their reasons have not changed in kind: Emberwick has
   planes of depth and haze; ours is a lit floor whose falloff still steps in bands, with
   props that cast no shadow in the frames they saw and rocks that stay cold. Both judges gave
   the room alone 6 of 10.
-- *The hero, final against the first.* In the final room and light: the Claude judge
+- *The hero, last against the first.* On the pass 3 room with the hero's light on, not the
+  room and light that shipped: the Claude judge
   preferred the old hero in 2 of 3 poses (4 of 6 files), Neon the new one in 2 of 3 (4 of
   6), and they disagree about which poses. Both prefer the old hero in the run to the west in
   the dark, where the new hood and back merge into one leaning shape ("a slanted cylinder").
@@ -481,7 +488,7 @@ Gemini Neon), both orders, told nothing.
   default now (`?herolight=1` brings it back). Neon's alternative, a brightness floor on the
   hero's own pixels with no light on the ground, is untried.
 - *The fight, read cold a third time* (after D-39's fix round, on strips of the right
-  moments): 5 of 10 again. What it credits: "the commit-ring timer language", long generous
+  moments, filmed on pass 3 with the light on): 5 of 10 again. What it credits: "the commit-ring timer language", long generous
   wind-ups, the chop that visibly breaks a body. Why not higher, in its words: "a blow does
   not read as a blow": struck bodies still do not visibly move at this sampling, the heavy's
   arc can pass beside the body it hits, the hero's struck flash is the same cream as an
@@ -489,9 +496,16 @@ Gemini Neon), both orders, told nothing.
   outline is used for open enemies and for the hero behind cover alike. A read between these
   two, on strips cut at the wrong ticks (my error), also gave 5 and is not counted.
 - *The first frame, cold:* 6 of 10; the hero was found fourth or fifth, a speck at the dark
-  left edge. The hero now begins beside the fire, facing out of the picture. Not re-judged.
-- *Final bars, on the build as it stands:* see D-30's bars; the numbers at the last commit
-  are in the report beside this log.
+  left edge. The hero now begins beside the fire, facing out of the picture. Not re-judged,
+  and not to be counted as a fix: the one judged remark there is on a hero standing at the
+  fire is against it (in the Emberwick set a judge said the figure is lost on the brightest
+  pixels of the frame).
+- *Final bars, on the build as it stands* (pass 2 room, light off, cover of D-43, hero
+  starting by the fire; 200 seeds): the skilled bot clears 97.5% (median 186 s, 65 of 100
+  health left), the four mashers 0, 0, 4 and 0%, no fairness violation, no stalemate, replays
+  identical. `check.mjs` 14 of 14, `fight-check` 10 of 10, `seen-check` 14 of 14 with its
+  control at 0 of 14, `play-check` 60 ticks a second with none dropped. `hero-check` passes
+  with one reported miss: back views share a silhouette (0.76 and 0.78 against 0.70).
 The step stops here for review. Not done, and the next things to do in order: the hero's
 head and back in the leaning poses; a struck body that moves far enough to see; the hero's
 hurt in its own colour; the strike as the loudest state of a shape; cast shadows and warm
@@ -505,11 +519,19 @@ hero's shoulder) as cover. After the arc test, a swing lands only if a straight 
 ground from the hero to the middle of the enemy's body, or to either flank, is clear of
 cover: low stones, jars and stakes do not stop a blade, and an enemy showing round the edge
 is still cut. A blocked swing rings on the stone: a two-tick catch, a small jar, grey chips
-thrown back the way the blade came. A swing does not turn toward what it cannot reach, and
+thrown back the way the blade came. Its arc is not drawn across the stone either: the game
+used to lift every swing's arc over whatever stood just in front of the hero, which painted
+the blocked heavy straight over the outcrop it could not pass. The arc keeps that lift over
+low things, and the pixels of it that a cover stone in front of the hero hides are left out
+(142 of them in the review's own case on seed 7). A swing does not turn toward what it cannot reach, and
 the bots walk round. Held by `fight-check` on seeds 7 and 21 (behind the outcrop 36 of 36
 from the heavy and the quick cut; in the open 2 and 26; over a low stone and round the edge
-the heavy lands), with a control that fails when the cover is taken away. Not yet decided,
-and worth your word: enemy attacks. A centipede's lunge already stops at stone because its
-body does; the scorpion's sweep and the owl's stoop still reach behind the outcrop, drawn
-there as they are. Making the sweep stop at cover too would be consistent, and would need
+the heavy lands; every arc pixel over the outcrop left out), with controls that fail when the
+cover is taken away and when the outcrop is not marked tall. In the page the three replays
+were filmed on seed 7 only; seed 21 is held by the check, not by a film. Not yet decided,
+and worth your word: enemy attacks. A centipede's lunge stops at stone because its body
+does (the same check: two lunges at a hero behind the outcrop hurt nothing, the same two on
+open ground both hurt), though it keeps lunging at the stone instead of coming round. The
+scorpion's sweep and the owl's stoop still reach behind the outcrop, drawn there as they
+are. Making the sweep stop at cover too would be consistent, and would need
 the shape to be drawn only where it reaches.
