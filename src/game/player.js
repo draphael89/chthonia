@@ -3,7 +3,7 @@
 // tick's update, so its first drawing is on screen the next time the frame is drawn.
 
 import { bakeArt, getArt } from '../art/registry.js';
-import { MOVE, VERBS, HITS, SMEAR_LINGER, IDLE_GESTURE, REACTIONS, verbTicks, verbFrame, verbStep } from './tuning.js';
+import { MOVE, VERBS, HITS, HERO_STATS, SMEAR_LINGER, IDLE_GESTURE, REACTIONS, verbTicks, verbFrame, verbStep } from './tuning.js';
 
 const FEET = { hw: 4, up: 3, down: 1 };   // collision box around the feet point
 /** px to either side that the hero will step round a corner without being steered */
@@ -64,9 +64,10 @@ export function createPlayer() {
 
     /**
      * @param {number} dt
-     * @param {{ axis: { x: number, y: number }, attack: boolean, heavy?: boolean, dodge: boolean, aim?: number | null, consume: (a: string) => void }} inp
+     * @param {{ axis: { x: number, y: number }, attack: boolean, heavy?: boolean, dodge: boolean, aim?: number | null, aimGap?: number | null, consume: (a: string) => void }} inp
      *   attack / heavy / dodge: pressed within the buffer window and not yet used.
-     *   aim: the facing a swing should take (the fight's aim assist), or null to use the held direction
+     *   aim: the facing a swing should take (the fight's aim assist), or null to use the held direction.
+     *   aimGap: px from the hero to the near side of what it is aimed at, for the lunge
      * @param {(x: number, y: number) => boolean} solidAt pixel test
      */
     update(dt, inp, solidAt) {
@@ -82,11 +83,14 @@ export function createPlayer() {
           // a dodge goes where the stick points, never where the aim does; its clock starts at the press
           if (moving) p.facing = facingOf(axis.x, axis.y);
           const d = moving ? axis : facingVec(p.facing), l = Math.hypot(d.x, d.y) || 1;
-          p.dir = { x: d.x / l, y: d.y / l }; p.cooldown = VERBS.dodge.every;
+          p.dir = { x: d.x / l, y: d.y / l }; p.cooldown = VERBS.dodge.every; p.lunge = 0;
         } else {
           if (VERBS[name].holdsDodge) p.cooldown = Math.max(p.cooldown, VERBS[name].holdsDodge);
           if (inp.aim !== null && inp.aim !== undefined) p.facing = inp.aim; else if (moving) p.facing = facingOf(axis.x, axis.y);
           p.dir = facingVec(p.facing);
+          // aimed at something just out of reach: step that much further in, up to the table's lunge
+          const hit = HITS[name];
+          p.lunge = hit && inp.aimGap !== null && inp.aimGap !== undefined ? Math.max(0, Math.min(HERO_STATS.lunge, inp.aimGap - hit.reach + 5)) : 0;
         }
       };
       const use = (press, name) => { inp.consume(press); start(name); };
@@ -108,7 +112,7 @@ export function createPlayer() {
       const cur = p.verb;
       if (cur) {
         // a verb carries the hero along its facing: a little while it gathers, most on the release
-        const sp = verbStep(cur, p.t) / dt;
+        const live = cur.startup + cur.active, sp = (verbStep(cur, p.t) + (p.lunge && p.t < live ? p.lunge / live : 0)) / dt;
         p.vx = p.dir.x * sp; p.vy = p.dir.y * sp;
         if (p.t === cur.startup && HITS[p.state]) p.smear = { verb: p.state, anim: cur.anim, facing: p.facing, t: 0, ticks: cur.active + SMEAR_LINGER, active: cur.active };
         p.t++;

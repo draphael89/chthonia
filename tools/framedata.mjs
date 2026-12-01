@@ -72,7 +72,8 @@ ${hits.join('\n')}
 A blow whose damage is at least an enemy's poise breaks the attack it is winding up and
 staggers it: the chop and the heavy break a centipede or an owl, the quick cuts do not, and
 nothing breaks a scorpion. A swing begun with no direction held, or held within ${HERO_STATS.aimAngle}° of an enemy nearer
-than ${HERO_STATS.aimRange} px, turns to face that enemy. A dodge never does.
+than ${HERO_STATS.aimRange} px, turns to face that enemy, and steps up to ${HERO_STATS.lunge} px further toward it if it is
+just out of reach. A dodge never does.
 
 ## How a hit is felt
 

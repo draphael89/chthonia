@@ -130,17 +130,17 @@ export function createSim(o) {
       if (S.stun === 0) player.interrupt?.('idle');
     } else {
       // aim assist: a swing started with no direction held, or held roughly toward something, turns to face it
-      let aim = null, best = HERO_STATS.aimRange;
+      let aim = null, aimGap = null, best = HERO_STATS.aimRange;
       for (const e of S.enemies) {
         if (e.state === 'dead' || e.state === 'spawn') continue;
         const dx = e.x - player.x, dy = e.y - player.y, dist = Math.hypot(dx, dy);
         if (dist >= best) continue;
         const held = inp.axis.x || inp.axis.y;
         if (held && (dx * inp.axis.x + dy * inp.axis.y) / (dist || 1) < Math.cos((HERO_STATS.aimAngle * Math.PI) / 180)) continue;
-        best = dist; aim = facingOf(dx, dy);
+        best = dist; aim = facingOf(dx, dy); aimGap = dist - ENEMIES[e.kind].r;
       }
       player.update(STEP, {
-        axis: inp.axis, attack: S.buf.attack > 0, heavy: S.buf.heavy > 0, dodge: S.buf.dodge > 0, aim,
+        axis: inp.axis, attack: S.buf.attack > 0, heavy: S.buf.heavy > 0, dodge: S.buf.dodge > 0, aim, aimGap,
         consume: (a) => { S.buf[a] = 0; },
       }, solidAt);
     }

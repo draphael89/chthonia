@@ -103,9 +103,11 @@ export const HITS = {
  * The hero's body. `stun`: ticks without control after being hit. `protected`: ticks after a
  * hit during which nothing else can land. `shove`: px pushed away from the blow over
  * `shoveTicks`. A swing begun with no direction held, or held within `aimAngle` degrees of an
- * enemy closer than `aimRange` px, turns to face that enemy (a dodge never does).
+ * enemy closer than `aimRange` px, turns to face that enemy (a dodge never does). If that
+ * enemy is a little out of the swing's reach, the swing steps up to `lunge` px further toward
+ * it, so a cut aimed at something lands on it.
  */
-export const HERO_STATS = { hp: 100, stun: 20, protected: 60, shove: 28, shoveTicks: 10, aimRange: 50, aimAngle: 45 };
+export const HERO_STATS = { hp: 100, stun: 20, protected: 60, shove: 28, shoveTicks: 10, aimRange: 50, aimAngle: 45, lunge: 12 };
 
 /**
  * How a hit is felt, by tier (0 quick cut, 1 chop, 2 heavy): `hitstop` ticks the world holds
