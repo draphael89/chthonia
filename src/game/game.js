@@ -648,13 +648,14 @@ export function createGame(o) {
   // the camera keeping the traveller well below the middle of the frame, even light from nowhere.
   /**
    * The camera keeps the traveller well below the middle of the frame: more of the north, where the
-   * light is, in view. On the hearth's terrace it looks no further north than the frame that was
-   * judged: above that hang the undersides of the northern terraces, which nobody has painted. It
-   * moves on the tick, a few px at a time up or down, so leaving the terrace does not jump the
-   * picture. `snap`: go there at once (a wake, a teleport).
+   * light is, in view. Anywhere in the middle row (the hearth's terrace, the two beside it, the
+   * bridges between) it looks no further north than the frame that was judged: above that hang the
+   * undersides of the northern terraces, which nobody has painted. It moves on the tick, a few px
+   * at a time up or down, so going north does not jump the picture. `snap`: go there at once (a
+   * wake, a teleport).
    */
   function campFollow(snap = false) {
-    const room = campWorld.room, top = camp.zone === 'hearth' ? CAMP.hearthTop : 0;
+    const room = campWorld.room, top = player.y > CAMP.rowNorth ? CAMP.hearthTop : 0;
     const wantY = Math.max(0, Math.min(room.h - VIEW_H, Math.max(top, Math.round(player.y - 40 - VIEW_H / 2))));
     cam.x = Math.max(0, Math.min(room.w - VIEW_W, Math.round(player.x - VIEW_W / 2)));
     cam.y = snap ? wantY : cam.y + Math.max(-CAMP.pan, Math.min(CAMP.pan, wantY - cam.y));

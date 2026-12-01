@@ -1690,8 +1690,10 @@ Against the targets:
    dark, at the arrival, the fight at tick 0, wave 0, attempt 0. Control: after 3,000 ticks with
    no input the traveller is still beside the fire, and the descent after that takes the same
    195 ticks and arrives at the fight's tick 0.
-3. Met for a fall: one tap woke the traveller at the entrance (576, 371), and the next descent
-   was attempt 1. A crossing was forced by hand once and gave its line; no tool checks it.
+3. Met. After a fall, one tap woke the traveller at the entrance (576, 371), and the next
+   descent was attempt 1. After a crossing too: `camp-check`'s `crossed` lets the skilled player
+   cross with the dog (the fight's tick 11,771, wave 12) and one tap wakes the traveller beside
+   the fire, woke 'crossed'.
 4. Met. Five round trips: 60 sprites held after the first and after the fifth. A road frame
    after a round trip is 100% on Mictlan's table; with the Bardo's table left set, 81.4%.
 5. Met. The three judged views of pass ten taken from the game differ from the judged frames
@@ -1723,5 +1725,38 @@ the south terrace's plain floor, and the undersides of the two northern terraces
 into the top of the frame as dark shapes when the traveller walks north of the fire.
 
 Open. Every run begins with the road's first frame, where the hero is found at 50 to 60%. A
-fall costs the walk down again, 195 ticks. The crossing's way back to the fire has no check.
-Nothing is kept between runs and nobody but the keeper is in the camp.
+fall costs the walk down again, 195 ticks. Nothing is kept between runs and nobody but the
+keeper is in the camp.
+
+*D-54, after the first build: what the stepped checks could not see (`4dd8b32` and the commit after it).*
+
+In real time. Every camp check steps a paused page. So the default page was run unpaused on
+this machine's GPU and played with the browser's own key events, once, by a script that is not
+kept: 60 ticks a second beside the fire; holding S reached the road in 3,277 ms and 195 ticks,
+with the fight at tick 0, wave 0, attempt 0; the longest frame during the descent was 117 ms,
+the only one over 34 ms, at the change of place and under black; on the screen the picture
+came up from black as it should (brightness 4 at arrival, 17 at 150 ms, 29 at 300 ms, 42 at
+450 ms and steady after); a rule-made player fell and a real J woke the traveller beside the
+fire; nothing in the console. The road's world is now baked just behind the camp's first frame
+(99 ms) and not at the foot of the stair, and the road's creatures are drawn ahead while the
+traveller is in the camp.
+
+A second fresh player, fourteen moves spent around the fire. The keeper's line came up as it
+walked over, and the line of controls matched what could be done. What it found: the two side
+terraces "completely blank… greybox placeholders"; "a jagged dark band" across the top of the
+sky as soon as it stepped onto a side bridge; at the north kerb, with the camera held, the
+traveller "standing on the back railing"; pressing E at the keeper adds nothing to the nod; the
+table, the bench and the pots answer nothing; the west bridge's mouth is narrower than the
+walkway beside it suggests.
+
+The dark band is the underside of the northern terraces, which nobody has painted. The camp's
+camera now looks no further north than the judged frame anywhere in the middle row, and moves
+on the tick, three pixels at a time, when the traveller goes north of it; a wake or a teleport
+snaps it. The three judged views still differ from the judged frames in 0 pixels. This is a
+change to how the camp feels to walk and no one has judged it.
+
+The lore's way-down row and the layout's header now describe what is there: the hearth's stair,
+the south terrace, and the stair that goes on down from its edge.
+
+Still not judged by anyone: the stair down, the camera's limit, the keeper's line. Still plain:
+five terraces. Still unheard: the camp's sound.

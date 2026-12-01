@@ -55,7 +55,8 @@ export const CAMP = {
   fade: 45,                  // ticks the picture takes to go dark on the way down the stair
   rise: 30,                  // ticks the picture takes to come up from black after any change of place
   near: 28,                  // px on the ground within which the traveller is standing by someone
-  hearthTop: 208,            // on the hearth's terrace the camera's top edge goes no further north than this row
+  hearthTop: 208,            // in the middle row (the hearth, the forge, the yard and the bridges between) the camera's top edge goes no further north than this row
+  rowNorth: 246,             // feet north of this row have left the middle row: the camera may follow them north
   pan: 3,                    // px a tick the camp's camera may move up or down toward where it wants to be
 };
 
