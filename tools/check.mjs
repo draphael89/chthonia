@@ -26,6 +26,14 @@
 //                the world is frozen by a hit is kept
 //   dodge-spam   mashing dodge and attack leaves the hero hittable most of the time;
 //                control: with no clock on the dodge the same test must fail
+//   dog          the dog tells a passer-by from an arrival (seeds 7 and 21, walked through the
+//                sim): running past the landing, 41 px or more from its tip, the dog stays
+//                seated and silent with its ear turned for exactly as long as it has noticed
+//                you; walking up between the torches it rises, with its stir and the arrival,
+//                on the tick you enter the approach; a dodge onto the approach is answered on
+//                its tick; back again while it waits at the edge nothing sounds; after it has
+//                sat down again it gets up with a stir and no second arrival. Control: with the
+//                approach as wide as the notice (the rule before) the first pass is welcomed
 //   fight        tools/fight-check.mjs passes (fairness, tokens, replay)
 //   bots         a short bot run: skilled clears, no masher does, no fairness violation
 //                (the full bar is `node tools/bots.mjs --seeds 200 --gate`)
@@ -49,6 +57,7 @@ import { paintHud } from '../src/game/hud.js';
 import { paintTelegraphs } from '../src/game/telegraph.js';
 import { PixelBuf } from '../src/engine/pixelbuf.js';
 import { frameDataMarkdown } from './framedata.mjs';
+import { DOG, createDog, updateDog, dogDrawing, noticed, approaching } from '../src/game/dog.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
@@ -285,6 +294,64 @@ const heroBuf = (anim, frame, facing) => bakeArt('hero.wayfarer', { anim, frame,
   const keep = VERBS.dodge.every; VERBS.dodge.every = 0; const control = share(); VERBS.dodge.every = keep;
   const ok = real <= cap + 0.01 && real < 0.5, controlCaught = !(control <= cap + 0.01);
   result('dodge-spam', ok && controlCaught, !controlCaught ? `with no clock on the dodge the hero was safe only ${(control * 100).toFixed(0)}% of the time, so this check is broken` : ok ? `mashing dodge and attack: safe ${(real * 100).toFixed(0)}% of ticks (the table allows ${(cap * 100).toFixed(0)}%); with no clock on the dodge it is ${(control * 100).toFixed(0)}% and fails as it should` : `mashing dodge and attack leaves the hero safe ${(real * 100).toFixed(0)}% of the time (the table allows ${(cap * 100).toFixed(0)}%)`);
+}
+
+// dog: a glance for a passer-by, the welcome for an arrival, once
+{
+  const R = { x: 1, y: 0 }, L = { x: -1, y: 0 }, U = { x: 0, y: -1 }, D = { x: 0, y: 1 }, O = { x: 0, y: 0 };
+  /** the review's walk and what follows, through the sim; returns one record per tick */
+  const walk = (seed) => {
+    const room = buildRoom(seed), S = createSim({ seed, room, waves: false }), tip = room.sockets.crossing, dog = createDog(), log = [];
+    const tick = (inp, phase) => { S.step(inp); const sounds = updateDog(dog, S.player, tip); log.push({ phase, state: dog.state, glance: dog.glance, drawing: dogDrawing(dog, log.length), sounds, near: noticed(S.player, tip), on: approaching(S.player, tip), e: Math.hypot((S.player.x - tip.x) / DOG.approach.rx, (S.player.y - (tip.y + DOG.approach.dy)) / DOG.approach.ry), tipDist: Math.hypot(S.player.x - tip.x, S.player.y - tip.y) }); };
+    S.player.place(292, 107);
+    for (let t = 1; t <= 131; t++) tick({ axis: t <= 80 ? R : L }, 'pass');            // past the landing and back to it
+    for (let t = 0; t < 110; t++) tick({ axis: t < 24 ? U : O }, 'arrive');              // up between the torches, and wait there
+    for (let t = 0; t < 120; t++) tick({ axis: t < 40 ? D : t < 60 ? O : t < 100 ? U : O }, 'again');   // down the path and back: it is still at the edge
+    S.player.place(100, 150); for (let t = 0; t < 420; t++) tick({ axis: O }, 'gone');   // a long time away
+    S.player.place(346, 107); for (let t = 0; t < 60; t++) tick({ axis: t < 24 ? U : O }, 'return');
+    return log;
+  };
+  /** a fresh dog and a dodge north onto the approach from just below it */
+  const dodgeIn = (seed) => {
+    const room = buildRoom(seed), S = createSim({ seed, room, waves: false }), tip = room.sockets.crossing, dog = createDog();
+    S.player.place(tip.x, tip.y + DOG.approach.dy + DOG.approach.ry + 6); S.player.facing = 4;
+    let entered = -1, answered = -1, state = '';
+    for (let t = 1; t <= 30 && answered < 0; t++) { S.step({ axis: U, dodge: t === 1 }); if (t === 1) state = S.player.state; const snd = updateDog(dog, S.player, tip); if (entered < 0 && approaching(S.player, tip)) entered = t; if (snd.includes('arrive')) answered = t; }
+    return { entered, answered, state };
+  };
+  const problems = [], said = [];
+  for (const seed of [7, 21]) {
+    const log = walk(seed), of = (ph) => log.filter((r) => r.phase === ph), pass = of('pass'), arrive = of('arrive');
+    // (the walk is noticed twice: running past, and again coming back to stand below the landing)
+    const nearTicks = pass.filter((r) => r.near).length, first = pass.findIndex((r) => r.near), last = pass.findIndex((r, i) => i > first && !r.near) - 1;
+    if (nearTicks < 10) problems.push(`seed ${seed}: the pass is noticed on only ${nearTicks} ticks, so the glance is untested`);
+    if (pass.some((r) => r.state !== 'wait' || r.sounds.length)) problems.push(`seed ${seed}: the dog got up or made a sound for a traveller who only ran past`);
+    // the glance, read from its cause: the ear is turned on exactly the ticks within DOG.glance of a tick on which the traveller was noticed
+    const wrong = pass.filter((r, i) => (r.glance > 0) !== pass.slice(Math.max(0, i - DOG.glance + 1), i + 1).some((q) => q.near)).length;
+    if (wrong) problems.push(`seed ${seed}: on ${wrong} ticks of the pass the ear was turned without cause, or not turned with it`);
+    if (pass.some((r) => r.glance > 0 && r.drawing !== 1)) problems.push(`seed ${seed}: the dog had noticed and the turned ear was not drawn`);
+    const clear = Math.min(...pass.map((r) => r.e)), tipClear = Math.min(...pass.map((r) => r.tipDist));
+    if (clear < 1.3) problems.push(`seed ${seed}: the pass comes within ${clear.toFixed(2)} of the approach's radius, so it does not test a passer-by`);
+    const on = arrive.findIndex((r) => r.on), up = arrive.findIndex((r) => r.state === 'rise');
+    if (on < 0) problems.push(`seed ${seed}: walking up between the torches never reaches the approach`);
+    else if (up !== on || arrive[on].sounds.join() !== 'dogStir,arrive') problems.push(`seed ${seed}: the approach is entered ${on + 1} ticks into the turn and the dog rose at ${up + 1} with [${arrive[on].sounds}]`);
+    if (!arrive.some((r) => r.state === 'edge')) problems.push(`seed ${seed}: the dog never reached the water's edge`);
+    if (of('again').some((r) => r.sounds.length || r.state !== 'edge')) problems.push(`seed ${seed}: back at the landing while the dog waits at the edge, it made a sound or left`);
+    if (!of('gone').some((r) => r.state === 'wait')) problems.push(`seed ${seed}: after a long time away the dog had not sat down again, so the second rise is untested`);
+    const ret = of('return'), again = ret.flatMap((r) => r.sounds);
+    if (again.join() !== 'dogStir') problems.push(`seed ${seed}: coming back after it sat down, the sounds were [${again}] (a stir and nothing else)`);
+    const arrivals = log.flatMap((r) => r.sounds).filter((x) => x === 'arrive').length;
+    if (arrivals !== 1) problems.push(`seed ${seed}: the arrival was heard ${arrivals} times`);
+    const dz = dodgeIn(seed);
+    if (dz.state !== 'dodge' || dz.entered < 0) problems.push(`seed ${seed}: the dodge case did not dodge onto the approach (${dz.state}, entered ${dz.entered})`);
+    else if (dz.answered !== dz.entered) problems.push(`seed ${seed}: a dodge reached the approach on tick ${dz.entered} and was answered on ${dz.answered}`);
+    // the control: the rule before, everything on the notice circle
+    const keep = { ...DOG.approach }; Object.assign(DOG.approach, { dy: DOG.notice.dy, rx: DOG.notice.r, ry: DOG.notice.r });
+    const before = walk(seed).filter((r) => r.phase === 'pass'); Object.assign(DOG.approach, keep);
+    if (!before.some((r) => r.sounds.includes('arrive'))) problems.push(`seed ${seed}: with the approach as wide as the notice the pass was still not welcomed, so this check proves nothing`);
+    said.push(`seed ${seed}: the pass, ${tipClear.toFixed(0)} px from the tip and ${clear.toFixed(2)} of the approach's radius away at its nearest, is noticed for ticks ${first + 1} to ${last + 1} (ear turned, no sound, seated); walking up, the dog rises with its stir and the arrival on tick ${131 + on + 1}, the tick the approach is entered; a dodge onto it is answered on its tick (${dz.entered})`);
+  }
+  result('dog', !problems.length, problems.length ? problems.join('; ') : `${said.join('; ')}; back while it waits at the edge nothing sounds; after it has sat down again it rises with a stir and no second arrival; with the approach as wide as the notice the pass is welcomed, as it should be`);
 }
 
 // the fight's own checks, and a short bot run (the full bar takes minutes: node tools/bots.mjs --seeds 200 --gate)

@@ -52,12 +52,12 @@ of which way the figure faces); `?face=front` paints the side-on face the other 
 
 | Command | What it does |
 |---|---|
-| `node tools/check.mjs` | Fourteen browser-free checks, each with a control that must fail, the hero's played through the fight itself. Run before calling anything done. |
+| `node tools/check.mjs` | Fifteen browser-free checks, each with a control that must fail, the hero's played through the fight itself. Run before calling anything done. |
 | `node tools/bots.mjs --seeds 200 --gate` | The challenge bar: a skilled bot and four mashers play 200 seeds. Skilled must clear at least 90%, the best masher at most 10%, with no fairness violation. |
 | `node tools/fight-check.mjs` | Ten checks on the fight's rules (only hurt inside the drawn shape, turns, protection after a hit, replay, tall stone as cover). |
 | `node tools/seen-check.mjs` | Fairness on the picture: every hit on a hero who never dodges had the danger colour drawn where it landed beforehand, read from rendered frames; fails with telegraphs hidden. |
 | `node tools/hero-check.mjs` | The hero's drawings: blade visible, hands in reach, smear on the blade, blade tip inside the sector each swing hits, no isolated pixels. |
-| `node tools/clip.mjs --from 3900 --ticks 720` | A film of a real fight, stepped tick by tick with a bot at the controls. `--slow 4` to study a blow, `--strip 4` for stills. |
+| `node tools/clip.mjs --from 3900 --ticks 720` | A film of a real fight, stepped tick by tick with a bot at the controls. `--slow 4` to study a blow, `--strip 4` for stills, `--sound` for the game's own sound rendered on the same tick clock as the frames. |
 | `node tools/capture.mjs --seed 7 --views final,shadow` | Real WebGL frames from headless Chromium, stepped to an exact tick. `--eval`, `--script`, `--query`, `--name`. |
 | `node tools/tour.mjs` | The hero alone: every verb in all eight facings, to `out/chthonia-tour.mp4`. |
 | `node tools/tour-script.mjs` | Plans that capture by simulation and fails unless every verb shows in every facing. |

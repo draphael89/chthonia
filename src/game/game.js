@@ -26,6 +26,7 @@ import { createSim } from './sim.js';
 import { spawnEnemy } from './enemies.js';
 import { paintTelegraphs } from './telegraph.js';
 import { paintHud } from './hud.js';
+import { createDog, updateDog, dogDrawing } from './dog.js';
 import { skilled, MASHERS } from './bots.js';
 
 /**
@@ -67,6 +68,9 @@ export function createGame(o) {
   const input = createInput();
   // sound is output only: nothing in the simulation ever reads it
   const audio = createAudio({ seed: o.seed, muted: !!o.mute });
+  // every one-shot the game asks for, with the tick it asked on: the tools read this (game.heard())
+  const heard = [], playShot = audio.play.bind(audio);
+  audio.play = (name, opt) => { heard.push([ticks, name]); if (heard.length > 2000) heard.shift(); playShot(name, opt); };
   const runSeed = o.seed >>> 0;
   const lightGain = o.lightGain ?? 1, radiusGain = o.lightRadius ?? 1;
   const ambient = o.ambient ?? AMBIENT, heroLight = o.heroLight ?? 0;
@@ -93,8 +97,8 @@ export function createGame(o) {
   /** dodge afterimages: where the hero was, and which drawing */
   let ghosts = [];
   let toBake = 1;
-  /** the dog on the far bank: waits, and rises and comes to the water when you reach the landing */
-  let dog = { state: 'wait', t: 0, ox: 0, oy: 0, greeted: false, away: 0 };
+  /** the dog on the far bank: glances at a passer-by, rises and comes to the water for whoever walks onto the landing (dog.js) */
+  let dog = createDog();
   let lastStepFrame = -1; const stepFrames = [];
   // ---- how a blow is felt: all of it decoration, on its own random stream ----
   /** shake level 0..1; the view's push along the last blow, in px; ticks the lost flame shows white */
@@ -127,7 +131,7 @@ export function createGame(o) {
     propSprites = world.sprites.map((s) => ({ ...s, sprite: renderer.createSprite(s.buf), frameSprites: s.frames?.map((f) => renderer.createSprite(f)) }));
     for (const s of propSprites) if (s.art === 'mictlan.dog') s.dogSprites = [0, 1, 2, 3, 4].map((pose) => renderer.createSprite(bakeArt('mictlan.dog', { pose }, 1)));
     embers = []; fxRng = createRng(hashInts(seed, 0xe3be));
-    dog = { state: 'wait', t: 0, ox: 0, oy: 0, greeted: false, away: 0 };
+    dog = createDog();
     startFight();
     state = 'play';
     status(true);
@@ -264,14 +268,8 @@ export function createGame(o) {
     }
     ghosts = ghosts.filter((g) => ++g.age < GHOST_LIFE);
 
-    // the dog: it has been waiting for exactly this
-    const C = world.room.sockets.crossing, near = Math.hypot(player.x - C.x, player.y - (C.y + 12)) < 34;
-    dog.t++;
-    if (dog.state === 'wait' && near) { dog.state = 'rise'; dog.t = 0; audio.play('dogStir', { pan: 0.3 }); if (!dog.greeted) { dog.greeted = true; audio.play('arrive'); } }
-    else if (dog.state === 'rise' && dog.t >= 22) { dog.state = 'come'; dog.t = 0; }
-    else if (dog.state === 'come') { const k = Math.min(1, dog.t / 40); dog.ox = Math.round(12 * k); dog.oy = Math.round(4 * k); if (k >= 1) { dog.state = 'edge'; dog.t = 0; } }
-    else if (dog.state === 'edge') { dog.away = near || Math.hypot(player.x - C.x, player.y - C.y) < 110 ? 0 : dog.away + 1; if (dog.away > 300) { dog.state = 'back'; dog.t = 0; } }
-    else if (dog.state === 'back') { const k = 1 - Math.min(1, dog.t / 40); dog.ox = Math.round(12 * k); dog.oy = Math.round(4 * k); if (k <= 0) { dog.state = 'wait'; dog.t = 0; dog.away = 0; } }
+    // the dog: it has been waiting for exactly this (dog.js has the rule; here it is only heard)
+    for (const name of updateDog(dog, player, world.room.sockets.crossing)) audio.play(name, name === 'dogStir' ? { pan: 0.3 } : {});
 
     // what a blow leaves behind keeps moving while the world holds still: that is the point of it
     trauma = Math.max(0, trauma - FEEDBACK.decayPerSecond * dt);
@@ -568,12 +566,14 @@ export function createGame(o) {
           threats: sim.tokens.held.size, hitstop: sim.hitstop, slow: sim.slow, stats: sim.stats, violations: sim.violations.length, firstViolation: sim.violations[0] ?? null,
         },
         feel: { trauma: Math.round(trauma * 1000) / 1000, kick: { ...kick }, motes: motes.length, bursts: bursts.length, motion },
-        dog: { state: dog.state, t: dog.t }, sound: { ready: audio.ready, muted: audio.muted },
+        dog: { state: dog.state, t: dog.t, glance: dog.glance, greeted: dog.greeted, drawing: dogDrawing(dog, ticks) }, sound: { ready: audio.ready, muted: audio.muted },
         sprites: world?.sprites.length ?? 0, lights: world?.lights.length ?? 0, embers: embers.length, bakeMs: Math.round(world?.ms ?? 0), toBake, creaturesToBake: creatureQueue ? creatureQueue.length : -1,
         cam: { ...cam }, viewSize: { w: VIEW_W, h: VIEW_H },
         render: { ...renderer.stats }, fx: { ...renderer.fx },
       };
     },
+    /** the one-shots played since the last call, as [tick, name] (tools) */
+    heard() { return heard.splice(0); },
     /** pause and advance exactly n ticks */
     step(n = 1) { if (!loop.paused) loop.pause(true); loop.step(n); return game.info(); },
     pause(on = true) { loop.pause(on); return loop.paused; },
@@ -686,12 +686,6 @@ function ashOf(buf, step) {
   return g;
 }
 
-/** which drawing of the dog: sitting and watching (an ear turns, a blink), or up on its feet with its tail going */
-function dogDrawing(dog, t) {
-  if (dog.state === 'wait') { const k = t % 430; return k >= 200 && k < 207 ? 2 : k >= 318 && k < 344 ? 1 : 0; }
-  if (dog.state === 'rise') return dog.t < 9 ? 1 : 3;
-  return 3 + (Math.floor(t / (dog.state === 'edge' ? 12 : 6)) % 2);
-}
 /** the air off the river, 0..1: mostly still, with a gust that builds and dies every few seconds (on the tick) */
 function windAt(t) { const s = t / 60; return Math.max(0, Math.sin(s * 0.9) * 0.6 + Math.sin(s * 0.37 + 1.3) * 0.55 - 0.25) ** 1.4; }
 const dist2 = (l, x, y) => (l.x - x) ** 2 + (l.y - y) ** 2;

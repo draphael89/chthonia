@@ -4,7 +4,14 @@
 //
 //   node tools/clip.mjs [--seed 7] [--from 0] [--ticks 600] [--every 1] [--autoplay skilled|attack|heavy|dash|random|none]
 //                       [--eval JS] [--query k=v&k=v] [--out out/clips] [--name clip] [--slow 1] [--scale 3] [--strip N]
+//                       [--sound]
 //
+// --sound    the film carries the game's own sound. The frames are stepped, so the sound is too: the
+//            game's audio graph is built on an offline context that is rendered one tick at a time,
+//            held at each tick boundary while the game takes that tick, so a sound started on tick k
+//            begins (k - 1) / 60 s into the track, the instant frame k appears. Also writes
+//            <name>.wav and <name>-heard.json (every one-shot the game played, with its tick).
+//            Not with --slow or --every.
 // --from     ticks to run before filming (unfilmed)
 // --slow N   play back N times slower (for looking at single frames of a blow)
 // --strip N  also write <name>-strip.png: every Nth frame side by side (for judges who read stills)
@@ -25,6 +32,38 @@ const SEED = Number(arg('--seed', '7')), FROM = Number(arg('--from', '0')), TICK
 const AUTO = arg('--autoplay', 'skilled'), EVAL = arg('--eval', ''), QUERY = arg('--query', ''), NAME = arg('--name', 'clip');
 const OUT = arg('--out', join(ROOT, 'out', 'clips')), SLOW = Number(arg('--slow', '1')), SCALE = Number(arg('--scale', '3')), STRIP = Number(arg('--strip', '0'));
 const CROP = /^(\d+)x(\d+)$/.exec(arg('--crop', '')), ZOOM = Number(arg('--zoom', '2')), COLS = Number(arg('--cols', '6'));
+const SOUND = process.argv.includes('--sound');
+if (SOUND && (SLOW !== 1 || EVERY !== 1)) throw new Error('--sound films at game speed: not with --slow or --every');
+/** in the page: the game's AudioContext becomes an offline one that this tool renders tick by tick */
+const SOUND_SETUP = (secs) => `(() => {
+  const SR = 44100, off = new OfflineAudioContext(2, Math.ceil(SR * ${secs}), SR), S = window.__sound = { ctx: off, ready: true, tick: 0, late: 0, done: null };
+  const live = new Proxy(off, { get(t, k) { if (k === 'state') return 'running'; if (k === 'resume' || k === 'suspend') return () => Promise.resolve(); const v = Reflect.get(t, k); return typeof v === 'function' ? v.bind(t) : v; } });
+  window.AudioContext = function () { return live; }; window.webkitAudioContext = window.AudioContext;
+  window.dispatchEvent(new Event('pointerdown'));                      // the gesture that lets the game start its sound
+  // one tick of the game at the offline context's current time, then render on to the next tick boundary and hold there
+  window.__soundTick = async () => {
+    for (let n = 0; !S.ready; n++) { await new Promise((r) => setTimeout(r, 0)); if (n > 4000) throw new Error('the offline audio render did not reach the tick boundary'); }
+    __game.step(1); S.tick++; S.ready = false;
+    off.suspend(S.tick / 60).then(() => { S.ready = true; });
+    if (S.done) off.resume(); else S.done = off.startRendering();
+    return true;
+  };
+  // after the last tick: render what is left and hand back 16-bit PCM
+  window.__soundEnd = async () => {
+    for (let n = 0; !S.ready; n++) await new Promise((r) => setTimeout(r, 0));
+    off.resume(); const buf = await S.done, L = buf.getChannelData(0), R = buf.getChannelData(1), pcm = new Int16Array(L.length * 2); let peak = 0;
+    for (let i = 0; i < L.length; i++) { peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i])); pcm[i * 2] = Math.max(-1, Math.min(1, L[i])) * 32767; pcm[i * 2 + 1] = Math.max(-1, Math.min(1, R[i])) * 32767; }
+    const u8 = new Uint8Array(pcm.buffer); let bin = ''; for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return { rate: SR, peak, pcm: btoa(bin), ready: __game.info().sound.ready };
+  };
+  return true;
+})()`;
+/** a 16-bit stereo WAV file from interleaved PCM */
+function wav(pcm, rate) {
+  const h = Buffer.alloc(44); h.write('RIFF', 0); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(2, 22);
+  h.writeUInt32LE(rate, 24); h.writeUInt32LE(rate * 4, 28); h.writeUInt16LE(4, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([h, pcm]);
+}
 const track = [];
 
 function findBrowser() {
@@ -89,18 +128,26 @@ async function main() {
 
     await send('Page.enable'); await send('Runtime.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-    await send('Page.navigate', { url: `${server.url}index.html?seed=${SEED}&paused=1&mute=1${QUERY ? `&${QUERY}` : ''}` });
+    await send('Page.navigate', { url: `${server.url}index.html?seed=${SEED}&paused=1${SOUND ? '' : '&mute=1'}${QUERY ? `&${QUERY}` : ''}` });
     await waitFor('window.__game && window.__game.ready', 'the game to boot', 60000);
+    if (SOUND) await evaluate(SOUND_SETUP(((FROM + TICKS) / 60 + 0.25).toFixed(3)));
     if (AUTO !== 'none') await evaluate(`(__game.autoplay(${JSON.stringify(AUTO)}), true)`);
     if (EVAL) await evaluate(`(${EVAL}, true)`);
     // run up to the first filmed tick in chunks, so one slow call cannot time the socket out
-    for (let left = FROM; left > 0; left -= 600) await evaluate(`(__game.step(${Math.min(600, left)}), true)`);
+    if (SOUND) for (let left = FROM; left > 0; left--) await evaluate('__soundTick()');
+    else for (let left = FROM; left > 0; left -= 600) await evaluate(`(__game.step(${Math.min(600, left)}), true)`);
     let n = 0; const events = [];
     for (let k = 0; k < TICKS; k++) {
-      const info = await evaluate('(__game.step(1), { hit: __game.sim.events.filter((e) => e.type === "hit" || e.type === "hurt" || e.type === "kill").map((e) => e.type + (e.verb ? ":" + e.verb : "")), hitstop: __game.sim.hitstop, hx: Math.round(__game.player.x - __game.info().cam.x), hy: Math.round(__game.player.y - __game.info().cam.y) })');
+      if (SOUND) await evaluate('__soundTick()');
+      const info = await evaluate('(' + (SOUND ? 'true' : '__game.step(1)') + ', { hit: __game.sim.events.filter((e) => e.type === "hit" || e.type === "hurt" || e.type === "kill").map((e) => e.type + (e.verb ? ":" + e.verb : "")), hitstop: __game.sim.hitstop, hx: Math.round(__game.player.x - __game.info().cam.x), hy: Math.round(__game.player.y - __game.info().cam.y) })');
       if (k % EVERY === 0) track.push([info.hx, info.hy]);
       if (info.hit.length) events.push(`frame ${Math.floor(k / EVERY) + 1}: ${info.hit.join(', ')}`);
       if (k % EVERY === 0) saveDataUrl(await evaluate('__game.capture("final", true)'), join(frames, `f-${String(++n).padStart(5, '0')}.png`));
+    }
+    if (SOUND) {
+      const snd = await evaluate('__soundEnd()'), heard = await evaluate('__game.heard()'), pcm = Buffer.from(snd.pcm, 'base64').subarray(Math.round((FROM / 60) * snd.rate) * 4);
+      writeFileSync(join(OUT, `${NAME}.wav`), wav(pcm, snd.rate)); writeFileSync(join(OUT, `${NAME}-heard.json`), JSON.stringify(heard));
+      console.log(`sound: ${(pcm.length / 4 / snd.rate).toFixed(2)} s, peak ${snd.peak.toFixed(3)}, the game's audio ${snd.ready ? 'running' : 'NOT running'}, ${heard.length} one-shots played`);
     }
     const end = await evaluate('JSON.stringify(__game.info().fight)');
     console.log(JSON.stringify({ seed: SEED, from: FROM, ticks: TICKS, frames: n }), '\n' + events.join('\n') + '\nat the end: ' + end);
@@ -116,7 +163,7 @@ async function main() {
   }
   // the film: whole-number scale, nearest neighbour, so a pixel stays a pixel
   const fps = 60 / EVERY / SLOW, mp4 = join(OUT, `${NAME}.mp4`);
-  const r = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-framerate', String(fps), '-i', join(frames, 'f-%05d.png'), '-vf', `scale=iw*${SCALE}:ih*${SCALE}:flags=neighbor`, '-r', '60', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '12', mp4]);
+  const r = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-framerate', String(fps), '-i', join(frames, 'f-%05d.png'), ...(SOUND ? ['-i', join(OUT, `${NAME}.wav`)] : []), '-vf', `scale=iw*${SCALE}:ih*${SCALE}:flags=neighbor`, '-r', '60', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '12', ...(SOUND ? ['-c:a', 'aac', '-b:a', '192k', '-shortest'] : []), mp4]);
   console.log(r.status === 0 ? `-> ${mp4}` : `frames are in ${frames}; ffmpeg was not run (${r.error?.message ?? r.stderr})`);
   if (STRIP > 0) {
     const files = readdirSync(frames).filter((f) => f.endsWith('.png')).sort(), pick = files.map((f, i) => i).filter((i) => i % STRIP === 0), imgs = pick.map((i) => decodePng(readFileSync(join(frames, files[i]))));

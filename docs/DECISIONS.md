@@ -872,3 +872,61 @@ is to make `'side'` the default in `poseFor` and set the two 1.25s in `MOVE.cade
 `hero-check plant` gates again (3 px, the boot shown on every tick, a toe on the last
 drawing) with the side view's stride as the control that fails. The default is frame for
 frame the film the review scored, on all 100 ticks of the run, stop and turn.
+
+**D-47. The dog tells a passer-by from an arrival.** From hourly craft review 5: "let the
+dog notice a traveler passing, and save its welcome for a traveler who comes to the water".
+Reproduced first, in the sim and then in the game with sound: from (292,107) running right
+along the bank, never nearer than 42 px to the landing's tip (41 on seed 21), the dog rose
+and both greeting sounds played on tick 26 (25), and it stood at the water by tick 88, 43
+ticks before the traveller turned toward it. One circle did everything: 34 px round a point
+12 px below the tip.
+
+What changed. The rule now lives in `src/game/dog.js`, free of the page, and the game only
+plays what it returns.
+- *Noticed* (that same circle): the seated dog turns an ear, with no sound, for as long as
+  it has noticed you and 24 ticks after, so a dodge through still leaves a glance to see.
+- *The approach* (the review's study's ellipse: centred 8 px below the tip, 22 across by 20
+  deep, between the torches): the welcome. The rise, the step to the water's edge, the stir
+  and the arrival all start on the tick the traveller enters it, walking, running or
+  dodging; nothing is held or pressed. The arrival is heard once in a room.
+- *After.* At the edge it stays while you are within 110 px and for 300 ticks after, then
+  sits down again. Come back while it stands there and nothing sounds; come back after it
+  has sat, and it gets up with its stir and no second arrival. I kept the stir on a second
+  rise: it is the sound of the dog getting up, not a fanfare.
+No new drawing and no new sound.
+
+Held by `check.mjs dog` on seeds 7 and 21, walked through the sim: the pass, 42 px (41) from
+the tip and 1.70 (1.65) of the approach's radius away at its nearest, is noticed on ticks 26
+to 45 (25 to 46), with the ear turned on exactly the ticks that have a cause, the dog seated
+and silent; walking up between the torches the dog rises with both sounds on tick 142
+(141), the tick the approach is entered; a dodge onto the approach is answered on its tick;
+back at the landing while it waits, nothing; after it has sat down, a stir and no arrival.
+Control: with the approach as wide as the notice, which is the rule as it was, the pass is
+welcomed and the check fails.
+
+In the game (the calm room, so that no wave rises at tick 150 in the middle of it): the
+film's own log shows the ear turned from tick 26, the rise at 142 with `dogStir` and
+`arrive`, the only one-shots besides footsteps in 372 ticks, the dog at the edge at 204, and
+the revisit (down the path and back) silent with the dog still there. Seed 21 does the same
+a tick earlier.
+
+Sound in a stepped film. `tools/clip.mjs --sound` builds the game's audio on an offline
+context and renders it a tick at a time, held at each tick boundary while the game takes
+that tick, so picture and sound share one clock. Checked against the review's own recording
+before the rule changed: both greeting sounds on tick 26, the dog at the water at 88. The
+track's mean level is -28.8 dBFS and its peak -8.7. The stretch with the welcome is no
+louder than the stretches of running, where footsteps carry the level (-28.9 against -29.5
+and -28.2 dBFS). I cannot hear it; whether the arrival is unmistakable is for an ear.
+
+A cold read, one fresh observer, the old rule's strip mixed in unlabelled as the control.
+Old: "the dog gets up and comes to the water as soon as the traveller runs past ... it
+treats a passer-by the same as someone who comes to the water". New: the dog "only stirs
+... while seated as the traveller runs past, and gets up and comes forward only once the
+traveller stops at the water's edge". The seated reaction was seen only in the 6x
+enlargement, never at game size, and was taken for the tail.
+
+Open. The glance is two pixels of a 162-pixel dog across the river: it is there and it is
+on time, and at game size nobody will see it. A turned head would show, and needs a new
+drawing, which this pass did not make. In the ordinary room the first wave rises at tick
+150, so a traveller who goes straight to the water is welcomed just as the fight begins;
+untouched.
