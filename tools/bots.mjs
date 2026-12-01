@@ -6,9 +6,12 @@
 //   mashers  four ways of not reading anything: attack only; heavy only; dodge at the enemy
 //            and attack (the dash strike on repeat); and any button at random. None reads a
 //            telegraph. The bar is the best of the four, so no button wins by being mashed.
-// Targets, written before any tuning (docs/DESIGN.md): skilled clears at least 90% of seeds,
-// the best masher at most 10%. Every run also checks the fairness rules: sim.violations must
-// be empty.
+// Every bot plays the whole descent (D-51): it begins at the room's arrival, walks to the fire,
+// which wakes the bank, fights the twelve waves, and once the bank is quiet walks to the landing and
+// crosses with the dog. A clear is that crossing. Targets, written before any tuning
+// (docs/DESIGN.md): skilled clears at least 90% of seeds, the best masher at most 10%. Every run
+// also checks the fairness rules (sim.violations must be empty), and that a run won was won only
+// by the crossing after all twelve waves were cleared.
 //
 //   node tools/bots.mjs [--seeds 200] [--bot skilled|masher|both] [--gate] [--verbose]
 
@@ -26,7 +29,9 @@ export function play(seed, bot, maxTicks = 60 * 60 * 12) {
   const S = createSim({ seed, room: buildRoom(seed) }), mem = { seed };
   let steps = 0;
   while (!S.result && steps++ < maxTicks) S.step(bot(S, mem));
-  return { seed, result: S.result ?? 'timeout', ticks: S.tick, hp: S.hp, wave: S.wave, violations: S.violations, stats: S.stats };
+  // a win that is not a crossing after the twelfth wave is a broken rule, reported with the others
+  const wrongWin = S.result === 'won' && (S.cleared !== WAVES.length || S.crossedAt < 0 || S.wave !== WAVES.length);
+  return { seed, result: S.result ?? 'timeout', ticks: S.tick, hp: S.hp, wave: S.wave, cleared: S.cleared, wokeAt: S.wokeAt, crossedAt: S.crossedAt, violations: wrongWin ? [...S.violations, `won with ${S.cleared} of ${WAVES.length} waves cleared, crossing at ${S.crossedAt}`] : S.violations, stats: S.stats };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -45,6 +50,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       seeds: N, clearPct: +((100 * won.length) / N).toFixed(1), timeouts: runs.filter((r) => r.result === 'timeout').length,
       medianClearSeconds: times.length ? +times[times.length >> 1].toFixed(0) : null, meanHpLeftWhenCleared: won.length ? +(won.reduce((s, r) => s + r.hp, 0) / won.length).toFixed(0) : null,
       deathsByWave: deaths.slice(1).join(' '), damageTakenBy: by, hitsLandedBy: hitsBy, violations: runs.reduce((s, r) => s + r.violations.length, 0), firstViolation: runs.find((r) => r.violations.length)?.violations[0] ?? null,
+      medianWakeSeconds: +(runs.map((r) => r.wokeAt / 60).sort((a, b) => a - b)[runs.length >> 1]).toFixed(1),
+      wonWithoutCrossing: runs.filter((r) => r.result === 'won' && (r.cleared !== WAVES.length || r.crossedAt < 0)).length,
       deterministic: again.ticks === runs[0].ticks && again.hp === runs[0].hp && again.result === runs[0].result,
     };
     if (verbose) for (const r of runs.slice(0, 12)) console.log(name, r.seed, r.result, `wave ${r.wave}`, `${(r.ticks / 60).toFixed(0)} s`, `hp ${r.hp}`);
