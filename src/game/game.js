@@ -136,7 +136,7 @@ export function createGame(o) {
   /** a new fight in the same room: full health, the first wave a breath away */
   function startFight() {
     sim = createSim({ seed: hashInts(runSeed, 0xf19, attempt), room: world.room, waves: !o.calm, holds: motion === 'reduced' ? 0.5 : 1 });
-    player = sim.player; player.bare = o.sword === false;
+    player = sim.player; player.bare = o.sword === false; player.face = o.face === 'front' ? 'front' : null;
     advanced = true; over = 0; trauma = 0; kick = { x: 0, y: 0 }; hurtFlash = 0;
     ghosts = []; bursts = []; motes = []; flashes = []; deaths = []; decals = []; flinch.clear(); hudJolt = 0;
     snapCamera();

@@ -682,3 +682,39 @@ review asked for, so the candidate replaces it only if both judges prefer the ca
 it in most pairs AND the candidate does no worse against the old head than 4 of 8 with
 either judge. Otherwise round 1 stands as committed. Either way the round stops there, the
 loss is reported first, and which face to keep is asked.
+
+*Round 2: the candidate, judged from the working tree.* A fresh Claude worker, told to judge
+each file alone and not to match files up, and Neon again. The same moments and crops.
+- *Candidate against the old head, eight pairs.* Claude 7 of 8. Neon 5 of 8, with one pair
+  split by side. The old head still wins the west run in shade with both (Claude: its "small
+  face notch at the hood's left plus a blue strip keeps the head off the shoulder", the
+  candidate's "big dark face patch merges into the body"), and the west stop by the pyre
+  with Neon. Round 1's face scored 4 of 8 against old with each judge.
+- *Candidate against round 1's face, seven pairs.* Claude: candidate 3 (east run, east stop,
+  west stop), round 1's face 2 (west run in shade, west cut), 2 split by side. Neon:
+  candidate 2 (east run, east stop), round 1's face 0, 4 split, 1 the same. Neon called the
+  two halves "pixel-for-pixel identical" in 5 of 14 files; they differ (by 14 pixels in the
+  frame I counted), so its answers on this set are weak.
+- *North-west,* where both rounds show the same new head: preferred to the old one by both
+  judges in round 2, by Neon in round 1.
+- *By the rule:* the candidate does not win most pairs against round 1's face with both
+  judges, so round 1's face stands as committed. The candidate is kept behind `?face=front`
+  (`buildFigure`'s third argument), byte for byte the head the judges saw, so the two can be
+  compared in play.
+
+Where it stands, with confidence:
+- The steady head: won, with both judges and by measure. High.
+- The north-west notch and rounder back of the hood: preferred or equal in every answer.
+  Medium.
+- The east face: better with the cheek in front. Both judges, both orders, against the old
+  head and against round 1's face. Medium to high.
+- The west face: undecided between the two. And the west run in shade, the review's own
+  frame, is still preferred OLD by every judge in both rounds, against both new faces. They
+  judged it with the sword in the picture; the review's complaint was about reading it
+  without. Low.
+- Not judged at all: the east and west drawings of the dodge, the second and third cuts,
+  the gesture, the heavy, the dash, the hurt and the fall, which the turned face changes;
+  and the steadiness of the five facings the strips did not show, which only the measure
+  speaks for.
+The round stops here. Next, if wanted: the candidate for east and round 1's face for west,
+and the west run in shade taken up by itself.

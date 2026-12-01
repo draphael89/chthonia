@@ -35,7 +35,8 @@ Then open http://127.0.0.1:5173/.
 
 `?seed=7` fixes the room and the fight; `?calm=1` gives the room with nothing in it;
 `?paused=1` starts paused; `?motion=reduced`; `?fx=-shadows` switches an effect off (shadows,
-ao, fill, spec, water, mist, glow, vignette, rim); `?res=480x270` tries the other frame.
+ao, fill, spec, water, mist, glow, vignette, rim); `?res=480x270` tries the other frame. `?sword=0` draws the hero without the sword (for a cold read
+of which way the figure faces); `?face=front` paints the side-on face the other way (D-45).
 
 ## Read first
 

@@ -43,7 +43,7 @@ try {
     seed, view: q.get('view') ?? undefined, paused: flag('paused'), scale: num('scale'), res,
     lightGain: num('lightgain'), lightRadius: num('lightradius'), dither: num('dither'), fx, mute: flag('mute'),
     ambient: (() => { const a = (q.get('ambient') ?? '').split(',').map(Number); return a.length === 3 && a.every((v) => Number.isFinite(v) && v >= 0) ? a : undefined; })(),
-    calm: flag('calm'), demo: flag('demo'), telegraphs: q.get('telegraphs') !== '0', motion, hud: q.get('hud') !== '0', sword: q.get('sword') !== '0', heroLight: num('herolight'),
+    calm: flag('calm'), demo: flag('demo'), telegraphs: q.get('telegraphs') !== '0', motion, hud: q.get('hud') !== '0', sword: q.get('sword') !== '0', face: q.get('face'), heroLight: num('herolight'),
     onStatus: (s) => {
       if (hud) hud.textContent = [s.text || `seed ${s.seed}`, s.motion === 'reduced' ? 'reduced motion' : ''].filter(Boolean).join('  ·  ');
       try { localStorage.setItem('chthonia.motion', s.motion); } catch { /* private window: nothing to remember */ }

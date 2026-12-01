@@ -253,7 +253,7 @@ export function poseFor(anim, frame, facing) {
 const C = {
   hood: R('bone', 5), hoodHi: R('bone', 6), hoodFar: R('ash', 3), hoodRim: R('bone', 3), collar: R('bone', 0),
   cape: R('bone', 2), capeHi: R('bone', 3), sleeve: R('bone', 2), sleeveLo: R('bone', 1),
-  skin: R('ash', 4), face: R('ash', 2), faceLo: R('ash', 1), cheek: R('ash', 3), eye: R('indigo', 0),
+  skin: R('ash', 4), face: R('ash', 2), faceLo: R('ash', 1), cheek: R('ash', 3), cheekWarm: R('bone', 3), eye: R('indigo', 0),
   // the nearer leg a step lighter than before, so a stride reads against its own shadow
   thigh: R('indigo', 4), shin: R('indigo', 3), farLeg: R('indigo', 1), wrap: R('bone', 3), wrapLo: R('bone', 2), farWrap: R('bone', 1), sole: R('umber', 1),
   tunic: R('indigo', 3), tunicLo: R('indigo', 2), belt: R('turq', 2),
@@ -274,7 +274,13 @@ for (const r of Object.values(RAMPS)) r.forEach((c, i) => rampIndex.set(c, [r, i
 const darker = (c) => { const k = rampIndex.get(c); return k ? k[0][Math.max(0, k[1] - 1)] : c; };
 
 /** the hero's solids for a pose and facing, plus the points the inked strokes and accents need */
-export function buildFigure(pose, facing) {
+/**
+ * @param {Pose} pose @param {number} facing
+ * @param {'inside' | 'front'} [face] how the side-on face is painted (D-45). 'inside', the default:
+ *   one patch of shadow under the dome with the cheek inside it. 'front': the cheek at the front of
+ *   the opening, warm, the eye before it and the shadow behind; kept so the two can be compared in play.
+ */
+export function buildFigure(pose, facing, face = 'inside') {
   const fr = frameFor(facing), w = fr.w;
   const lift = pose.bob - pose.crouch;
   // upper body: tipped forward about the hips, turned by the twist
@@ -393,12 +399,13 @@ export function buildFigure(pose, facing) {
     // no rim between them) and the cheek sits inside it, shadow on every side, a step darker than
     // the cheek of the front views: that tone is also the hood's shadow side, and in the dark it
     // comes out as light as the dome, so a cheek in it would read as a piece of hood
-    if (lt[1] > 1.0 && lt[2] < (toViewer ? OPEN_TOP : 1.15) && lt[2] > -2.4 && Math.abs(lt[0]) < 2.7) {
-      const cs = lt[0] * cheekSide;
-      if (toViewer ? cs > CHEEK[0] && cs < CHEEK[1] && lt[2] > CHEEK[2] && lt[2] < CHEEK[3] : lt[1] > 2.05 && lt[2] > -1.35 && lt[2] < 0.35 && cs > 0.1 && cs < 1.7) return { c: toViewer ? C.face : C.cheek };
+    const cs = lt[0] * cheekSide, inside = toViewer !== 0 && face !== 'front', front = toViewer !== 0 && face === 'front';
+    if (lt[1] > 1.0 && lt[2] < (inside ? OPEN_TOP : 1.15) && lt[2] > -2.4 && Math.abs(lt[0]) < 2.7) {
+      if (inside ? cs > CHEEK[0] && cs < CHEEK[1] && lt[2] > CHEEK[2] && lt[2] < CHEEK[3] : lt[1] > 2.05 && lt[2] > -1.35 && lt[2] < 0.35 && cs > 0.1 && cs < 1.7) return { c: inside ? C.face : front ? C.cheekWarm : C.cheek };
       return { c: C.faceLo };                                              // the recess
     }
-    if (lt[1] > 0.55 && lt[2] < 1.8) return { c: C.hoodRim };             // the opening's rim
+    // the opening's rim ('front': only the brow over it; a rim behind the opening is a strip mid-head)
+    if (lt[1] > 0.55 && lt[2] < 1.8 && !(front && lt[2] < 1.15 && cs > 0)) return { c: C.hoodRim };
     if (lt[2] < -2.15) return { c: C.hoodRim };                           // and the hood's underside, over the collar
     return { c: hoodTone(h.n) };
   });
@@ -522,11 +529,12 @@ export function bakeHero(p) { return bakeHeroDetail(p).buf; }
 /**
  * The bake, with what the checks measure: the cast (which part owns each pixel) and the figure.
  * p.pose overrides the animation's pose; p.noSword leaves the sword out (for the facing read);
- * p.noNotch leaves the north-west shoulder whole (the checks' control).
+ * p.noNotch leaves the north-west shoulder whole (the checks' control); p.face: 'front' paints the
+ * side-on face the other way (see buildFigure).
  */
 export function bakeHeroDetail(p) {
   const pose = p.pose ?? poseFor(p.anim, p.frame, p.facing);
-  const fig = buildFigure(pose, p.facing);
+  const fig = buildFigure(pose, p.facing, p.face);
   if (p.noSword) fig.solids = fig.solids.filter((s) => s.part !== 'hilt');
   const cast = castFigure(HERO.w, HERO.h, HERO.ox, HERO.oy, fig.solids, fig.fr);
   // ink: the short tail darker and lying on the cloth, the long one bright to a glowing tip

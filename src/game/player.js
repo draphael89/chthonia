@@ -73,6 +73,10 @@ export function createPlayer() {
     art: 'hero.wayfarer',
     /** drawn without the sword (tools only: a cold read of which way the figure faces, `?sword=0`) */
     bare: false,
+    /** the other painting of the side-on face, for comparing in play (`?face=front`, D-45); null: the default */
+    face: null,
+    /** a drawing's bake parameters with the two switches above applied */
+    variant(a) { return p.bare || p.face ? { ...a, ...(p.bare ? { noSword: true } : {}), ...(p.face ? { face: p.face } : {}) } : a; },
 
     place(x, y) { p.x = p.px = x; p.y = p.py = y; p.vx = p.vy = 0; p.state = 'idle'; p.t = 0; },
 
@@ -206,9 +210,9 @@ export function createPlayer() {
 
     /** baked figure for the current drawing (cached) */
     pose() {
-      const a = p.anim(), key = `${a.anim}:${a.frame}:${a.facing}${p.bare ? ':bare' : ''}`;
+      const a = p.anim(), key = `${a.anim}:${a.frame}:${a.facing}${p.bare ? ':bare' : ''}${p.face ? ':' + p.face : ''}`;
       let buf = cache.get(key);
-      if (!buf) { buf = bakeArt(p.art, p.bare ? { ...a, noSword: true } : a, 1); cache.set(key, buf); }
+      if (!buf) { buf = bakeArt(p.art, p.variant(a), 1); cache.set(key, buf); }
       return { key, buf, anchor: getArt(p.art).anchor, ...a };
     },
 
@@ -222,8 +226,8 @@ export function createPlayer() {
       if (!queue) { queue = []; for (const name of Object.keys(anims)) for (let f = 0; f < (anims[name]?.frames ?? 0); f++) for (let facing = 0; facing < 8; facing++) queue.push({ anim: name, frame: f, facing }); }
       const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
       while (queue.length) {
-        const a = queue.shift(), key = `${a.anim}:${a.frame}:${a.facing}${p.bare ? ':bare' : ''}`;
-        if (!cache.has(key)) cache.set(key, bakeArt(p.art, p.bare ? { ...a, noSword: true } : a, 1));
+        const a = queue.shift(), key = `${a.anim}:${a.frame}:${a.facing}${p.bare ? ':bare' : ''}${p.face ? ':' + p.face : ''}`;
+        if (!cache.has(key)) cache.set(key, bakeArt(p.art, p.variant(a), 1));
         if (typeof performance !== 'undefined' && performance.now() - t0 > budgetMs) break;
       }
       return queue.length;
