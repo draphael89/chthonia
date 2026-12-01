@@ -538,3 +538,63 @@ are. Found on the way and left alone, because it is older than this change: a sw
 east is drawn over what stands in front of the hero and a swing to the west is not (the
 facing's y part lands a rounding hair either side of zero). Making the sweep stop at cover too would be consistent, and would need
 the shape to be drawn only where it reaches.
+
+**D-44. A sweep goes along the ground, a stoop comes from above.** From hourly craft review 2
+(77 of 100), answering D-43's open question: let the scorpion's sweep stop at tall stone and
+the owl's stoop still reach behind it, so the two ask different things of a player at the
+same landmark. Reproduced first on seeds 7 and 21: with the hero at (295,155) and the
+scorpion at (295,185), the sweep struck on tick 57 and took 24 through the outcrop, exactly
+as on open ground at x 245.
+
+What changed. A sweep's shape now carries a shade: every pixel of its circle whose straight
+path on the ground from the scorpion's centre crosses cover, and the stone itself. The shade
+lives in the one test (`telegraphAt`) that the hit, the fairness rule, the painter and the
+bots all ask, so what is drawn and what hurts cannot come apart; it is asked by whole pixel,
+so ink and hurt end on the same pixel. The sim builds it from the room's cover with the
+blade's own path test (`coverBetween`), makes it again whenever the scorpion is moved, and it
+freezes at the lock with the rest of the shape. Nothing new is painted: the sheltered ground
+is bare, and the locked outline runs along its edge only because the painter outlines
+wherever a shape ends. The owl's mark and the centipede's lane are untouched.
+
+One difference from the sword, on purpose: a blade lands if the middle of the enemy's body
+or either flank can be reached (D-43), which is generous to the player; a sweep spares the
+hero only where the pixel under the hero's feet is hidden, one path and no flank rays,
+because for an enemy's attack the drawing is the promise and the hero is hurt exactly inside
+it.
+
+Held by `fight-check cover` on seeds 7 and 21, each with a control that fails:
+- the sweep leaves the hero behind the outcrop on 100 and still strikes; on open ground and
+  behind a low stone it leaves 76; the owl's stoop leaves the sheltered hero on 84; with the
+  room's cover taken away the sheltered hero is hurt;
+- a row of spots across the west shoulder (y 158), each stood on from the lock: 5 hurt, 32
+  spared, every one exactly as the shape says;
+- painted, 2,023 pixels of the circle are sheltered and none carries danger colour (1,092 do
+  with the shade taken off the shape), and the shape agrees with the blade's path test on
+  every pixel.
+On real frames in the page (seed 7): no danger-coloured pixel on sheltered ground at tick 50
+of the sheltered sweep (1,557 elsewhere) or before the step in the shoulder replay (1,869
+elsewhere); with the shade taken off the shape, 282, and the hero is hurt to 76.
+
+Bars after the change, 200 seeds: skilled 97.5% (median 186 s, 65 health left), mashers 0,
+0, 4 and 0%, no timeout, no fairness violation, replays identical. `check.mjs` 14 of 14,
+`fight-check` 10 of 10, `seen-check` 14 of 14 with its control at 0 of 14, `play-check` 60
+ticks a second with none dropped. `seen-check`'s fight is not a test of the shade (a Node
+replay of the same seed and bot, which may not match the page tick for tick, found one sweep
+in five with cover in reach); the cases above are.
+
+The film (seed 7, native scale, HUD on) has four replays: the review's sheltered sweep
+(100), the open sweep at x 245 (76), the owl on the sheltered hero (84), and a step round
+the shoulder (76). The last is staged with the scorpion on the far side of the outcrop, at
+(282,158), and the hero in the shade on open ground in front of the basalt, because in the
+review's own staging the shade's edge runs under the low stone on the west shoulder and the
+ground straight behind the basalt is hidden by the basalt itself. Seed 21 is held by the
+check, not by a film. Nobody has judged the look blind; I looked at the frames, which does
+not count.
+
+Open, and worth your word. A hero who stands still behind the outcrop is now safe from both
+ground enemies: in 900 ticks a scorpion swept five times and a centipede lunged five or six
+times at a hero standing at (295,155) on seeds 7 and 21, neither came round, and the hero
+kept 100. Only owls reach that pocket. The bots do not use it (their clear rates did not
+move), a person would. The fix is for ground enemies to count stone when they judge range,
+and walk round; I left it alone because it changes how enemies move, and the review's own
+case needs the scorpion to sweep at a sheltered hero.

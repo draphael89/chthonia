@@ -10,7 +10,8 @@ by fires that cast shadows, and snapped to one palette. No sprite sheets, no bui
 **Status: step 3 of 5.** One room (the near bank of Apanohuayan, the water passage), the hero,
 and a fight: twelve waves of centipedes, owls and scorpions. Quick cuts chain into a chop or a
 heavy; the dodge turns into a dash strike; every enemy attack is drawn on the ground in one
-reserved colour before it lands. The art has not cleared its own bar: see D-16 and D-25 in
+reserved colour before it lands. Tall stone is cover: it stops your blade and the scorpion's
+sweep; the owl stoops over it. The art has not cleared its own bar: see D-16 and D-25 in
 `docs/DECISIONS.md`.
 
 ## Run it
