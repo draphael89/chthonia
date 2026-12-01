@@ -4,8 +4,13 @@
 // and with the camera panned), whether left and right click swing toward it, whether keys move
 // the hero and start the dodge, the swings, the heavy and the dash strike, ticks per second,
 // dropped time and any console error; then lets the skilled bot fight for fifteen seconds of
-// real time and checks the fight held full speed.
-// Exits 1 if a click or a key did nothing, the fight slowed, or the page logged an error.
+// real time and checks the fight held full speed. A descent begins at the room's arrival (D-51):
+// the first second must pass there with nothing risen. Last, the whole journey, stepped: the
+// skilled bot plays the run to its end, which must be the crossing with the dog after twelve
+// waves, and then one press of J must begin a new descent at the arrival with nothing on the bank;
+// and E, from the keys, does nothing on the landing while the bank fights and crosses once it is quiet.
+// Exits 1 if a click or a key did nothing, the fight slowed, the journey did not end by the
+// crossing, or the page logged an error.
 //
 //   node tools/play-check.mjs [--seed 7] [--dpr 2]     --dpr: the screen's device pixels per CSS pixel (2 on a Retina display)
 
@@ -96,6 +101,9 @@ async function main() {
     const b = await info();
     const tps = b.tick - a.tick;
     if (tps < 20) problems.push(`only ${tps} ticks in a second of real time`);
+    // arriving: a second of real time at the room's edge, and nothing has risen
+    const arrival = await evaluate('__game.world.room.sockets.arrival');
+    if (b.fight.phase !== 'arrive' || b.fight.enemies.length || Math.hypot(b.x - arrival.x, b.y - arrival.y) > 0.5 || b.facing !== 2) problems.push(`a second after boot: phase ${b.fight.phase}, ${b.fight.enemies.length} enemies, the hero at (${b.x},${b.y}) facing ${b.facing}, not standing at the arrival (${arrival.x},${arrival.y}) facing east with nothing risen`);
     // The mouse, with the browser's own mouse events (not ones made in the page): left cuts toward
     // the click, right swings the heavy toward it, the browser's menu stays shut, and the reticle
     // takes the arrow's place over the picture and gives it back over the letterbox.
@@ -110,16 +118,10 @@ async function main() {
     // camera at rest, and again with the hero far enough east that the camera has panned.
     const roundTrip = () => evaluate(`(() => { const g = __game, c = document.getElementById('game'), i = g.info(), k = i.render.scale, r = c.getBoundingClientRect(), dx = Math.floor((c.width - i.viewSize.w * k) / 2), dy = Math.floor((c.height - i.viewSize.h * k) / 2); let worst = 0, n = 0, caught = 0, missed = 0; for (let wy = i.cam.y + 2; wy < i.cam.y + i.viewSize.h; wy += 13) for (let wx = i.cam.x + 2; wx < i.cam.x + i.viewSize.w; wx += 17) { const w = g.renderer.worldPoint(r.left + ((dx + (wx - i.cam.x + 0.5) * k) * r.width) / c.width, r.top + ((dy + (wy - i.cam.y + 0.5) * k) * r.height) / c.height); n++; worst = Math.max(worst, w ? Math.max(Math.abs(w.x - wx), Math.abs(w.y - wy)) : 999); const o = g.renderer.worldPoint(r.left + ((dx + (wx - i.cam.x + 1.5) * k) * r.width) / c.width, r.top + ((dy + (wy - i.cam.y + 0.5) * k) * r.height) / c.height); if (o && o.x === wx + 1 && o.y === wy) caught++; else if (wx - i.cam.x < i.viewSize.w - 1) missed++; } return { worst, n, caught, missed, camX: i.cam.x, scale: k, dpr: devicePixelRatio, letterbox: dy > 0 || dx > 0, corner: g.renderer.worldPoint(r.left + 1, r.top + 1) }; })()`);
     const rest = await roundTrip();
-    await evaluate(`(__game.teleport(400, ${b.y}), true)`); await sleep(120);
-    const panned = await roundTrip();
-    await evaluate(`(__game.teleport(${b.x}, ${b.y}, ${b.facing}), true)`); await sleep(120);
     if (rest.worst !== 0) problems.push(`camera at rest: a click reads back up to ${rest.worst} px from the pixel it was made on (${rest.n} tried, scale ${rest.scale}, device scale ${rest.dpr})`);
-    if (!(panned.camX > 0)) problems.push('the camera did not pan, so the panned case proves nothing');
-    else if (panned.worst !== 0) problems.push(`camera panned ${panned.camX} px: a click reads back up to ${panned.worst} px from the pixel it was made on`);
     if (rest.letterbox && rest.corner) problems.push('a point in the letterbox read back as a place in the world');
-    // control: a point one picture pixel to the right must read back one pixel to the right, or this check could not see an error
-    if (!rest.caught || rest.missed || panned.missed) problems.push(`the read-back check is blind: ${rest.missed + panned.missed} points one pixel off did not read back one pixel off`);
-    const east = await pageOf(b.x + 50, b.y - 12), west = await pageOf(b.x - 50, b.y - 12);
+    // (the hero stands at the room's west edge: 24 px west of them is still on the picture, 50 would not be)
+    const east = await pageOf(b.x + 50, b.y - 12), west = await pageOf(b.x - 24, b.y - 12);
     const lmb = await click(east, 'left');
     if (lmb.hero.state !== 'light1' || lmb.facing !== 2) problems.push(`left click to the east: state ${lmb.hero.state}, facing ${lmb.facing}`);
     await sleep(60);
@@ -160,6 +162,13 @@ async function main() {
     await key('keydown', 'KeyJ', 'j'); await sleep(40); await key('keyup', 'KeyJ', 'j');
     const dashSeen = new Set(); for (let k = 0; k < 10; k++) { dashSeen.add((await info()).hero.state); await sleep(30); }
     if (!dashSeen.has('dashStrike')) problems.push(`Space then J: states seen ${[...dashSeen].join(' ')}`);
+    // the camera panned: the hero taken far enough east that it has moved (which wakes the bank; the fight below begins afresh)
+    await evaluate(`(__game.teleport(400, ${b.y}), true)`); await sleep(120);
+    const panned = await roundTrip();
+    if (!(panned.camX > 0)) problems.push('the camera did not pan, so the panned case proves nothing');
+    else if (panned.worst !== 0) problems.push(`camera panned ${panned.camX} px: a click reads back up to ${panned.worst} px from the pixel it was made on`);
+    // control: a point one picture pixel to the right must read back one pixel to the right, or this check could not see an error
+    if (!rest.caught || rest.missed || panned.missed) problems.push(`the read-back check is blind: ${rest.missed + panned.missed} points one pixel off did not read back one pixel off`);
     // a real fight at full speed: the skilled bot plays for fifteen seconds of real time
     const dropped0 = await evaluate('__game.loop.droppedMs');
     await evaluate('(__game.restart(), __game.autoplay("skilled"), true)');
@@ -171,9 +180,45 @@ async function main() {
     if (dropped - dropped0 > 250) problems.push(`${Math.round(dropped - dropped0)} ms of the fight were dropped`);
     if (f1.fight.violations) problems.push(`fairness: ${f1.fight.firstViolation}`);
     if (f1.fight.stats.hits < 5) problems.push(`the bot landed ${f1.fight.stats.hits} hits in fifteen seconds`);
-    console.log(JSON.stringify({ bootMs, ticksPerSecond: tps, movedPx: +(mid.x - m0.x).toFixed(1), mouse: { deviceScale: rest.dpr, upscale: rest.scale, pixelsReadBack: rest.n + panned.n, worstReadBackPx: Math.max(rest.worst, panned.worst), cameraPannedPx: panned.camX, left: `${lmb.hero.state}/${lmb.facing}`, right: `${rmb.hero.state}/${rmb.facing}`, menusSeen: menus.length, arrowOverPicture: overPicture, arrowOverLetterbox: overLetterbox }, statesFromJ: [...seen], dodgePx: +Math.hypot(d2.x - c.x, d2.y - c.y).toFixed(1), heavy: h1.hero.state, dash: dashSeen.has('dashStrike'), fight: { ticksPerSecond: fightTps, wave: f1.fight.wave, hits: f1.fight.stats.hits, kills: f1.fight.stats.kills, mostEnemies: most, droppedMs: Math.round(dropped - dropped0), drawCalls: f1.render.drawCalls }, scale: d2.render.scale, pageErrors: errors.length }));
+    // The journey, stepped: the skilled bot plays this descent to its end. It must end by the
+    // crossing, after twelve waves. (The bot loses a few seeds in a hundred, so a fall begins
+    // another descent, three at most; a run that ended any other way is a failure.)
+    let end = null, falls = 0, endText = '';
+    for (let tries = 0; tries < 3 && end?.fight.result !== 'won'; tries++) {
+      if (tries) { falls++; await evaluate('(__game.restart(), __game.autoplay("skilled"), true)'); }
+      for (let k = 0; k < 120 && !(end = await evaluate('__game.step(600)')).fight.result; k++);
+      endText = await evaluate(`document.getElementById('hud').textContent`);
+    }
+    const journey = { attempt: end.fight.attempt, falls, result: end.fight.result, phase: end.fight.phase, wave: end.fight.wave, cleared: end.fight.cleared, wokeAt: end.fight.wokeAt, crossedAt: end.fight.crossedAt, endedAt: end.fight.tick, dog: end.dog.state, status: endText };
+    if (end.fight.result !== 'won') problems.push(`the stepped journey ended '${end.fight.result}' in all three descents`);
+    else if (end.fight.cleared !== end.fight.waves || end.fight.crossedAt < 0 || end.fight.phase !== 'won') problems.push(`the journey was won without the crossing after every wave: ${JSON.stringify(journey)}`);
+    if (end.fight.result === 'won' && !/crossed/.test(endText)) problems.push(`at the end the page said '${endText}'`);
+    // then one press of J, with nobody else at the controls, begins a new descent at the arrival
+    await evaluate('(__game.autoplay(null), __game.step(90), true)');
+    await key('keydown', 'KeyJ', 'j'); const again = await evaluate('__game.step(1)'); await key('keyup', 'KeyJ', 'j');
+    journey.restart = { attempt: again.fight.attempt, phase: again.fight.phase, x: again.x, y: again.y, facing: again.facing, enemies: again.fight.enemies.length };
+    if (again.fight.attempt !== end.fight.attempt + 1 || again.fight.result || again.fight.phase !== 'arrive' || again.fight.enemies.length || Math.hypot(again.x - arrival.x, again.y - arrival.y) > 0.5) problems.push(`one press after the end did not begin a new descent at the arrival with nothing risen: ${JSON.stringify(journey.restart)}`);
+    // E crosses, from the keys. On the landing's approach while the bank fights, a real E does nothing and the
+    // dog stays seated (the control); with the bank quiet the dog comes to the water, heard, the page says so,
+    // and a real E crosses and wins the run.
+    const tip = await evaluate('__game.world.room.sockets.crossing'), pressE = async () => { await key('keydown', 'KeyE', 'e'); const r = await evaluate('__game.step(1)'); await key('keyup', 'KeyE', 'e'); return r; };
+    await evaluate(`(__game.teleport(${tip.x}, ${tip.y + 8}, 4), __game.step(2), __game.heard(), true)`);
+    await pressE(); const early = await evaluate('__game.step(60)');
+    const ek = { earlyPhase: early.fight.phase, earlyDog: early.dog.state, earlyCrossedAt: early.fight.crossedAt };
+    if (early.fight.phase === 'crossing' || early.fight.result || early.fight.crossedAt >= 0 || early.dog.state !== 'wait') problems.push(`E on the approach while the bank fought did something: ${JSON.stringify(ek)}`);
+    await evaluate(`(__game.sim.phase = 'quiet', __game.sim.enemies.length = 0, __game.sim.tokens.held.clear(), true)`);
+    let atEdge = null; for (let k = 0; k < 200 && (atEdge = await evaluate('__game.step(1)')).dog.state !== 'edge'; k++);
+    ek.dogAtEdge = atEdge.dog.state; ek.prompt = await evaluate(`document.getElementById('hud').textContent`); ek.heard = (await evaluate('__game.heard()')).map((h) => h[1]).filter((n) => n === 'dogStir' || n === 'arrive');
+    if (atEdge.dog.state !== 'edge') problems.push(`with the bank quiet the dog never reached the water: ${JSON.stringify(ek)}`);
+    if (!/E: cross with the dog/.test(ek.prompt)) problems.push(`at the landing with the dog at the edge the page said '${ek.prompt}'`);
+    if (ek.heard.join() !== 'dogStir,arrive') problems.push(`the dog's coming was heard as [${ek.heard}]`);
+    await pressE(); const crossed = await evaluate('__game.step(60)');
+    ek.result = crossed.fight.result; ek.crossedAt = crossed.fight.crossedAt;
+    if (crossed.fight.result !== 'won' || crossed.fight.crossedAt < 0) problems.push(`a real E at the landing with the dog at the edge did not cross: ${JSON.stringify(ek)}`);
+    journey.eKey = ek;
+    console.log(JSON.stringify({ bootMs, ticksPerSecond: tps, movedPx: +(mid.x - m0.x).toFixed(1), mouse: { deviceScale: rest.dpr, upscale: rest.scale, pixelsReadBack: rest.n + panned.n, worstReadBackPx: Math.max(rest.worst, panned.worst), cameraPannedPx: panned.camX, left: `${lmb.hero.state}/${lmb.facing}`, right: `${rmb.hero.state}/${rmb.facing}`, menusSeen: menus.length, arrowOverPicture: overPicture, arrowOverLetterbox: overLetterbox }, statesFromJ: [...seen], dodgePx: +Math.hypot(d2.x - c.x, d2.y - c.y).toFixed(1), heavy: h1.hero.state, dash: dashSeen.has('dashStrike'), fight: { ticksPerSecond: fightTps, wave: f1.fight.wave, hits: f1.fight.stats.hits, kills: f1.fight.stats.kills, mostEnemies: most, droppedMs: Math.round(dropped - dropped0), drawCalls: f1.render.drawCalls }, journey, scale: d2.render.scale, pageErrors: errors.length }));
     if (errors.length) { console.log(`page reported:\n  ${errors.join('\n  ')}`); problems.push('the page logged errors'); }
-    if (problems.length) { console.log(`FAIL  ${problems.join('; ')}`); process.exitCode = 1; } else console.log('PASS  a click reads back as the pixel it was made on, at rest and panned (and a point one pixel off reads back one pixel off); the real mouse cuts and swings the heavy toward the click and the browser keeps its menu shut; real keys move, cut, dodge, dash-strike and swing the heavy in real time; fifteen seconds of a real fight ran at full speed; console clean');
+    if (problems.length) { console.log(`FAIL  ${problems.join('; ')}`); process.exitCode = 1; } else console.log('PASS  a click reads back as the pixel it was made on, at rest and panned (and a point one pixel off reads back one pixel off); the real mouse cuts and swings the heavy toward the click and the browser keeps its menu shut; real keys move, cut, dodge, dash-strike and swing the heavy in real time; fifteen seconds of a real fight ran at full speed; a descent begins at the arrival with nothing risen, the stepped journey ended by the crossing after twelve waves, and one press began the next descent at the arrival; on the landing a real E does nothing while the bank fights, and once it is quiet the dog comes, heard, the page asks for E, and E crosses; console clean');
     send('Browser.close').catch(() => {});
     await sleep(150);
     ws.onmessage = null;

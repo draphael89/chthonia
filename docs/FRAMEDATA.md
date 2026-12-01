@@ -135,6 +135,18 @@ the hero until it **locks**, then never moves; it hurts only inside what is draw
 
 120 ticks of quiet between waves. Health carries over.
 
+## The descent (D-51)
+
+| | |
+|---|---|
+| Arrival | the room's `sockets.arrival` (the west entrance unless moved), facing east; nothing rises while the hero stays away from the fire |
+| The bank wakes | within 64 px of the fire (the up-and-down distance counted 1.3 times, as where things rise), or anywhere east of it |
+| First lull | 90 ticks (1500 ms) from waking to wave 1 |
+| Quiet | after wave 12 is cleared nothing ends; the dog comes to the water only now |
+| The crossing | interact on the landing's approach with the dog at the edge; the picture fades for 45 ticks (750 ms), then the run is won |
+
+A calm room (`?calm=1`) has no descent: the hero begins beside the fire and the dog welcomes anyone.
+
 ## Movement
 
 | | |

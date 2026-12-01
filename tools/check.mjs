@@ -27,8 +27,9 @@
 //   mouse        independent left/right taps; movement, keyboard and scripted controls; a click
 //                made from a script carries its place; clicks in a letterbox or during a pause
 //                never attack
-//   click-replay a whole fight played by clicking on the nearest enemy is the same fight twice;
-//                control: with every click mirrored to the far side of the hero it must differ
+//   click-replay a whole fight played by clicking on the nearest enemy is the same fight twice, and
+//                it fought (a wave rose and something was killed); control: with every click
+//                mirrored to the far side of the hero it must differ
 //   dodge-spam   mashing dodge and attack leaves the hero hittable most of the time;
 //                control: with no clock on the dodge the same test must fail
 //   dog          the dog tells a passer-by from an arrival (seeds 7 and 21, walked through the
@@ -39,6 +40,19 @@
 //                its tick; back again while it waits at the edge nothing sounds; after it has
 //                sat down again it gets up with a stir and no second arrival. Control: with the
 //                approach as wide as the notice (the rule before) the first pass is welcomed
+//                (the dog is the one the fight owns, its sounds read from the fight's events)
+//   arrival      a descent begins at the room's arrival, feet clear, facing east, and on all 200
+//                room seeds nothing rises while the hero stands there for 1,200 ticks (nor at the
+//                second arrival the first frames were filmed at); control: an arrival moved beside
+//                the fire must see the first wave rise
+//   crossing     a run is won only by the crossing after all twelve waves: a sprinter that runs
+//                to the landing and presses interact on every tick never finishes on the gate's
+//                200 seeds, and the dog never rises for it while the bank fights; the skilled bot's
+//                runs end won with twelve waves cleared and the crossing made; on all 200 room seeds
+//                no route the hero's feet can walk from the arrival to the landing avoids waking the
+//                bank. Controls: with the bank made quiet from the first tick the sprinter crosses
+//                on every seed and every such win is caught as won without the waves; with the wake
+//                rule cut to the fire's reach alone a route round the fire is found
 //   fight        tools/fight-check.mjs passes (fairness, tokens, replay)
 //   bots         a short bot run: skilled clears, no masher does, no fairness violation
 //                (the full bar is `node tools/bots.mjs --seeds 200 --gate`)
@@ -55,16 +69,16 @@ import { spawnSync } from 'node:child_process';
 import { feetBlocked } from '../src/game/player.js';
 import { ANIMS, HERO } from '../src/art/pieces/hero/wayfarer.js';
 import { VERBS, HITS, REACTIONS, FEEDBACK, validateTuning, verbTicks } from '../src/game/tuning.js';
-import { WAVES } from '../src/game/fight-tuning.js';
+import { WAVES, wakes, fireReach, DESCENT } from '../src/game/fight-tuning.js';
 import { createSim } from '../src/game/sim.js';
 import { createInput } from '../src/engine/input.js';
 import { spawnEnemy } from '../src/game/enemies.js';
 import { paintHud, reticleBuf } from '../src/game/hud.js';
-import { skilled, skilledTarget } from '../src/game/bots.js';
+import { skilled, skilledTarget, sprinter } from '../src/game/bots.js';
 import { paintTelegraphs } from '../src/game/telegraph.js';
 import { PixelBuf } from '../src/engine/pixelbuf.js';
 import { frameDataMarkdown } from './framedata.mjs';
-import { DOG, createDog, updateDog, dogDrawing, noticed, approaching } from '../src/game/dog.js';
+import { DOG, dogDrawing, noticed, approaching } from '../src/game/dog.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
@@ -379,8 +393,10 @@ const heroBuf = (anim, frame, facing) => bakeArt('hero.wayfarer', { anim, frame,
   const sum = (S) => [S.result, S.tick, S.hp, S.wave, S.stats.hits, S.stats.hurts, S.player.x.toFixed(3), S.player.y.toFixed(3)].join(' ');
   const seed = hashInts(0xc11c, 1), a = play(seed, clicker(false)), b = play(seed, clicker(false)), other = play(hashInts(0xc11c, 2), clicker(false)), wrong = play(seed, clicker(true));
   const same = sum(a) === sum(b), seedMatters = sum(a) !== sum(other), controlCaught = sum(a) !== sum(wrong) && wrong.stats.hits < a.stats.hits;
-  result('click-replay', same && seedMatters && controlCaught && !a.violations.length,
-    !controlCaught ? `mirroring every click changed nothing that was measured (${a.stats.hits} hits against ${wrong.stats.hits}): the clicks are not reaching the fight` : !same ? `the same clicked fight played twice differed: ${sum(a)} | ${sum(b)}` : !seedMatters ? 'two seeds gave the same clicked fight' : a.violations.length ? `fairness: ${a.violations[0]}` :
+  // (a descent begins at the arrival: a replay that never reached the fire would be the same twice and prove nothing)
+  const fought = a.wave >= 1 && a.stats.kills > 0;
+  result('click-replay', same && seedMatters && controlCaught && fought && !a.violations.length,
+    !fought ? `the clicked fight never fought (wave ${a.wave}, ${a.stats.kills} kills), so its replay proves nothing` : !controlCaught ? `mirroring every click changed nothing that was measured (${a.stats.hits} hits against ${wrong.stats.hits}): the clicks are not reaching the fight` : !same ? `the same clicked fight played twice differed: ${sum(a)} | ${sum(b)}` : !seedMatters ? 'two seeds gave the same clicked fight' : a.violations.length ? `fairness: ${a.violations[0]}` :
     `a fight aimed by clicking is the same twice (${a.result} at tick ${a.tick}, ${a.stats.hits} hits, wave ${a.wave}); another seed differs; with every click mirrored away it lands ${wrong.stats.hits} hits and differs, as it should`);
 }
 
@@ -398,8 +414,8 @@ const heroBuf = (anim, frame, facing) => bakeArt('hero.wayfarer', { anim, frame,
   const R = { x: 1, y: 0 }, L = { x: -1, y: 0 }, U = { x: 0, y: -1 }, D = { x: 0, y: 1 }, O = { x: 0, y: 0 };
   /** the review's walk and what follows, through the sim; returns one record per tick */
   const walk = (seed) => {
-    const room = buildRoom(seed), S = createSim({ seed, room, waves: false }), tip = room.sockets.crossing, dog = createDog(), log = [];
-    const tick = (inp, phase) => { S.step(inp); const sounds = updateDog(dog, S.player, tip); log.push({ phase, state: dog.state, glance: dog.glance, drawing: dogDrawing(dog, log.length), sounds, near: noticed(S.player, tip), on: approaching(S.player, tip), e: Math.hypot((S.player.x - tip.x) / DOG.approach.rx, (S.player.y - (tip.y + DOG.approach.dy)) / DOG.approach.ry), tipDist: Math.hypot(S.player.x - tip.x, S.player.y - tip.y) }); };
+    const room = buildRoom(seed), S = createSim({ seed, room, waves: false }), tip = room.sockets.crossing, dog = S.dog, log = [];
+    const tick = (inp, phase) => { S.step(inp); const sounds = S.events.filter((e) => e.type === 'dog').map((e) => e.sound); log.push({ phase, state: dog.state, glance: dog.glance, drawing: dogDrawing(dog, log.length), sounds, near: noticed(S.player, tip), on: approaching(S.player, tip), e: Math.hypot((S.player.x - tip.x) / DOG.approach.rx, (S.player.y - (tip.y + DOG.approach.dy)) / DOG.approach.ry), tipDist: Math.hypot(S.player.x - tip.x, S.player.y - tip.y) }); };
     S.player.place(292, 107);
     for (let t = 1; t <= 131; t++) tick({ axis: t <= 80 ? R : L }, 'pass');            // past the landing and back to it
     for (let t = 0; t < 110; t++) tick({ axis: t < 24 ? U : O }, 'arrive');              // up between the torches, and wait there
@@ -410,10 +426,10 @@ const heroBuf = (anim, frame, facing) => bakeArt('hero.wayfarer', { anim, frame,
   };
   /** a fresh dog and a dodge north onto the approach from 20 px below it, so the dodge is under way when it gets there */
   const dodgeIn = (seed) => {
-    const room = buildRoom(seed), S = createSim({ seed, room, waves: false }), tip = room.sockets.crossing, dog = createDog();
+    const room = buildRoom(seed), S = createSim({ seed, room, waves: false }), tip = room.sockets.crossing;
     S.player.place(tip.x, tip.y + DOG.approach.dy + DOG.approach.ry + 20); S.player.facing = 4;
     const outside = !approaching(S.player, tip); let entered = -1, answered = -1, state = '';
-    for (let t = 1; t <= 30 && answered < 0; t++) { S.step({ axis: U, dodge: t === 1 }); const snd = updateDog(dog, S.player, tip); if (entered < 0 && approaching(S.player, tip)) { entered = t; state = S.player.state; } if (snd.includes('arrive')) answered = t; }
+    for (let t = 1; t <= 30 && answered < 0; t++) { S.step({ axis: U, dodge: t === 1 }); const snd = S.events.filter((e) => e.type === 'dog').map((e) => e.sound); if (entered < 0 && approaching(S.player, tip)) { entered = t; state = S.player.state; } if (snd.includes('arrive')) answered = t; }
     return { entered, answered, state, outside };
   };
   const problems = [], said = [];
@@ -449,6 +465,104 @@ const heroBuf = (anim, frame, facing) => bakeArt('hero.wayfarer', { anim, frame,
     said.push(`seed ${seed}: the pass, ${tipClear.toFixed(0)} px from the tip and ${clear.toFixed(2)} of the approach's radius away at its nearest, is noticed for ticks ${first + 1} to ${last + 1} (ear turned, no sound, seated); walking up, the dog rises with its stir and the arrival on tick ${131 + on + 1}, the tick the approach is entered; a dodge begun 20 px short reaches it on the dodge's tick ${dz.entered} and is answered on that tick`);
   }
   result('dog', !problems.length, problems.length ? problems.join('; ') : `${said.join('; ')}; back while it waits at the edge nothing sounds; after it has sat down again it rises with a stir and no second arrival; with the approach as wide as the notice the pass is welcomed, as it should be`);
+}
+
+/** the room seeds' rooms, built once for the two checks below (a sim never changes its room) */
+const ROOM_SEEDS = Array.from({ length: ROOMS }, (_, s) => { const seed = hashInts(0xc0ffee, s); return { seed, room: buildRoom(seed) }; });
+
+// arrival: a descent begins at the room's edge, and nothing rises there however long the hero stands
+{
+  const problems = [], STAND = 1200;
+  // the second arrival the first frames were filmed at: the first point along the room's path within 100 px of the fire
+  const SECOND = { x: 78, y: 148 };
+  /** stand at the arrival (or at `at`) for STAND ticks; the tick something first rose, or -1 */
+  const stand = (seed, room, at) => {
+    const keep = room.sockets.arrival; if (at) room.sockets.arrival = at;
+    const S = createSim({ seed, room }), A = room.sockets.arrival, p = S.player; room.sockets.arrival = keep;
+    if (Math.round(p.x) !== A.x || Math.round(p.y) !== A.y || p.facing !== 2) return { bad: `the hero began at (${p.x},${p.y}) facing ${p.facing}, not at the arrival (${A.x},${A.y}) facing east` };
+    if (feetBlocked(p.x, p.y, S.solidAt)) return { bad: 'the hero\'s feet are in something solid at the arrival' };
+    for (let k = 0; k < STAND; k++) { S.step({ axis: NONE }); if (S.events.some((e) => e.type === 'spawn' || e.type === 'wave') || S.enemies.length || S.phase !== 'arrive') return { rose: S.tick }; }
+    return { rose: -1 };
+  };
+  let quiet = 0, quiet2 = 0, caught = 0, latest = 0, farthest = Infinity;
+  for (let s = 0; s < ROOMS; s++) {
+    const { seed, room } = ROOM_SEEDS[s], r = stand(seed, room), r2 = stand(seed, room, SECOND), F = room.sockets.fire;
+    farthest = Math.min(farthest, fireReach(F, SECOND.x, SECOND.y));
+    if (r.bad) problems.push(`seed ${seed}: ${r.bad}`); else if (r.rose >= 0) problems.push(`seed ${seed}: something rose at tick ${r.rose} while the hero stood at the arrival`); else quiet++;
+    if (r2.bad || r2.rose >= 0) problems.push(`seed ${seed}: at the second arrival (${SECOND.x},${SECOND.y}) ${r2.bad ?? `something rose at tick ${r2.rose}`}`); else quiet2++;
+    // control: the same stand, with the arrival moved beside the fire (where the hero used to begin)
+    const c = stand(seed, room, { x: F.x, y: F.y + 26 });
+    if (c.rose >= 0) { caught++; latest = Math.max(latest, c.rose); }
+  }
+  const controlCaught = caught === ROOMS;
+  result('arrival', !problems.length && controlCaught, !controlCaught ? `with the arrival beside the fire the waves began on only ${caught} of ${ROOMS} seeds, so this check proves nothing` : problems.length ? problems.slice(0, 3).join('; ') :
+    `on ${quiet} of ${ROOMS} room seeds the hero begins at the arrival, feet clear, facing east, and nothing rises in ${STAND} ticks of standing there (${quiet2} of ${ROOMS} at the second arrival, ${SECOND.x},${SECOND.y}, ${farthest.toFixed(0)} px from the fire against a wake reach of ${DESCENT.wakeReach}); with the arrival beside the fire the bank woke on every seed, by tick ${latest}, as it should`);
+}
+
+// crossing: a run is won only by the crossing, after all twelve waves
+{
+  const problems = [], said = [];
+  /** was this run won the only way a run may be won? */
+  const wonRight = (S) => S.result === 'won' && S.cleared === WAVES.length && S.wave === WAVES.length && S.crossedAt >= 0;
+  const play = (seed, bot, quietFromStart = false, max = 60 * 60 * 12, room = buildRoom(seed)) => {
+    const S = createSim({ seed, room }), mem = { seed }; let rose = 0, stood = 0, n = 0;
+    if (quietFromStart) S.phase = 'quiet';
+    while (!S.result && n++ < max) {
+      S.step(bot(S, mem));
+      const fighting = S.phase === 'lull' || S.phase === 'fight';
+      if (fighting && approaching(S.player, room.sockets.crossing)) stood++;   // on the approach while the bank fights: what the dog must not answer
+      if (S.phase !== 'quiet' && S.phase !== 'crossing' && S.phase !== 'won' && S.dog.state !== 'wait') rose++;
+    }
+    return { S, rose, stood };
+  };
+  // the sprinter, on the gate's seeds: to the landing, interact on every tick, from the first tick to the last
+  const N = 200; let finished = 0, died = 0, timeouts = 0, roseMidFight = 0, stoodThere = 0, controlWon = 0, controlCaughtWrong = 0, wokeBy = 0;
+  for (let i = 0; i < N; i++) {
+    const seed = hashInts(0xb07, i), room = buildRoom(seed), { S, rose, stood } = play(seed, sprinter, false, 60 * 60 * 12, room);
+    if (S.result === 'won') finished++; else if (S.result === 'dead') died++; else timeouts++;
+    if (rose) roseMidFight++;
+    if (stood) stoodThere++;
+    wokeBy = Math.max(wokeBy, S.wokeAt);
+    // control: the same sprinter with the bank quiet from the first tick, as if the waves were done: it must cross, and the rule must call that win wrong
+    const c = play(seed, sprinter, true, 3000, room).S;
+    if (c.result === 'won') { controlWon++; if (!wonRight(c)) controlCaughtWrong++; }
+  }
+  if (finished) problems.push(`the sprinter finished ${finished} of ${N} seeds`);
+  if (timeouts) problems.push(`the sprinter's run never ended on ${timeouts} seeds`);
+  if (roseMidFight) problems.push(`the dog left its seat for the sprinter while the bank was fighting on ${roseMidFight} seeds`);
+  // (that proves something only where the sprinter did stand on the approach while the bank fought)
+  if (stoodThere < N) problems.push(`the sprinter stood on the approach while the bank fought on only ${stoodThere} of ${N} seeds, so the dog's patience is untested on the rest`);
+  const controlCaught = controlWon === N && controlCaughtWrong === N;
+  // the skilled bot's runs: every one won ends with the twelve waves cleared and the crossing made
+  const sk = [1, 2, 3].map((i) => play(hashInts(0xb07, i), skilled).S);
+  for (const S of sk) if (S.result !== 'won') said.push(`one ${S.result}`); else if (!wonRight(S)) problems.push(`a skilled run was won with ${S.cleared} waves cleared and the crossing at ${S.crossedAt}`);
+  if (!sk.some((S) => S.result === 'won')) problems.push('no skilled run was won, so the rule for a win is untested');
+  // the route: no walk from the arrival to the landing that the hero's feet can take keeps clear of what wakes the bank
+  let routes = 0, controlRoutes = 0;
+  for (let s = 0; s < ROOMS; s++) {
+    const { room } = ROOM_SEEDS[s], w = room.w, h = room.h, solidAt = (x, y) => x < 0 || y < 0 || x >= w || y >= h || room.solid[y * w + x] === 1;
+    const free = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) free[y * w + x] = feetBlocked(x, y, solidAt) ? 0 : 1;
+    const F = room.sockets.fire, tip = room.sockets.crossing, A = room.sockets.arrival;
+    /** a flood of every pixel the hero's feet can stand on, from the arrival, never stepping where `woke` says; does it reach the landing's approach? */
+    const flood = (woke) => {
+      const seen = new Uint8Array(w * h), stack = [A.y * w + A.x];
+      while (stack.length) {
+        const i = stack.pop(); if (seen[i] || !free[i]) continue;
+        const x = i % w, y = (i / w) | 0; if (woke(x, y)) continue;
+        seen[i] = 1; if (approaching({ x, y }, tip)) return true;
+        if (x > 0) stack.push(i - 1); if (x < w - 1) stack.push(i + 1); if (y > 0) stack.push(i - w); if (y < h - 1) stack.push(i + w);
+      }
+      return false;
+    };
+    if (flood((x, y) => wakes(F, x, y))) routes++;
+    // control: the wake rule cut to the fire's reach alone, without "or east of it"
+    if (flood((x, y) => fireReach(F, x, y) <= DESCENT.wakeReach)) controlRoutes++;
+  }
+  if (routes) problems.push(`on ${routes} of ${ROOMS} room seeds the landing can be walked to without waking the bank`);
+  const routeControl = controlRoutes > 0;
+  result('crossing', !problems.length && controlCaught && routeControl,
+    !controlCaught ? `with the bank quiet from the first tick the sprinter crossed on ${controlWon} of ${N} seeds and ${controlCaughtWrong} of those wins were caught as won without the waves, so this check proves nothing` : !routeControl ? 'with the wake rule cut to the fire\'s reach alone no route round the fire was found either, so the route check proves nothing' : problems.length ? problems.join('; ') :
+    `a sprinter that runs to the landing and presses interact on every tick finished 0 of ${N} gate seeds (died on ${died}; the bank woke by tick ${wokeBy} at the latest), and on all ${stoodThere} it stood on the landing's approach while the bank fought and the dog never left its seat for it; the skilled bot's ${sk.filter((S) => S.result === 'won').length} won runs of ${sk.length} each cleared all ${WAVES.length} waves and crossed${said.length ? ` (${said.join(', ')})` : ''}; on ${ROOMS} of ${ROOMS} room seeds no route from the arrival to the landing keeps clear of what wakes the bank. Controls: made quiet from the first tick the sprinter crossed on all ${N} and every such win was caught as won without the waves; with the wake rule cut to the fire's reach alone a route round the fire was found on ${controlRoutes} of ${ROOMS}`);
 }
 
 // the fight's own checks, and a short bot run (the full bar takes minutes: node tools/bots.mjs --seeds 200 --gate)

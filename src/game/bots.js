@@ -6,13 +6,16 @@
 //   mashers  four ways of not reading anything: attack only; heavy only; dodge at the enemy
 //            and attack (the dash strike on repeat); and any button at random
 // Each takes the fight and a scratch object of its own, and returns one tick of input.
-// DOM-free and deterministic.
+// Every one walks the run's real route (D-51): from the arrival to the fire, which wakes the bank,
+// and once the bank is quiet to the landing, where it presses interact to cross with the dog. A
+// bot's clear is that crossing, not the last kill. DOM-free and deterministic.
 
 import { hashInts, createRng } from '../engine/rng.js';
 import { VERBS, HITS } from './tuning.js';
 import { ENEMIES } from './fight-tuning.js';
 import { telegraphAt } from './telegraph.js';
-import { facingVec } from './player.js';
+import { facingVec, feetBlocked } from './player.js';
+import { DOG, approaching } from './dog.js';
 
 const unit = (x, y) => { const l = Math.hypot(x, y) || 1; return { x: x / l, y: y / l }; };
 /** snap a direction to the 8 the keys can make */
@@ -26,6 +29,68 @@ function toward(S, mem, e, around = false) {
   const way = around || Math.hypot(e.x - p.x, e.y - p.y) > 24 ? S.nav.downhill(mem.flood, p.x, p.y) : null;
   return way ? eight({ x: way[0], y: way[1] }) : eight(unit(e.x - p.x, e.y - p.y));
 }
+const N8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+/**
+ * The way to walk to a fixed place across the room (the fire, the landing). Straight at it if the
+ * hero's feet can go straight there; else at the farthest cell along the flood's downhill chain that
+ * the feet can reach in a straight line. (Walking cell to cell on the flood, as a chase does, can
+ * rock between two cells against the pyre forever; a point several cells on cannot.) The way is
+ * any direction, as a stick gives it, not only the eight the keys make.
+ */
+export function walkTo(S, mem, id, x, y) {
+  const p = S.player, nav = S.nav, gw = nav.gw, c = nav.cell;
+  if (mem.walkGoal !== id) { mem.walkGoal = id; mem.walkFlood = nav.flood(x, y); }
+  const clear = (tx, ty) => { const n = Math.ceil(Math.hypot(tx - p.x, ty - p.y)); for (let k = 1; k <= n; k++) if (feetBlocked(p.x + ((tx - p.x) * k) / n, p.y + ((ty - p.y) * k) / n, S.solidAt)) return false; return true; };
+  if (Math.hypot(x - p.x, y - p.y) < 0.5) return { x: 0, y: 0 };
+  if (clear(x, y)) return unit(x - p.x, y - p.y);
+  const dist = mem.walkFlood; let i = nav.cellOf(p.x, p.y), pick = null;
+  for (let step = 0; step < 16 && i >= 0 && dist[i] > 0; step++) {
+    const gx = i % gw, gy = (i / gw) | 0; let best = dist[i], next = -1;
+    for (const [dx, dy] of N8) {
+      const X = gx + dx, Y = gy + dy, j = Y * gw + X;
+      if (X < 0 || Y < 0 || X >= gw || Y >= nav.gh || dist[j] < 0) continue;
+      if (dx && dy && (!nav.open[gy * gw + X] || !nav.open[Y * gw + gx])) continue;
+      if (dist[j] < best) { best = dist[j]; next = j; }
+    }
+    if (next < 0) break;
+    i = next;
+    const cx = (i % gw) * c + (c >> 1), cy = ((i / gw) | 0) * c + (c >> 1);
+    if (clear(cx, cy)) pick = [cx, cy]; else if (pick) break;
+  }
+  if (pick) return unit(pick[0] - p.x, pick[1] - p.y);
+  // pressed against a stone with nothing in a straight line: the way the flood says, or the nearest
+  // way to it that the feet can take a step along (sliding round the stone's face)
+  const way = nav.downhill(dist, p.x, p.y), want = way ? { x: way[0], y: way[1] } : unit(x - p.x, y - p.y), a0 = Math.atan2(want.y, want.x);
+  for (const k of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8]) {
+    const a = a0 + (k * Math.PI) / 8, d = { x: Math.cos(a), y: Math.sin(a) };
+    if (!feetBlocked(p.x + d.x * 3, p.y + d.y * 3, S.solidAt)) return d;
+  }
+  return want;
+}
+/** where the landing's approach is: the dog welcomes whoever stands inside it (dog.js) */
+const landing = (S) => { const tip = S.room.sockets.crossing; return { x: tip.x, y: tip.y + DOG.approach.dy }; };
+
+/**
+ * The run's route, for whenever there is nothing to fight: to the fire while arriving, then, once
+ * the bank is quiet, to the landing, and interact once there. Null while the bank is fighting.
+ */
+export function route(S, mem) {
+  const p = S.player, NONE = { x: 0, y: 0 };
+  if (S.phase === 'arrive') { const F = S.room.sockets.fire; return { axis: walkTo(S, mem, 'fire', F.x, F.y + 26) }; }
+  if (S.phase === 'quiet') {
+    if (approaching(p, S.room.sockets.crossing)) return { axis: NONE, interact: S.dog.state === 'edge' };
+    const L = landing(S); return { axis: walkTo(S, mem, 'landing', L.x, L.y) };
+  }
+  if (S.phase === 'crossing' || S.phase === 'won') return { axis: NONE };
+  return null;
+}
+
+/** not a player: runs straight to the landing and presses interact on every tick, waves or no waves (the crossing check's sprinter) */
+export function sprinter(S, mem = {}) {
+  const p = S.player, L = landing(S);
+  return { axis: approaching(p, S.room.sockets.crossing) ? { x: 0, y: 0 } : walkTo(S, mem, 'landing', L.x, L.y), interact: true };
+}
+
 const nearest = (S, list) => list.reduce((b, e) => { const d = Math.hypot(e.x - S.player.x, e.y - S.player.y); return !b || d < b.d ? { e, d } : b; }, null);
 
 /**
@@ -34,6 +99,7 @@ const nearest = (S, list) => list.reduce((b, e) => { const d = Math.hypot(e.x - 
  * buffer a player's presses go through). None swings at empty air on the way.
  */
 const mash = (pick) => (S, mem = {}) => {
+  const r = route(S, mem); if (r) return r;
   const n = nearest(S, live(S));
   if (!n) return { axis: { x: 0, y: 0 } };
   // (even a masher walks round a stone: it does not read attacks, but it can see what is in the way)
@@ -66,6 +132,7 @@ export function skilledTarget(S) {
 
 /** the skilled bot: what a player who has learned the three attacks does */
 export function skilled(S, mem = {}) {
+  const r = route(S, mem); if (r) return r;
   const p = S.player, foes = live(S), out = { axis: { x: 0, y: 0 }, attack: false, heavy: false, dodge: false };
   mem.t = (mem.t ?? 0) + 1;
   // 1. is something about to land where I stand?

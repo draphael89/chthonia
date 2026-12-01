@@ -3,7 +3,8 @@
 // shape's geometry. This checks it against the picture: a bot that never dodges plays in the
 // real page, every frame as rendered is searched for the danger colour, and for each hit the
 // ground where the hero stood when struck must have shown danger colour for the ticks before.
-// Control: the same run with telegraphs not drawn must fail every hit.
+// Control: the same run with telegraphs not drawn must fail every hit. Both runs must have fought:
+// a descent begins away from the fire, and the masher fights only once it has walked there.
 // Then the hits that run never meets: a hero standing behind the tall outcrop, where the stone's
 // drawing hides the ground. A scorpion that has come round the rock and an owl stooping from above
 // both hurt there, and the warning at the hero's feet must still be seen, through the stone, as
@@ -91,10 +92,11 @@ async function run(query, o = {}) {
     // in the page: play, keep the danger pixels of the last frames, and at every hit look back
     const body = `(() => {
       const g = __game, D = new Set(${JSON.stringify(DANGER)}), W = g.info().viewSize.w, H = g.info().viewSize.h;
-      window.__seen ??= { ring: [], hurts: 0, seen: 0, unseen: [], ticks: 0 };
+      window.__seen ??= { ring: [], hurts: 0, seen: 0, unseen: [], ticks: 0, waves: 0, woke: 0 };
       const S = window.__seen;
       for (let k = 0; k < 300 && S.ticks < ${TICKS}; k++, S.ticks++) {
         g.step(1);
+        S.waves = Math.max(S.waves, g.sim.wave); if (g.sim.events.some((e) => e.type === 'wake')) S.woke++;
         const f = g.renderer.readFrame(), cam = g.info().cam, pts = [];
         if (g.sim.enemies.some((e) => e.tele)) for (let i = 0; i < W * H; i++) { const c = (f.rgba[i * 4] << 16) | (f.rgba[i * 4 + 1] << 8) | f.rgba[i * 4 + 2]; if (D.has(c)) pts.push((i % W) + cam.x, ((i / W) | 0) + cam.y); }
         S.ring.push(pts); if (S.ring.length > ${WARN + 1}) S.ring.shift();
@@ -107,7 +109,7 @@ async function run(query, o = {}) {
         }
         if (g.sim.result) { g.restart(); g.autoplay('attack'); S.ring = []; }
       }
-      return { ticks: S.ticks, hurts: S.hurts, seen: S.seen, unseen: S.unseen.slice(0, 6) };
+      return { ticks: S.ticks, hurts: S.hurts, seen: S.seen, unseen: S.unseen.slice(0, 6), waves: S.waves, woke: S.woke };
     })()`;
     let out = null;
     do { out = await evaluate(body); } while (out.ticks < TICKS);
@@ -131,8 +133,10 @@ const hidden = {}, hiddenOff = {};
 for (const [name, foe, ticks] of [['scorpion', ['scorpion', 295, 185], 330], ['owl', ['owl', 295, 110], 90]]) {
   hidden[name] = await run('', { stage: staged(foe), ticks }); hiddenOff[name] = await run('&through=0', { stage: staged(foe), ticks });
 }
-console.log(JSON.stringify({ seed: SEED, ticks: TICKS, real, control: { hurts: control.hurts, seen: control.seen } }));
+console.log(JSON.stringify({ seed: SEED, ticks: TICKS, real, control: { hurts: control.hurts, seen: control.seen, waves: control.waves, woke: control.woke } }));
 const problems = [];
+// both runs fought: the bank woke and a wave rose (the masher walks from the arrival to the fire first)
+for (const [name, r] of [['the run', real], ['the control', control]]) if (!r.woke || r.waves < 1) problems.push(`${name} never fought (the bank woke ${r.woke} times, highest wave ${r.waves}), so it proves nothing`);
 if (real.hurts < 8) problems.push(`only ${real.hurts} hits landed, so the run proves little`);
 if (real.seen !== real.hurts) problems.push(`${real.hurts - real.seen} of ${real.hurts} hits were not drawn for ${MIN_FRAMES} of the ${WARN} ticks before they landed, first: ${JSON.stringify(real.unseen[0])}`);
 if (real.errors) problems.push(`the page logged errors: ${real.errors[0]}`);

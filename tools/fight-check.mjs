@@ -16,7 +16,8 @@
 //              attack begun without a grant is flagged
 //   release    an enemy killed on the last tick of its wind-up never strikes and frees its token
 //   open       an enemy in recovery does not move, turn or attack, and takes the hit
-//   replay     the same seed and inputs give the same fight; another seed differs
+//   replay     the same seed and inputs give the same fight, and a fight it was (the run walked
+//              from the arrival to the fire, a wave rose and blows landed); another seed differs
 //   cover      tall stone stops a blade: a centipede behind the outcrop keeps all its health
 //              from the heavy and from the quick cut, on seeds 7 and 21; one behind a low stone
 //              is cut; one showing round the outcrop's edge is cut; on open ground it is cut;
@@ -172,9 +173,11 @@ function run(S, e, n = 220, each = () => still) { let k = 0; while (k++ < n && !
 
 // replay
 {
-  const play = (seed) => { const S = createSim({ seed, room: buildRoom(seed) }), mem = {}; for (let k = 0; k < 4000 && !S.result; k++) S.step(skilled(S, mem)); return `${S.tick}:${S.hp}:${S.wave}:${S.stats.hits}:${Math.round(S.player.x * 100)}`; };
-  const a = play(31), b = play(31), c = play(32);
-  result('replay', a === b && a !== c, a !== b ? 'the same seed played twice differed' : a === c ? 'two seeds gave the same fight' : 'seed 31 twice: identical; seed 32: different');
+  const play = (seed) => { const S = createSim({ seed, room: buildRoom(seed) }), mem = {}; for (let k = 0; k < 4000 && !S.result; k++) S.step(skilled(S, mem)); return { S, sig: `${S.tick}:${S.hp}:${S.wave}:${S.stats.hits}:${Math.round(S.player.x * 100)}` }; };
+  const A = play(31), a = A.sig, b = play(31).sig, C = play(32), c = C.sig;
+  // (a descent begins away from the fire: two runs that never woke the bank would be the same and prove nothing)
+  const fought = [A.S, C.S].every((S) => S.wave >= 1 && S.stats.hits > 0);
+  result('replay', a === b && a !== c && fought, !fought ? `the replay never fought (waves ${A.S.wave} and ${C.S.wave}, hits ${A.S.stats.hits} and ${C.S.stats.hits}), so it proves nothing` : a !== b ? 'the same seed played twice differed' : a === c ? 'two seeds gave the same fight' : `seed 31 twice: identical (wave ${A.S.wave}, ${A.S.stats.hits} hits in 4000 ticks); seed 32: different`);
 }
 
 // cover: the outcrop south-east of the fire (room.js: OX 300, OY 172) and the low stone on its east shoulder

@@ -9,7 +9,7 @@ import { writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HZ, MOVE, VERBS, HITS, HERO_STATS, FEEDBACK, BUFFER, SMEAR_LINGER, IDLE_GESTURE, verbTicks } from '../src/game/tuning.js';
-import { ENEMIES, TOKENS, WAVES, tokensFor } from '../src/game/fight-tuning.js';
+import { ENEMIES, TOKENS, WAVES, DESCENT, tokensFor } from '../src/game/fight-tuning.js';
 import { COVER_HEIGHT } from '../src/world/room.js';
 
 const ms = (t) => `${Math.round((t * 1000) / HZ)} ms`;
@@ -141,6 +141,18 @@ ${foes.join('\n')}
 ${waves.join('\n')}
 
 ${TOKENS.lull} ticks of quiet between waves. Health carries over.
+
+## The descent (D-51)
+
+| | |
+|---|---|
+| Arrival | the room's \`sockets.arrival\` (the west entrance unless moved), facing east; nothing rises while the hero stays away from the fire |
+| The bank wakes | within ${DESCENT.wakeReach} px of the fire (the up-and-down distance counted 1.3 times, as where things rise), or anywhere east of it |
+| First lull | ${DESCENT.firstLull} ticks (${ms(DESCENT.firstLull)}) from waking to wave 1 |
+| Quiet | after wave ${WAVES.length} is cleared nothing ends; the dog comes to the water only now |
+| The crossing | interact on the landing's approach with the dog at the edge; the picture fades for ${DESCENT.fade} ticks (${ms(DESCENT.fade)}), then the run is won |
+
+A calm room (\`?calm=1\`) has no descent: the hero begins beside the fire and the dog welcomes anyone.
 
 ## Movement
 

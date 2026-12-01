@@ -4,7 +4,9 @@
 // the welcome: the dog rises, steps to the water's edge, and the arrival is heard, once.
 // After that it keeps you quiet company at the edge for as long as you stay about, and sits down
 // again when you have been gone a while; coming back, it gets up for you without the fanfare.
-// DOM-free and driven by the tick: the page and the checks run the same rule.
+// It welcomes nobody while the bank is fighting: in a descent it comes to the water only once the
+// bank is quiet (D-51), and until then a traveller on the approach gets the glance and no more.
+// DOM-free and driven by the tick: the fight simulation owns the dog, and the page draws it.
 
 export const DOG = {
   /** a traveller this near is noticed: a circle centred `dy` below the landing's tip */
@@ -31,14 +33,15 @@ export const approaching = (hero, tip) => Math.hypot((hero.x - tip.x) / DOG.appr
  * One tick of the dog. Asked every tick with where the traveller is, so a run or a dodge onto the
  * approach is answered on the tick it gets there: nothing has to be held or pressed.
  * @param {ReturnType<typeof createDog>} dog @param {{ x: number, y: number }} hero @param {{ x: number, y: number }} tip
+ * @param {boolean} [welcome] false while the bank is fighting: the approach is only noticed, never welcomed
  * @returns {string[]} the sounds to play this tick: 'dogStir' when it gets up, 'arrive' the first time only
  */
-export function updateDog(dog, hero, tip) {
+export function updateDog(dog, hero, tip, welcome = true) {
   const near = noticed(hero, tip), sounds = [];
   dog.t++;
   if (dog.state === 'wait') {
     dog.glance = near ? DOG.glance : Math.max(0, dog.glance - 1);
-    if (approaching(hero, tip)) {
+    if (welcome && approaching(hero, tip)) {
       dog.state = 'rise'; dog.t = 0; dog.glance = 0; sounds.push('dogStir');
       if (!dog.greeted) { dog.greeted = true; sounds.push('arrive'); }
     }
