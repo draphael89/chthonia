@@ -134,7 +134,76 @@ export const FEEDBACK = {
   strike: { trauma: 0.3 },
   // the blade stopped by standing stone: a short catch and a small jar, never as much as the lightest hit
   stone: { hitstop: 2, trauma: 0.3 },
+  // new combat juice hooks (ignored by framedata.mjs, read by sim.js / vfx.js)
+  ghostStep: { hitstop: 2, trauma: 0.35 },
+  wallSlam: { hitstop: 3, trauma: 0.55 },
+  poiseBreak: { hitstop: 4, trauma: 0.5 },
+  crit: { hitstop: 2, trauma: 0.2 },
   shakePx: 6, decayPerSecond: 2.6,
+};
+
+/**
+ * Ghost-Step (Perfect Dodge): dodging cleanly through or just before a locked enemy strike
+ * within `window` ticks of pressing dodge triggers a brief slow-motion dilation (`slowTicks`),
+ * refreshes dodge cooldown, and empowers the next attack within `riposteWindow` ticks into a
+ * guaranteed critical Counter-Riposte with bonus damage and poise break.
+ */
+export const GHOST_STEP = {
+  window: 10,
+  slowTicks: 16,
+  riposteWindow: 24,
+  riposteDmgMul: 1.5,
+  ripostePoiseBonus: 20,
+};
+
+/**
+ * Wall-Slam physics: knocking an enemy into solid stone/walls at >= `minSpeed` px/tick
+ * triggers bonus crunch damage, heavy poise damage, extra hitstop, and a wallSlam event.
+ */
+export const WALL_SLAM = {
+  minSpeed: 2.4,
+  damage: 14,
+  poise: 20,
+  hitstop: 3,
+  cooldown: 20,
+};
+
+/**
+ * Poise, stagger & execution tuning. Poise damage accumulates on enemies alongside instant
+ * heavy wind-up interruption; breaking poise triggers an extended stagger with execution bonus
+ * damage (`executionBonus`, only while staggered, leaving standard recovery damage exact).
+ */
+export const POISE_RULES = {
+  defaultPoiseRatio: 0.65,
+  staggerDuration: 48,
+  executionBonus: 1.35,
+  regenDelay: 180,
+  regenPerTick: 0.12,
+};
+
+/**
+ * Combo rhythm & Flow meter: clean hit streaks and move variety build Flow (0..100),
+ * resetting when the hero takes damage. Thresholded so opening swings keep exact base numbers.
+ */
+export const FLOW = {
+  decayTicks: 180,
+  maxFlow: 100,
+  threshold: 45,
+  hitGain: 10,
+  varietyBonus: 6,
+  ghostStepGain: 22,
+  wallSlamGain: 15,
+  staggerGain: 18,
+  maxDmgBonus: 0.18,
+  maxCritBonus: 0.12,
+};
+
+/** Shared status-effect durations and magnitudes for boons, weapons, and synergies. */
+export const STATUS_TUNING = {
+  burn: { duration: 180, tickEvery: 30, baseDmg: 4, maxStacks: 3, spreadRadius: 42 },
+  bleed: { duration: 240, tickEvery: 45, dmgPerStack: 2, maxStacks: 5, ruptureBase: 14, rupturePerStack: 8, rupturePoise: 14 },
+  gale: { duration: 120, kbMul: 1.45, wallSlamBonus: 0.5, vortexRadius: 58, vortexPull: 18 },
+  mark: { duration: 300, heavyCritMul: 1.6, echoDelay: 12, echoDmgMul: 0.5 },
 };
 
 /** how long a press is remembered, in ticks: a press slightly early still counts */
@@ -181,28 +250,41 @@ export function verbFrame(v, t) {
   return v.frames[v.frames.length - 1][0];
 }
 
+/**
+ * Validate any weapon's verb and hit tables against Chthonia's frame-data invariants.
+ * @param {Record<string, Verb>} verbs
+ * @param {Record<string, any>} hits
+ * @param {{ prefix?: string, dodgeCharges?: number, dodgeRecharge?: number }} [opts]
+ * @returns {string[]}
+ */
+export function validateVerbTable(verbs, hits, opts = {}) {
+  const out = [], pre = opts.prefix ? `${opts.prefix}.` : '';
+  for (const [name, v] of Object.entries(verbs)) {
+    const held = v.frames.reduce((s, f) => s + f[1], 0);
+    if (held !== verbTicks(v)) out.push(`${pre}${name}: frames hold ${held} ticks but startup+active+recovery is ${verbTicks(v)}`);
+    if (v.cancel?.dodge !== undefined && v.cancel.dodge < v.startup + v.active) out.push(`${pre}${name}: dodge may cancel before the active frames end`);
+    if (v.invulnerable && (v.invulnerable[0] < 0 || v.invulnerable[1] >= verbTicks(v))) out.push(`${pre}${name}: invulnerable window outside the verb`);
+    if (v.next && !verbs[v.next]) out.push(`${pre}${name}: chains into unknown verb '${v.next}'`);
+    if (v.heavy && !verbs[v.heavy]) out.push(`${pre}${name}: its heavy chains into unknown verb '${v.heavy}'`);
+    if (v.commits && v.cancel) out.push(`${pre}${name}: commits, but has a cancel window`);
+    if (v.next && v.cancel?.next === undefined) out.push(`${pre}${name}: chains into ${v.next} but has no tick for it`);
+    if (v.heavy && v.cancel?.heavy === undefined) out.push(`${pre}${name}: chains into ${v.heavy} but has no tick for it`);
+    if (v.invulnerable && verbTicks(v) + (v.invulnerable[0] - v.invulnerable[1] - 1) < 0) out.push(`${pre}${name}: invulnerable longer than the verb`);
+    if (v.gather !== undefined && !(v.gather >= 0 && v.gather <= (v.travel ?? 0))) out.push(`${pre}${name}: gather ${v.gather} px is outside its travel`);
+  }
+  for (const name of Object.keys(hits)) if (!verbs[name]) out.push(`${pre}hit table names unknown verb '${name}'`);
+  for (const [name, h] of Object.entries(hits)) if (!FEEDBACK.tier[h.tier]) out.push(`${pre}${name}: no feedback for tier ${h.tier}`);
+  if (verbs.dodge?.invulnerable) {
+    const inv = verbs.dodge.invulnerable[1] - verbs.dodge.invulnerable[0] + 1;
+    const period = (opts.dodgeCharges ?? 1) > 1 ? (opts.dodgeRecharge ?? verbs.dodge.recharge ?? verbs.dodge.every) : verbs.dodge.every;
+    if (inv * 2 > period) out.push(`${pre}dodge: invulnerable ${inv} of every ${period} ticks under spam, more than half`);
+  }
+  return out;
+}
+
 /** problems in the table, as strings (checked by tools/check.mjs) */
 export function validateTuning() {
-  const out = [];
-  for (const [name, v] of Object.entries(VERBS)) {
-    const held = v.frames.reduce((s, f) => s + f[1], 0);
-    if (held !== verbTicks(v)) out.push(`${name}: frames hold ${held} ticks but startup+active+recovery is ${verbTicks(v)}`);
-    if (v.cancel?.dodge !== undefined && v.cancel.dodge < v.startup + v.active) out.push(`${name}: dodge may cancel before the active frames end`);
-    if (v.invulnerable && (v.invulnerable[0] < 0 || v.invulnerable[1] >= verbTicks(v))) out.push(`${name}: invulnerable window outside the verb`);
-    if (v.next && !VERBS[v.next]) out.push(`${name}: chains into unknown verb '${v.next}'`);
-    if (v.heavy && !VERBS[v.heavy]) out.push(`${name}: its heavy chains into unknown verb '${v.heavy}'`);
-    if (v.commits && v.cancel) out.push(`${name}: commits, but has a cancel window`);
-    if (v.next && v.cancel?.next === undefined) out.push(`${name}: chains into ${v.next} but has no tick for it`);
-    if (v.heavy && v.cancel?.heavy === undefined) out.push(`${name}: chains into ${v.heavy} but has no tick for it`);
-    if (v.invulnerable && verbTicks(v) + (v.invulnerable[0] - v.invulnerable[1] - 1) < 0) out.push(`${name}: invulnerable longer than the verb`);
-    if (v.gather !== undefined && !(v.gather >= 0 && v.gather <= (v.travel ?? 0))) out.push(`${name}: gather ${v.gather} px is outside its travel`);
-  }
-  // every swing is in the hit table, and nothing is in the hit table that is not a swing
-  for (const name of Object.keys(HITS)) if (!VERBS[name]) out.push(`hit table names unknown verb '${name}'`);
-  for (const [name, h] of Object.entries(HITS)) if (!FEEDBACK.tier[h.tier]) out.push(`${name}: no feedback for tier ${h.tier}`);
-  // the dodge must not make the hero unhittable more than half the time, however it is chained
-  const inv = VERBS.dodge.invulnerable[1] - VERBS.dodge.invulnerable[0] + 1;
-  if (inv * 2 > VERBS.dodge.every) out.push(`dodge: invulnerable ${inv} of every ${VERBS.dodge.every} ticks under spam, more than half`);
+  const out = validateVerbTable(VERBS, HITS);
   if (HERO_STATS.protected <= HERO_STATS.stun) out.push('the hero is released from a hit with no protection left');
   if (REACTIONS.hurt.reduce((n, f) => n + f[1], 0) !== HERO_STATS.stun) out.push('the struck drawings do not last exactly the stun');
   return out;
