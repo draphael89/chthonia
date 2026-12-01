@@ -94,6 +94,8 @@ the hero until it **locks**, then never moves; it hurts only inside what is draw
 | centipede | 36 | 16 | 46 px/s | line 84×20 px from itself | 44 (733 ms) | 22 | 22 (367 ms) | 9 | 48 (800 ms) | 14 |
 | owl | 28 | 16 | 60 px/s | circle r 24 px on the hero | 52 (867 ms) | 28 | 24 (400 ms) | 6 | 60 (1000 ms) | 16 |
 | scorpion | 110 | 40 | 30 px/s | circle r 46 px around itself | 56 (933 ms) | 32 | 24 (400 ms) | 5 | 60 (1000 ms) | 24 |
+| spider | 44 | 18 | 54 px/s | line 74×18 px from itself | 44 (733 ms) | 20 | 24 (400 ms) | 8 | 46 (767 ms) | 14 |
+| bat | 34 | 16 | 66 px/s | ring r 18–56 px around itself | 48 (800 ms) | 24 | 24 (400 ms) | 7 | 48 (800 ms) | 14 |
 
 - Only so many enemies may be winding up or striking at once: 1 from wave 1, 2 from wave 3, 3 from wave 8. Turns go to
   whoever has waited longest. Two wind-ups start at least 20 ticks apart and two strikes
@@ -140,3 +142,99 @@ the hero until it **locks**, then never moves; it hurts only inside what is draw
 | Acceleration | 1500 px/s², full speed in 4 ticks |
 | Friction | 2000 px/s², stops in 3 ticks |
 | Run cycle | 8 drawings per 25.6 px of travel seen from the side; 20.48 px heading south and 20.48 px heading north, where the camera halves the stride (cadence by facing, south first: 1.25, 1, 1, 1, 1.25, 1, 1, 1; D-46). The speed is the same in every direction. `?stride=side` runs every facing on the side view's cycle. |
+
+## Combat Systems (Ghost-Step, Wall-Slam, Poise)
+
+- **Ghost-Step (Perfect Dodge)**: reactive dodge after a telegraph locks within 10 ticks triggers 16 ticks of slow-motion dilation, refreshes dodge cooldown, and grants a 24-tick **Counter-Riposte** window (×1.5 guaranteed crit, +20 poise).
+- **Wall-Slam**: shoving an enemy into tall cover stone at ≥ 2.4 px/tick deals 14 crunch damage, 20 poise damage, and 3 ticks of hitstop (20-tick cooldown).
+- **Poise Break**: depleting cumulative poise staggers an enemy for 48 ticks with ×1.35 execution damage.
+
+## All Playable Weapons
+
+### Wayfarer's Blade (`sword`)
+
+Disciplined blade with branching heavy finishers. Move speed ×1, dodge charges: 1.
+
+| Verb | Startup | Active | Recovery | Total | Invulnerable ticks | Cancel windows | Travel | Drawings (frame×ticks) |
+|---|---|---|---|---|---|---|---|---|
+| dodge | 2 | 12 | 6 | 20 (333 ms) | 0–12 (13) | dashStrike from 14 | 62 px | dodge: 0×2 1×6 2×6 3×6 |
+| light1 | 5 | 3 | 13 | 21 (350 ms) | none | dodge from 8; light2 from 13; heavyChain from 13 | 5 px (1.5 gathering) | light1: 0×5 1×3 2×5 3×8 |
+| light2 | 4 | 3 | 13 | 20 (333 ms) | none | dodge from 7; light3 from 12; heavyL2 from 12 | 5 px (1.5 gathering) | light2: 0×4 1×3 2×5 3×8 |
+| light3 | 9 | 4 | 20 | 33 (550 ms) | none | dodge from 13; heavyL3 from 16 | 9 px (2 gathering) | light3: 0×5 1×4 2×4 3×8 4×12 |
+| heavy | 14 | 4 | 24 | 42 (700 ms) | none | commits | 10 px (2 gathering) | heavy: 0×6 1×8 2×4 3×8 4×16 |
+| heavyChain | 9 | 4 | 24 | 37 (617 ms) | none | commits | 10 px (2 gathering) | heavy: 1×9 2×4 3×8 4×16 |
+| heavyL2 | 10 | 4 | 22 | 36 (600 ms) | none | commits | 11 px (2 gathering) | heavy: 1×10 2×4 3×8 4×14 |
+| heavyL3 | 13 | 4 | 26 | 43 (717 ms) | none | commits | 12 px (3 gathering) | light3: 0×6 1×7 2×4 3×10 4×16 |
+| dashStrike | 3 | 3 | 14 | 20 (333 ms) | none | dodge from 8; light2 from 10 | 14 px (4 gathering) | dash: 0×3 1×3 2×6 3×8 |
+
+| Hit | Reach | Arc | Damage | Knockback | Poise | Tier |
+|---|---|---|---|---|---|---|
+| light1 | 26 px | ±75° | 10 | 6 | 4 | 0 |
+| light2 | 26 px | ±75° | 10 | 6 | 4 | 0 |
+| light3 | 30 px | ±35° | 18 | 14 | 20 | 1 |
+| dashStrike | 28 px | ±40° | 12 | 8 | 6 | 0 |
+| heavy | 32 px | ±110° | 34 | 30 | 34 | 2 |
+| heavyChain | 32 px | ±110° | 34 | 30 | 32 | 2 |
+| heavyL2 | 35 px | ±130° | 32 | 34 | 28 | 2 |
+| heavyL3 | 34 px | ±55° | 46 | 38 | 44 | 2 |
+
+### Ocotl Ash-Staff (`staff`)
+
+Wide pine sweeps & seismic wall-slam shockwaves. Move speed ×0.96, dodge charges: 1.
+
+| Verb | Startup | Active | Recovery | Total | Invulnerable ticks | Cancel windows | Travel | Drawings (frame×ticks) |
+|---|---|---|---|---|---|---|---|---|
+| dodge | 2 | 11 | 7 | 20 (333 ms) | 0–11 (12) | dashStrike from 13 | 58 px | dodge: 0×2 1×6 2×5 3×7 |
+| light1 | 8 | 4 | 17 | 29 (483 ms) | none | dodge from 12; light2 from 18; heavyChain from 18 | 5 px (1.5 gathering) | light1: 0×8 1×4 2×7 3×10 |
+| light2 | 7 | 4 | 17 | 28 (467 ms) | none | dodge from 11; light3 from 17; heavyChain from 17 | 5 px (1.5 gathering) | light2: 0×7 1×4 2×7 3×10 |
+| light3 | 12 | 4 | 24 | 40 (667 ms) | none | dodge from 16; heavyChain from 21 | 9 px (2 gathering) | light3: 0×6 1×6 2×4 3×10 4×14 |
+| heavy | 17 | 5 | 26 | 48 (800 ms) | none | commits | 16 px (4 gathering) | heavy: 0×8 1×9 2×5 3×9 4×17 |
+| heavyChain | 12 | 5 | 25 | 42 (700 ms) | none | commits | 14 px (3 gathering) | heavy: 1×12 2×5 3×8 4×17 |
+| dashStrike | 5 | 4 | 16 | 25 (417 ms) | none | dodge from 10; light2 from 14; heavyChain from 15 | 16 px (4 gathering) | dash: 0×5 1×4 2×7 3×9 |
+
+| Hit | Reach | Arc | Damage | Knockback | Poise | Tier |
+|---|---|---|---|---|---|---|
+| light1 | 34 px | ±90° | 10 | 9 | 6 | 0 |
+| light2 | 36 px | ±95° | 11 | 11 | 7 | 0 |
+| light3 | 38 px | ±65° | 22 | 34 | 26 | 1 |
+| dashStrike | 35 px | ±85° | 12 | 16 | 10 | 1 |
+| heavy | 40 px | ±155° | 34 | 52 | 44 | 2 |
+| heavyChain | 40 px | ±155° | 32 | 48 | 40 | 2 |
+
+### Itztli Twin Blades (`daggers`)
+
+4-hit obsidian flurry, double-step dodge & bleed rend. Move speed ×1.08, dodge charges: 2.
+
+| Verb | Startup | Active | Recovery | Total | Invulnerable ticks | Cancel windows | Travel | Drawings (frame×ticks) |
+|---|---|---|---|---|---|---|---|---|
+| dodge | 1 | 8 | 5 | 14 (233 ms) | 0–8 (9) | dashStrike from 10 | 50 px | dodge: 0×1 1×4 2×4 3×5 |
+| light1 | 3 | 3 | 11 | 17 (283 ms) | none | dodge from 6; light2 from 10; heavyChain from 10 | 5 px (1 gathering) | light1: 0×3 1×3 2×5 3×6 |
+| light2 | 3 | 3 | 11 | 17 (283 ms) | none | dodge from 6; light3 from 10; heavyChain from 10 | 5 px (1 gathering) | light2: 0×3 1×3 2×5 3×6 |
+| light3 | 3 | 3 | 11 | 17 (283 ms) | none | dodge from 6; light4 from 10; heavyChain from 10 | 6 px (1.5 gathering) | light1: 0×3 1×3 2×5 3×6 |
+| light4 | 7 | 4 | 17 | 28 (467 ms) | none | dodge from 11; heavyChain from 15 | 10 px (2 gathering) | light3: 0×3 1×4 2×4 3×7 4×10 |
+| heavy | 10 | 4 | 21 | 35 (583 ms) | none | commits | 20 px (4 gathering) | heavy: 0×4 1×6 2×4 3×8 4×13 |
+| heavyChain | 7 | 4 | 20 | 31 (517 ms) | none | commits | 16 px (3 gathering) | heavy: 1×7 2×4 3×7 4×13 |
+| dashStrike | 3 | 3 | 12 | 18 (300 ms) | none | dodge from 7; light2 from 9; heavyChain from 9 | 14 px (3 gathering) | dash: 0×3 1×3 2×5 3×7 |
+
+| Hit | Reach | Arc | Damage | Knockback | Poise | Tier |
+|---|---|---|---|---|---|---|
+| light1 | 22 px | ±65° | 5 | 3 | 3 | 0 |
+| light2 | 22 px | ±70° | 6 | 3 | 3 | 0 |
+| light3 | 24 px | ±75° | 7 | 4 | 4 | 0 |
+| light4 | 26 px | ±60° | 13 | 10 | 18 | 1 |
+| dashStrike | 24 px | ±45° | 8 | 4 | 5 | 0 |
+| heavy | 28 px | ±50° | 20 | 14 | 24 | 2 |
+| heavyChain | 28 px | ±55° | 22 | 14 | 26 | 2 |
+
+## Biome Boss: XOCHITONAL
+
+HP 460, Poise 120, Phase 2 at 55% HP. Crashing a Ford Charge or Twin Surge into a tall basalt pillar self-staggers Xochitonal for 90 ticks (−45 poise, −18 HP).
+
+| Move | Shape | Telegraph | Locks at | Warning after lock | Active | Recovery (open) | Damage |
+|---|---|---|---|---|---|---|---|
+| fordCharge | line 130×28 px from itself | 48 (800 ms) | 22 | 26 (433 ms) | 12 | 54 (900 ms) | 20 |
+| tailLash | cone 62 px, ±95° | 50 (833 ms) | 24 | 26 (433 ms) | 6 | 52 (867 ms) | 22 |
+| riverRipple | ring r 28–68 px around itself | 52 (867 ms) | 26 | 26 (433 ms) | 8 | 50 (833 ms) | 18 |
+| twinSurge | line 120×26 px from itself | 44 (733 ms) | 20 | 24 (400 ms) | 10 | 54 (900 ms) | 18 |
+| callCrossing | ring r 24–54 px around itself | 50 (833 ms) | 26 | 24 (400 ms) | 6 | 50 (833 ms) | 14 |
+| jawSlam | circle r 24 px on the hero | 48 (800 ms) | 22 | 26 (433 ms) | 6 | 56 (933 ms) | 22 |

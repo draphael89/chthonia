@@ -16,19 +16,19 @@ export const WEAPON_IDS = ['sword', 'staff', 'daggers'];
  */
 export const SMITH_UPGRADES = {
   sword: [
-    { tier: 1, id: 'sword_t1', name: 'Honed Edge', cost: 30, desc: '+15% blade damage and wider crescent reach.' },
-    { tier: 2, id: 'sword_t2', name: 'Bardo Riposte', cost: 65, desc: 'Ghost-Step empowers your next cut with high crit & poise break.' },
-    { tier: 3, id: 'sword_t3', name: 'Stone-Splitting Finisher', cost: 110, desc: 'Heavy finishers release a forward shockwave.' },
+    { tier: 1, id: 'sword_t1_keen_step', name: 'Keen Dash-Thrust', cost: 30, desc: 'Dash-Strike reaches +8 px further, deals +5 damage, and chains into heavy pierce.' },
+    { tier: 2, id: 'sword_t2_crescent_edge', name: 'Ringing Crescent', cost: 65, desc: 'Branching heavy finishers wind up 2 ticks faster and deal +25% poise damage.' },
+    { tier: 3, id: 'sword_t3_bardo_edge', name: 'Clear-Light Edge', cost: 110, desc: 'Overhead finishers unleash a turquoise shockwave; Counter-Riposte deals 1.85x damage.' },
   ],
   staff: [
-    { tier: 1, id: 'staff_t1', name: 'Charred Resin Tip', cost: 30, desc: '+15% sweep reach and heavier impact.' },
-    { tier: 2, id: 'staff_t2', name: 'Resonant Ash-Pole', cost: 65, desc: 'Heavy ground-slam sends an extended poise-shattering ripple.' },
-    { tier: 3, id: 'staff_t3', name: 'Hearth-Wood Surge', cost: 110, desc: 'Dash-strikes ignite enemies and cleave wide arcs.' },
+    { tier: 1, id: 'staff_t1_long_vault', name: 'Extended Pole-Vault', cost: 30, desc: 'Dash-Vault travels +10 px further and chains earlier into sweep or vault-slam.' },
+    { tier: 2, id: 'staff_t2_stone_quake', name: 'Basalt Quake', cost: 65, desc: 'Vault-Shockwave expands +12 px wider and deals +50% Wall-Slam damage.' },
+    { tier: 3, id: 'staff_t3_resin_flame', name: 'Ocotl Resin-Flame', cost: 110, desc: 'Heavy slams and ash-slams ignite Burning and deal +30% poise damage.' },
   ],
   daggers: [
-    { tier: 1, id: 'daggers_t1', name: 'Knapped Itztli Edges', cost: 30, desc: '+15% flurry speed and sharper critical edge.' },
-    { tier: 2, id: 'daggers_t2', name: 'Shadow Footwork', cost: 65, desc: 'Faster double-step recharge and lethal dash-flurry.' },
-    { tier: 3, id: 'daggers_t3', name: 'Obsidian Rend', cost: 110, desc: 'Combo finishers rend deep bleeding wounds & shatter poise.' },
+    { tier: 1, id: 'daggers_t1_keen_flurry', name: 'Serrated Flurry', cost: 30, desc: 'Cross-Cut inflicts Bleed; Shadow Dart deals +4 damage with wider backstab angle.' },
+    { tier: 2, id: 'daggers_t2_twin_shadow', name: 'Twin Shadow-Step', cost: 65, desc: 'Dodge charges refill 5 ticks faster; Ghost-Step restores both charges at once.' },
+    { tier: 3, id: 'daggers_t3_obsidian_rend', name: 'Itztli Execution', cost: 110, desc: 'Heavy Lacerate ruptures Bleed for +40% bonus damage and deals 1.75x on backstab/stagger.' },
   ],
 };
 

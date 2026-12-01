@@ -63,7 +63,7 @@ import { spawnEnemy, beginAttack, laneOf, facingOf } from '../src/game/enemies.j
 import { enemyDrawing } from '../src/game/foe-drawing.js';
 import { CREATURE_SIZE } from '../src/art/pieces/mictlan/creatures.js';
 import { ENEMIES, TOKENS, WAVES, tokensFor, validateFight } from '../src/game/fight-tuning.js';
-import { VERBS, HERO_STATS } from '../src/game/tuning.js';
+import { VERBS, HITS, HERO_STATS, GHOST_STEP } from '../src/game/tuning.js';
 import { createRng } from '../src/engine/rng.js';
 import { bakeRoom } from '../src/world/bake.js';
 import { bakeArt, getArt } from '../src/art/registry.js';
@@ -248,11 +248,11 @@ function run(S, e, n = 220, each = () => still) { let k = 0; while (k++ < n && !
     const stand = (o = {}) => {
       const S = createSim({ seed, room: buildRoom(seed), waves: false }); S.player.place(behind[0][0], behind[0][1]); S.phase = 'fight';
       const e = spawnEnemy(S.nextId++, 'scorpion', behind[1][0], behind[1][1], createRng(3)); e.state = 'idle'; e.age = 999; e.cooldown = 0; S.enemies.push(e);
-      const g = { teles: [], strikes: [], hurts: [], open: [], blind: 0 };
+      const g = { teles: [], strikes: [], hurts: [], open: [], blind: 0, ghostSteps: 0 };
       for (let t = 1; t <= 330; t++) {
         if (o.dull) e.wary = false;
         S.step(o.input ? o.input(t) : still);
-        for (const ev of S.events) { if (ev.type === 'tele') { g.teles.push(t); if (g.teles.length > 1 && !S.sight(e)) g.blind++; } if (ev.type === 'strike') g.strikes.push(t); if (ev.type === 'hurt') g.hurts.push(t); }
+        for (const ev of S.events) { if (ev.type === 'tele') { g.teles.push(t); if (g.teles.length > 1 && !S.sight(e)) g.blind++; } if (ev.type === 'strike') g.strikes.push(t); if (ev.type === 'hurt') g.hurts.push(t); if (ev.type === 'ghostStep') g.ghostSteps++; }
         if (e.state === 'recover' && g.strikes.length === 1) g.open.push(`${e.x},${e.y},${e.facing}`);
       }
       return { ...g, hp: S.hp, foe: e.hp, at: [e.x, e.y] };
@@ -266,8 +266,9 @@ function run(S, e, n = 220, each = () => still) { let k = 0; while (k++ < n && !
       if (wait.hp !== hp0 - sweep || wait.hurts[0] !== wait.strikes[1] + 1) problems.push(`seed ${seed}: holding still, the hero is on ${wait.hp} and was hurt on tick ${wait.hurts[0]} (the second sweep struck on ${wait.strikes[1]})`);
       const press = wait.strikes[1] - 4, toward = { x: Math.sign(wait.at[0] - behind[0][0]), y: 0 };
       const dodge = stand({ input: (t) => ({ axis: t >= press && t < press + 14 ? toward : { x: 0, y: 0 }, dodge: t === press, attack: t === press + 12 }) });
-      if (dodge.hp !== hp0 || dodge.foe !== ENEMIES.scorpion.hp - 12) problems.push(`seed ${seed}: a dodge toward the scorpion on tick ${press} and a cut on landing left the hero on ${dodge.hp} and the scorpion on ${dodge.foe}`);
-      enemySaid.push(`seed ${seed}: after the caught sweep the scorpion stands open ${wait.open.length} ticks, comes round and winds up again on tick ${wait.teles[1]} with a clear line; holding still costs ${hp0 - wait.hp} on tick ${wait.hurts[0]}; a dodge toward it on tick ${press} and a cut on landing leaves the hero on ${dodge.hp} and the scorpion on ${dodge.foe}`);
+      const riposteDmg = Math.round(HITS.dashStrike.damage * GHOST_STEP.riposteDmgMul);
+      if (dodge.hp !== hp0 || dodge.ghostSteps < 1 || dodge.foe !== ENEMIES.scorpion.hp - riposteDmg) problems.push(`seed ${seed}: a dodge toward the scorpion on tick ${press} and a cut on landing left the hero on ${dodge.hp}, ghostSteps ${dodge.ghostSteps}, and the scorpion on ${dodge.foe} (expected ${ENEMIES.scorpion.hp - riposteDmg})`);
+      enemySaid.push(`seed ${seed}: after the caught sweep the scorpion stands open ${wait.open.length} ticks, comes round and winds up again on tick ${wait.teles[1]} with a clear line; holding still costs ${hp0 - wait.hp} on tick ${wait.hurts[0]}; a Ghost-Step dodge toward it on tick ${press} and Counter-Riposte on landing leaves the hero on ${dodge.hp} and the scorpion on ${dodge.foe}`);
     }
     if (dull.teles.length < 2 || !dull.blind) problems.push(`seed ${seed}: with the response switched off no second wind-up began from behind the stone, so this check proves nothing`);
     // the shoulder: a row of spots across the edge of the shade, each stood on from the lock; hurt exactly where the spot is in the shape

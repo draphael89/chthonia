@@ -34,6 +34,10 @@ function telegraphsOf(S, e) {
 
 /** Remaining ticks before target e's current telegraph fires */
 function ticksUntilStrike(e, T) {
+  if (e.move === 'jawSlam' && e.teles?.length) {
+    const item = e.teles.find((it) => it.tele === T);
+    if (item) return Math.max(0, item.strike - e.t);
+  }
   if (e.state === 'active') return 0;
   const spec = e.attackSpec ?? ENEMIES[e.kind]?.attack;
   if (spec?.telegraph !== undefined) return Math.max(0, spec.telegraph - e.t);

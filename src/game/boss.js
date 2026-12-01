@@ -319,8 +319,8 @@ export function updateBoss(b, w) {
     return;
   }
 
-  // Trigger deferred Phase 2 roar once out of stagger/active
-  if (b.pendingPhase2 && b.phase === 1 && b.state === 'idle') {
+  // Trigger deferred Phase 2 roar once out of stagger/active (also handles DoT/echo crossing threshold)
+  if (b.phase === 1 && (b.pendingPhase2 || b.hp <= b.maxHp * B.phase2Ratio) && b.state === 'idle') {
     enterPhase2(b, w);
     return;
   }

@@ -10,9 +10,12 @@ import { createPlayer, facingVec, feetBlocked as boxBlocked } from './player.js'
 import { BUFFER, HERO_STATS, FEEDBACK, GHOST_STEP, WALL_SLAM, POISE_RULES, FLOW, STATUS_TUNING } from './tuning.js';
 import { ENEMIES, TOKENS, WAVES, tokensFor } from './fight-tuning.js';
 import { spawnEnemy, updateEnemy, strikeEnemy, beginAttack, arcHits, facingOf } from './enemies.js';
+import { spawnBoss, updateBoss, strikeBoss, bossTelegraphs } from './boss.js';
 import { telegraphAt } from './telegraph.js';
 import { buildNav } from './nav.js';
 import { createCombatMods, SYNERGIES } from './boons.js';
+
+const DEFAULT_BOSS_API = { spawnBoss, updateBoss, strikeBoss, bossTelegraphs };
 
 const HEAVY_VERBS = new Set(['heavy', 'heavyChain', 'heavyL2', 'heavyL3']);
 const FINISHER_VERBS = new Set(['light3', 'light4']);
@@ -127,7 +130,7 @@ export function createSim(o) {
   const baseMaxHp = o.runState?.maxHp ?? (HERO_STATS.hp + mods0.maxHpBonus);
   const baseHp = o.runState?.hp !== undefined ? Math.min(baseMaxHp, o.runState.hp) : baseMaxHp;
   const encounter = o.encounter ?? null;
-  const bossApi = o.bossApi ?? null;
+  const bossApi = o.bossApi ?? DEFAULT_BOSS_API;
   const isCalm = o.waves === false || !!room.isHub || !!room.isSafe;
   const waveList = encounter ? (encounter.waves ?? []) : WAVES;
   const hasBoss = !!(encounter?.boss && bossApi?.spawnBoss);
@@ -180,6 +183,7 @@ export function createSim(o) {
       S.roomWard = Math.max(S.roomWard, S.mods.roomWardCharges);
       return S.mods;
     },
+    refreshMods(runState) { return S.recomputeMods(runState); },
 
     /** Swap active weapon & Smith temper tier cleanly */
     setWeapon(weaponId, temperTier = 0) {
@@ -212,7 +216,7 @@ export function createSim(o) {
     addWeb(web) {
       const entry = { x: web.x, y: web.y, r: web.r ?? 22, ticks: web.ticks ?? 240, maxTicks: web.maxTicks ?? web.ticks ?? 240 };
       S.webs.push(entry);
-      S.emit({ type: 'web', x: entry.x, y: entry.y, r: entry.r });
+      S.emit({ type: 'web', ...(web.id !== undefined ? { id: web.id } : {}), ...(web.kind ? { kind: web.kind } : {}), x: entry.x, y: entry.y, r: entry.r, ticks: entry.ticks });
       return entry;
     },
   };
@@ -244,7 +248,7 @@ export function createSim(o) {
 
   /** Compute Chalchihuitl earned for defeating an enemy or boss */
   function chalchihuitlFor(e) {
-    if (e.boss) return Math.round(35 * S.mods.chalchihuitlMul);
+    if (e.boss) return Math.round(40 * S.mods.chalchihuitlMul);
     const base = CHALCHIHUITL_BY_KIND[e.kind] ?? 3;
     return Math.round(base * (e.elite ? 2.5 : 1) * S.mods.chalchihuitlMul);
   }
@@ -253,6 +257,7 @@ export function createSim(o) {
   function onTargetKilled(e, dir) {
     if (e.token) { e.token = false; S.tokens.held.delete(e.id); }
     e.tele = null;
+    if (e.teles) e.teles = [];
     e.state = 'dead';
     e.t = 0;
     e.dead = e.dead ?? 0;
@@ -264,7 +269,7 @@ export function createSim(o) {
       type: 'kill', x: e.x, y: e.y, z: e.z ?? 0, dir: dir ?? [0, 1],
       kind: e.kind, id: e.id, elite: !!e.elite, boss: !!e.boss, chalchihuitl: shards,
     });
-    if (e.boss) {
+    if (e.boss && !S.events.some((ev) => ev.type === 'bossDead' && ev.id === e.id)) {
       emit({ type: 'bossDead', id: e.id, kind: e.kind, x: e.x, y: e.y, chalchihuitl: shards });
     }
     S.mods.onKill({ sim: S, enemy: e, dir });
@@ -945,6 +950,7 @@ export function createSim(o) {
     const wallSlammedThisTick = new Set();
     const world = {
       tick: S.tick, hero: player, heroOpen: S.phase === 'fight', tokens: S.tokens, rng,
+      enemies: S.enemies,
       solidAt, coverAt,
       path: (e) => nav.downhill(heroFlood, e.x, e.y),
       bounds: { w: room.w, h: room.h },

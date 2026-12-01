@@ -912,7 +912,7 @@ function buildKinFire(seed, opts = {}) {
   const w = ROOM_W, h = ROOM_H;
   const rng = createRng(hashInts(seed, 0x41af1));
   const ns = rng.next();
-  const isEvent = opts.kind === 'event' || !!opts.eventId;
+  const isEvent = opts.kind === 'event' || opts.node?.kind === 'event' || !!opts.eventId;
 
   const sockets = {
     entrance: { x: 38, y: 138 },
@@ -970,7 +970,16 @@ function buildKinFire(seed, opts = {}) {
   const deity = opts.deity ?? 'xiuhtecuhtli';
   if (isEvent) {
     const evArt = opts.eventPropArt ?? 'mictlan.shrine';
-    add(evArt, altarX, altarY, evArt === 'mictlan.shrine' ? { deity: 'offering', active: true } : { variant: 0, lit: true }, { rx: 10, ry: 5 }, 'event_altar');
+    const evParams = evArt === 'mictlan.shrine'
+      ? { deity: 'offering', active: true }
+      : evArt === 'mictlan.monolith'
+        ? { size: 1 }
+        : evArt === 'mictlan.cairn'
+          ? { variant: 0, lit: true }
+          : evArt === 'mictlan.loom_relic' || evArt === 'mictlan.jar_shrine'
+            ? { variant: 0 }
+            : {};
+    add(evArt, altarX, altarY, evParams, { rx: 10, ry: 5 }, 'event_altar');
   } else {
     add('mictlan.shrine', altarX, altarY, { deity, active: true }, { rx: 10, ry: 5 }, 'shrine');
   }

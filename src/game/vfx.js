@@ -57,7 +57,7 @@ const SYNERGY_LABELS = {
 
 /** Resolve active weapon slash tint from player riposte / active boons. */
 export function resolveSlashTint(player, runState) {
-  if (player?.riposteTicks > 0) return 'ghost';
+  if (player?.riposteActive || player?.riposteTicks > 0) return 'ghost';
   const boons = runState?.boons ?? [];
   if (!boons.length) return 'default';
   // Prioritize most recent deity boon so newly chosen blessings immediately tint swings
@@ -362,6 +362,14 @@ export function createVfx(opts) {
       case 'web':
         throwMotes(6, ev.x, ev.y, 4, null, 'shard');
         break;
+      case 'shockwave': {
+        const el = ev.element ?? 'default';
+        const st = ELEMENT_STYLE[el] ?? ELEMENT_STYLE.default;
+        addRing(ev.x, ev.y, 4, ev.r ?? 32, 14, el);
+        addFlash(ev.x, ev.y, 8, Math.max(48, (ev.r ?? 32) * 1.6), 1.25, 8, st.light);
+        if (el !== 'default') throwMotes(6, ev.x, ev.y, 6, null, MOTE_PRESETS[el] ?? 'glint');
+        break;
+      }
       case 'bossPhase':
         shakeBy(0.85);
         addRing(ev.x, ev.y, 8, 64, 22, 'jade');
@@ -390,7 +398,7 @@ export function createVfx(opts) {
         break;
       case 'kill': {
         shakeBy(FEEDBACK.kill.trauma + (ev.elite ? 0.2 : 0));
-        const e = sim?.enemies?.find((q) => q.id === ev.id);
+        const e = sim?.enemies?.find((q) => q.id === ev.id) ?? (sim?.boss?.id === ev.id ? sim.boss : null);
         deaths.push({ kind: ev.kind, x: ev.x, y: ev.y, z: ev.z ?? 0, facing: e?.facing ?? 0, wall: e && ctx.enemyDrawing ? ctx.enemyDrawing(e)[2] : 0, elite: !!e?.elite, dir: ev.dir ?? [1, 0], age: 0 });
         bursts.push({ art: 'fx.ash', x: ev.x, y: ev.y - (ev.z ?? 0), frames: 5, per: 5, age: -6, params: {} });
         decals.push({ art: 'fx.pile', x: ev.x + (ev.dir?.[0] ?? 0) * 9, y: ev.y + (ev.dir?.[1] ?? 0) * 5, params: { size: ev.kind === 'scorpion' ? 2 : ev.kind === 'owl' || ev.kind === 'bat' ? 0 : 1 }, age: -12, life: 900 });
@@ -520,7 +528,7 @@ export function createVfx(opts) {
         const rx = Math.round(w.r ?? 18), ry = Math.round(rx * 0.55);
         if (cx + rx < 0 || cy + ry < 0 || cx - rx >= VIEW_W || cy - ry >= VIEW_H) continue;
         any = true;
-        const fade = w.ticks > (w.maxTicks ?? 240) * 0.75 ? 1 : 0;
+        const fade = w.ticks < (w.maxTicks ?? 240) * 0.25 ? 1 : 0;
         const c1 = fade ? RAMPS.ash[2] : RAMPS.ash[4], c2 = fade ? RAMPS.ash[1] : RAMPS.bone[4];
         // 6 radial strands + 2 concentric rings (crisp 2px thickness at intersections)
         for (let i = 0; i < 6; i++) {
@@ -694,14 +702,15 @@ export function createVfx(opts) {
         intensity: f.intensity * (1 - f.age / f.life) * (soft ? 0.5 : 1), flicker: 0,
       });
     }
-    // Burning enemies throw real warm firelight onto the surrounding ground & basalt!
-    if (sim?.enemies) {
+    // Burning enemies & boss throw real warm firelight onto the surrounding ground & basalt!
+    const burnActors = [...(sim?.enemies ?? []), ...(sim?.boss ? [sim.boss] : [])];
+    if (burnActors.length) {
       let burnLights = 0;
-      for (const e of sim.enemies) {
+      for (const e of burnActors) {
         if (burnLights >= 3) break;
         if (e.state !== 'dead' && e.status?.burn) {
           burnLights++;
-          out.push({ x: e.x, y: e.y, z: 10 + (e.z ?? 0), radius: 34, color: 0xff8c2e, intensity: soft ? 0.55 : 0.9, flicker: 0.15 });
+          out.push({ x: e.x, y: e.y, z: 10 + (e.z ?? 0), radius: e.boss ? 52 : 34, color: 0xff8c2e, intensity: soft ? 0.55 : 0.9, flicker: 0.15 });
         }
       }
     }

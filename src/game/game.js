@@ -351,8 +351,17 @@ export function createGame(o) {
     if (!node) return;
     const nextList = ext.run.nextNodes(run) ?? [];
     const exits = ext.run.exitSpecsForRun ? ext.run.exitSpecsForRun(run) : undefined;
+    const pickedEvent = node.kind === 'event' && ext.events?.pickEvent
+      ? ext.events.pickEvent(hashInts(run.seed, run.visited?.length ?? 0, 0xe7e4), run.usedEvents ?? [])
+      : null;
     const room = ext.biome.buildBiomeRoom(node.seed ?? hashInts(run.seed, node.depth), node.archetype, {
-      node, exits, exitCount: nextList.length, nextNodes: nextList,
+      node,
+      kind: node.kind,
+      deity: node.deity,
+      ...(pickedEvent ? { eventId: pickedEvent.id, eventTitle: pickedEvent.title, eventPropArt: pickedEvent.propArt } : {}),
+      exits,
+      exitCount: nextList.length,
+      nextNodes: nextList,
     });
     const encounter = node.kind === 'event' || node.kind === 'rest'
       ? { waves: [] }
@@ -372,7 +381,8 @@ export function createGame(o) {
           id: node.kind === 'rest' ? 'kin_fire_shrine' : 'mythic_event_altar',
           kind: node.kind === 'rest' ? 'shrine' : 'event_altar',
           x: spot.x, y: spot.y, r: 28,
-          label: node.kind === 'rest' ? 'KINDLE THE KIN-FIRE' : 'INSPECT THE OFFERING',
+          label: node.kind === 'rest' ? 'KINDLE THE KIN-FIRE' : (pickedEvent?.title ?? 'INSPECT THE OFFERING'),
+          ...(pickedEvent ? { payload: { eventId: pickedEvent.id } } : {}),
         });
       }
       // Also allow skipping straight to exits on rest rooms if player prefers
@@ -446,7 +456,7 @@ export function createGame(o) {
     }
     if (sim) {
       sim.runState = run;
-      sim.refreshMods?.(run);
+      sim.recomputeMods?.(run);
     }
     if (player) vfx.sparkAt(player.x, player.y - 8, resolveSlashTint(player, run), 14);
   }
@@ -456,18 +466,20 @@ export function createGame(o) {
     if (!run) {
       run = { seed: runSeed, weapon: activeWeapon, tempers: { ...meta.tempers }, hp: sim?.hp ?? 100, maxHp: sim?.maxHp ?? 100, chalchihuitl: 0, boons: [], artifacts: [], synergies: [], curses: [], visited: [], usedEvents: [], stats: { kills: 0, elites: 0, perfectDodges: 0, wallSlams: 0, roomsCleared: 0 } };
     }
-    run.artifacts.push(typeof art === 'string' ? { id: art } : { ...art });
-    if (art.maxHpBonus) {
-      run.maxHp += art.maxHpBonus; run.hp += art.maxHpBonus;
-      if (sim) { sim.maxHp = run.maxHp; sim.hp = Math.min(sim.maxHp, sim.hp + art.maxHpBonus); }
+    const artObj = typeof art === 'string' ? (ext.boons?.ARTIFACTS?.[art] ?? { id: art }) : { ...art };
+    run.artifacts.push(artObj);
+    const hpBonus = artObj.maxHpBonus ?? (artObj.id === 'chalchihuitl_heart' ? 15 : 0);
+    if (hpBonus) {
+      run.maxHp += hpBonus; run.hp = Math.min(run.maxHp, run.hp + hpBonus);
+      if (sim) { sim.maxHp = run.maxHp; sim.hp = Math.min(sim.maxHp, sim.hp + hpBonus); }
     }
     if (sim) {
       sim.runState = run;
-      sim.refreshMods?.(run);
+      sim.recomputeMods?.(run);
     }
     if (player) {
       vfx.sparkAt(player.x, player.y - 8, 'jade', 12);
-      vfx.addPopup(art.name ?? art.id, player.x, player.y, RAMPS.turq[6], { lift: 22, life: 42 });
+      vfx.addPopup(artObj.name ?? artObj.id, player.x, player.y, RAMPS.turq[6], { lift: 22, life: 42 });
     }
   }
 
@@ -533,7 +545,7 @@ export function createGame(o) {
           if (sim) {
             sim.maxHp = r.maxHp;
             sim.hp = Math.max(1, Math.min(sim.maxHp, r.hp));
-            sim.refreshMods?.(r);
+            sim.recomputeMods?.(r);
           }
           if (outcome.heal > 0) { audio.play('heal'); vfx.onEvent({ type: 'heal', amount: outcome.heal, x: player.x, y: player.y }, { ticks, sim }); }
           if (outcome.chalchihuitl > 0) audio.play('chalchihuitl');
@@ -544,8 +556,11 @@ export function createGame(o) {
       },
       onClose: () => {
         if (followUp?.kind === 'boon') {
-          if (followUp.value === true) openBoonDraft(followUp.deity, onDone);
-          else {
+          const isDeityDraft = followUp.value === true || !!(ext.boons?.DEITIES?.[followUp.value]);
+          if (isDeityDraft) {
+            const draftDeity = followUp.deity ?? (followUp.value === true ? undefined : followUp.value);
+            openBoonDraft(draftDeity, onDone);
+          } else {
             const def = ext.boons?.BOONS?.[followUp.value];
             applyBoonPick(def ?? { id: followUp.value, level: 1 });
             onDone?.();
@@ -630,12 +645,13 @@ export function createGame(o) {
     const nextList = run && ext.run ? (ext.run.nextNodes(run) ?? []) : [];
     const exits = room.exits ?? [];
 
-    // Light up any mictlan.exit_beacon props in the scene
+    // Light up any mictlan.exit_beacon props in the scene (matched by exitId when available)
     let beaconIdx = 0;
     for (const s of propSprites) {
       if (s.art !== 'mictlan.exit_beacon') continue;
-      const target = nextList[beaconIdx++];
-      const params = { kind: target?.reward ?? target?.kind ?? 'boon', open: true, ...(target?.deity ? { deity: target.deity } : {}) };
+      const target = (s.exitId ? nextList.find((n) => n.id === s.exitId) : null) ?? nextList[beaconIdx++];
+      const bKind = target?.kind === 'elite' ? 'elite' : (target?.reward ?? target?.kind ?? 'boon');
+      const params = { kind: bKind, open: true, ...(target?.deity ? { deity: target.deity } : {}) };
       try {
         const nextBuf = bakeArt('mictlan.exit_beacon', params, s.seed ?? 1);
         s.buf = nextBuf; s.sprite.update(nextBuf);
@@ -644,21 +660,37 @@ export function createGame(o) {
       vfx.sparkAt(s.px, s.py - 8, 'ghost', 8);
     }
 
-    // Create interactive exit portals mapped to nextNodes
-    exits.forEach((ex, i) => {
-      const target = nextList[i];
-      if (!target) return;
-      const stageName = ARCHETYPE_LABELS[target.archetype] ?? target.archetype.toUpperCase();
-      const rew = target.deity ? `${REWARD_LABELS[target.reward] ?? ''} · ${target.deity.toUpperCase()}` : (REWARD_LABELS[target.reward ?? target.kind] ?? '');
-      dynamicInteractables.push({
-        id: `exit:${target.id}`,
-        kind: 'exit',
-        x: ex.x, y: ex.y, r: ex.r ?? 26,
-        label: `ENTER ${stageName}`,
-        sub: rew,
-        payload: { nodeId: target.id },
+    // Reuse room's authored exit interactables (from attachExits) to avoid duplicate overlapping prompts
+    const existingExits = (room.interactables ?? []).filter((it) => it.kind === 'exit');
+    if (existingExits.length) {
+      existingExits.forEach((it, i) => {
+        const target = (it.payload?.nodeId ? nextList.find((n) => n.id === it.payload.nodeId) : null) ?? nextList[i];
+        if (!target) { it.disabled = true; return; }
+        const stageName = ARCHETYPE_LABELS[target.archetype] ?? target.archetype.toUpperCase();
+        const rew = target.deity
+          ? `${REWARD_LABELS[target.kind === 'elite' ? 'elite' : target.reward] ?? ''} · ${target.deity.toUpperCase()}`
+          : (REWARD_LABELS[target.kind === 'elite' ? 'elite' : (target.reward ?? target.kind)] ?? '');
+        it.label = `ENTER ${stageName}`;
+        it.sub = rew;
+        it.r = Math.max(it.r ?? 22, 26);
+        it.payload = { ...(it.payload ?? {}), nodeId: target.id };
       });
-    });
+    } else {
+      exits.forEach((ex, i) => {
+        const target = nextList[i];
+        if (!target) return;
+        const stageName = ARCHETYPE_LABELS[target.archetype] ?? target.archetype.toUpperCase();
+        const rew = target.deity ? `${REWARD_LABELS[target.reward] ?? ''} · ${target.deity.toUpperCase()}` : (REWARD_LABELS[target.reward ?? target.kind] ?? '');
+        dynamicInteractables.push({
+          id: `exit:${target.id}`,
+          kind: 'exit',
+          x: ex.x, y: ex.y, r: ex.r ?? 26,
+          label: `ENTER ${stageName}`,
+          sub: rew,
+          payload: { nodeId: target.id },
+        });
+      });
+    }
   }
 
   function onRoomCleared() {
@@ -673,27 +705,57 @@ export function createGame(o) {
       crossingStarted = true;
       DogMod.startCrossing?.(dog);
       ui.showBanner('THE FORD IS OPEN', 'The tawny river dog plunges in to carry you across', 210);
-      const tip = world.room.sockets?.crossing ?? { x: world.room.w * 0.72, y: Math.max(84, world.room.waterline + 10) };
-      dynamicInteractables.push({
-        id: 'crossing_dog', kind: 'crossing_dog', x: tip.x, y: tip.y + 8, r: 36,
-        label: 'CROSS APANOHUAYAN WITH THE DOG', sub: 'VICTORY',
-      });
+      const existingDog = (world.room.interactables ?? []).find((it) => it.kind === 'crossing_dog');
+      if (existingDog) {
+        existingDog.label = 'CROSS APANOHUAYAN WITH THE DOG';
+        existingDog.sub = 'VICTORY';
+        existingDog.r = Math.max(existingDog.r ?? 28, 36);
+      } else {
+        const tip = world.room.sockets?.crossing ?? { x: world.room.w * 0.72, y: Math.max(84, world.room.waterline + 10) };
+        dynamicInteractables.push({
+          id: 'crossing_dog', kind: 'crossing_dog', x: tip.x, y: tip.y + 8, r: 36,
+          label: 'CROSS APANOHUAYAN WITH THE DOG', sub: 'VICTORY',
+        });
+      }
       return;
     }
 
-    // Combat / Elite room -> spawn interactive Reward Shrine if boon or artifact
+    // Combat / Elite room -> materialize carved basalt Reward Shrine sprite + interactable
     if (node?.reward === 'boon' || node?.reward === 'artifact') {
       const spot = world.room.sockets?.shrine ?? { x: (world.room.sockets?.fire?.x ?? player.x) + 22, y: (world.room.sockets?.fire?.y ?? player.y) + 12 };
+      const deityKey = node.reward === 'artifact' ? 'offering' : (node.deity ?? 'offering');
       const deityName = node.deity ? node.deity.toUpperCase() : 'DEITY';
+      if (hasArtId('mictlan.shrine')) {
+        const def = getArt('mictlan.shrine');
+        const buf = bakeArt('mictlan.shrine', { deity: deityKey, active: true }, world.room.seed ?? 1);
+        const ax = def.anchor?.x ?? buf.w / 2, ay = def.anchor?.y ?? buf.h - 1;
+        propSprites.push({
+          art: 'mictlan.shrine',
+          role: 'reward_shrine',
+          params: { deity: deityKey, active: true },
+          seed: world.room.seed ?? 1,
+          buf,
+          sprite: renderer.createSprite(buf),
+          x: spot.x - ax,
+          y: spot.y - ay,
+          sortY: spot.y,
+          id: 0,
+          swayAmount: 0,
+          baseY: ay,
+          px: spot.x,
+          py: spot.y,
+          tall: false,
+        });
+      }
       dynamicInteractables.push({
         id: 'room_reward_shrine',
         kind: 'shrine',
-        x: spot.x, y: spot.y, r: 30,
+        x: spot.x, y: spot.y + 6, r: 30,
         label: node.reward === 'artifact' ? 'CLAIM FUNERARY OFFERING' : `COMMUNE WITH ${deityName}`,
         sub: node.reward === 'artifact' ? 'RELIC' : 'BLESSING',
         payload: { reward: node.reward, deity: node.deity },
       });
-      dynamicLights.push({ x: spot.x, y: spot.y, z: 12, radius: 66, color: node.reward === 'artifact' ? 0xf5c85a : 0x62cdb8, intensity: 1.4, flicker: 0.12, glow: 0.28 });
+      dynamicLights.push({ x: spot.x, y: spot.y, z: 14, radius: 68, color: node.reward === 'artifact' ? 0xf5c85a : 0x62cdb8, intensity: 1.45, flicker: 0.12, glow: 0.28 });
       audio.play('shrineChord');
       vfx.sparkAt(spot.x, spot.y - 6, node.reward === 'artifact' ? 'stagger' : 'ghost', 14);
     } else {
@@ -708,7 +770,9 @@ export function createGame(o) {
     for (const it of list) {
       if (it.disabled) continue;
       if (it.kind === 'exit' && !exitsOpen) continue;
-      if (it.kind === 'shrine' && rewardClaimed) continue;
+      if (it.kind === 'crossing_dog' && !crossingStarted) continue;
+      if (it.payload?.requiresClear && !sim?.roomCleared && !crossingStarted) continue;
+      if (it.kind === 'shrine' && !it.payload?.action && rewardClaimed) continue;
       if (it.kind === 'event_altar' && eventResolved) continue;
       const r = it.r ?? 28;
       const d = Math.hypot(player.x - it.x, player.y - it.y);
@@ -736,8 +800,33 @@ export function createGame(o) {
         break;
       case 'shrine': {
         const node = run && ext.run ? ext.run.currentNode(run) : null;
+        if (it.payload?.action === 'rest_heal') {
+          const healAmt = Math.max(1, Math.round((sim.maxHp ?? 100) * (it.payload.healFrac ?? 0.4)));
+          sim.hp = Math.min(sim.maxHp, sim.hp + healAmt);
+          if (run) run.hp = sim.hp;
+          audio.play('heal');
+          vfx.onEvent({ type: 'heal', amount: healAmt, x: player.x, y: player.y }, { ticks, sim });
+          it.disabled = true;
+          openRoomExits();
+          return;
+        }
+        if (it.payload?.action === 'shrine_offer') {
+          openBoonDraft(it.payload.deity ?? node?.deity, () => {
+            it.disabled = true;
+            for (const s of propSprites) {
+              if (s.art === 'mictlan.shrine') {
+                try {
+                  const dimBuf = bakeArt('mictlan.shrine', { ...(s.params ?? {}), active: false }, s.seed ?? 1);
+                  s.buf = dimBuf; s.sprite.update(dimBuf);
+                } catch { /* ignore */ }
+              }
+            }
+            openRoomExits();
+          });
+          return;
+        }
         if (node?.kind === 'rest' || world.room.archetype === 'kin_fire') {
-          // Kin-Fire Crossing sanctuary: heal OR receive a hearth blessing
+          // Fallback Kin-Fire Crossing sanctuary modal
           const healAmt = Math.round((sim.maxHp ?? 100) * 0.4);
           let grantBoon = false;
           ui.openEvent({
@@ -775,6 +864,14 @@ export function createGame(o) {
         const finishReward = () => {
           rewardClaimed = true;
           it.disabled = true;
+          for (const s of propSprites) {
+            if (s.role === 'reward_shrine') {
+              try {
+                const dimBuf = bakeArt('mictlan.shrine', { ...(s.params ?? {}), active: false }, s.seed ?? 1);
+                s.buf = dimBuf; s.sprite.update(dimBuf);
+              } catch { /* ignore */ }
+            }
+          }
           openRoomExits();
         };
         if (it.payload?.reward === 'artifact') openArtifactDraft(finishReward);
@@ -839,6 +936,11 @@ export function createGame(o) {
         break;
       case 'synergyProc': audio.play('synergy', { pan }); break;
       case 'web': audio.play('webCast', { pan }); break;
+      case 'shockwave':
+        if (ev.element === 'wind') audio.play('windGust', { pan, gain: 0.75 });
+        else if (ev.element === 'fire') audio.play('burnTick', { pan, gain: 0.7 });
+        else if (ev.element === 'stagger') audio.play('poiseBreak', { pan, gain: 0.65 });
+        break;
       case 'bossPhase': audio.play('bossRoar', { pan }); break;
       case 'bossWallCrash': audio.play('bossCrash', { pan }); break;
       case 'bossDead':
@@ -894,29 +996,23 @@ export function createGame(o) {
       }
     }
 
-    // Track run stat deltas before sim.step to avoid double-counting with sim.js
-    const prevKills = run?.stats?.kills ?? 0;
-    const prevElites = run?.stats?.elites ?? 0;
-    const prevDodges = run?.stats?.perfectDodges ?? 0;
-    const prevSlams = run?.stats?.wallSlams ?? 0;
-    const prevChal = run?.chalchihuitl ?? 0;
-
     const was = sim.tick;
     sim.step(auto && !sim.result
       ? auto(sim, autoMem)
       : { axis: input.axis(), attack: input.pressed('attack'), heavy: input.pressed('heavy'), dodge: input.pressed('dodge') });
     advanced = sim.tick !== was;
+    if (run && !sim.result && advanced) run.stats.ticks = (run.stats.ticks ?? 0) + 1;
 
     for (const ev of sim.events) {
       onEvent(ev);
       if (run) {
         if (ev.type === 'kill') {
-          if (run.stats.kills === prevKills) run.stats.kills++;
-          if (ev.elite && run.stats.elites === prevElites) run.stats.elites++;
-          if (ev.chalchihuitl && run.chalchihuitl === prevChal) run.chalchihuitl += ev.chalchihuitl;
+          run.stats.kills = (run.stats.kills ?? 0) + 1;
+          if (ev.elite) run.stats.elites = (run.stats.elites ?? 0) + 1;
+          if (ev.chalchihuitl > 0) run.chalchihuitl = (run.chalchihuitl ?? 0) + ev.chalchihuitl;
         }
-        if (ev.type === 'ghostStep' && run.stats.perfectDodges === prevDodges) run.stats.perfectDodges++;
-        if (ev.type === 'wallSlam' && run.stats.wallSlams === prevSlams) run.stats.wallSlams++;
+        if (ev.type === 'ghostStep') run.stats.perfectDodges = (run.stats.perfectDodges ?? 0) + 1;
+        if (ev.type === 'wallSlam') run.stats.wallSlams = (run.stats.wallSlams ?? 0) + 1;
       }
     }
     if (run && !sim.result) { run.hp = sim.hp; run.maxHp = sim.maxHp; }
@@ -963,7 +1059,7 @@ export function createGame(o) {
       const sounds = DogMod.updateCrossingDog(dog, player, fordTarget) ?? [];
       for (const name of sounds) audio.play(name, name === 'dogStir' ? { pan: 0.25 } : name === 'step' ? { pan: 0.2, wet: 1, gain: 0.7 } : {});
       if (dog.splash && ds) vfx.addRing(ds.x + dog.ox, ds.y + dog.oy, 2, 16, 12, 'wind');
-      if (dog.crossed && !summaryOpened) openRunChronicle(true);
+      if (dog.crossed && dog.t >= 45 && !summaryOpened) openRunChronicle(true);
     } else if (world.room.sockets?.crossing) {
       for (const name of DogMod.updateDog(dog, player, world.room.sockets.crossing)) {
         audio.play(name, name === 'dogStir' ? { pan: 0.3 } : {});
@@ -1046,10 +1142,10 @@ export function createGame(o) {
     if (player.smear) {
       const s = player.smear, frame = s.t < s.active ? 0 : 1;
       const wId = player.weapon ?? activeWeapon ?? 'sword';
-      const tint = resolveSlashTint(player, run);
+      const tint = s.riposte ? 'ghost' : (s.tint && s.tint !== 'default' ? s.tint : resolveSlashTint(player, run));
       const key = `slash:${s.anim}:${frame}:${s.facing}:${wId}:${tint}`;
       const a = getArt('hero.slash').anchor;
-      const tier = (HITS[s.verb]?.tier ?? 0);
+      const tier = (player.hits?.[s.verb]?.tier ?? HITS[s.verb]?.tier ?? 0);
       const d = facingVec(s.facing);
       const sx = Math.round(hx) - a.x, sy = Math.round(hy) - a.y;
       let arc = slashBufs.get(key);
@@ -1175,7 +1271,8 @@ export function createGame(o) {
         const maxPose = Math.max(4, (s.dogSprites?.length ?? 5) - 1);
         const poseIdx = DogMod.dogDrawing(dog, ticks, maxPose);
         const spr = s.dogSprites[poseIdx] ?? s.dogSprites[3] ?? s.sprite;
-        d = { ...s, sprite: spr, x: s.x + dog.ox, y: s.y + dog.oy };
+        const swimming = !!(dog.inWater || dog.crossed || dog.oy > 6);
+        d = { ...s, sprite: spr, x: s.x + dog.ox, y: s.y + dog.oy, sortY: s.sortY + dog.oy, mirror: swimming ? undefined : s.mirror };
         casters.push({ x: s.px + dog.ox, y: s.py + dog.oy - 1, rx: 7, ry: 2, h: 10, id: 250 });
         d.id = 250;
       } else if (s.frameSprites) {
@@ -1183,13 +1280,17 @@ export function createGame(o) {
       } else if (s.swayAmount) {
         d = { ...s, sway: s.swayAmount * (0.25 + gust * 0.9) };
       }
-      if (s.mirror !== undefined) reflections.push({ sprite: d.sprite, x: d.x, y: Math.round(2 * s.mirror - d.y - s.buf.h + 1) });
+      if (d.mirror !== undefined) reflections.push({ sprite: d.sprite, x: d.x, y: Math.round(2 * d.mirror - d.y - d.buf.h + 1) });
       return d;
     }).concat(extra).sort((a, b) => a.sortY - b.sortY);
 
-    // Show-through silhouette when hero is hidden behind tall cover
+    // Show-through silhouette when hero is hidden behind tall cover, plus feet-prop occlusion check
+    // so waist-high foreground props (e.g. leaning shield) never hide telegraphs at the hero's feet
+    let feetHidden = false;
     {
       const hid = hiddenShare(pose, hero, propSprites, cam); heroHidden = hid > 0.35;
+      const fx = Math.round(hx), fy = Math.round(hy);
+      feetHidden = propSprites.some((s) => s.sortY > hero.sortY && (s.buf.covered(fx - Math.round(s.x), fy - Math.round(s.y)) || s.buf.covered(fx - Math.round(s.x), fy - 2 - Math.round(s.y))));
       if (hid > 0.35) {
         sprites.push({ sprite: sprite(`through:${pose.key}`, () => ghostOf(pose.buf, 2, RAMPS.indigo)), x: hero.x, y: hero.y });
         sprites.push({ sprite: sprite(`throughline:${pose.key}`, () => outlineOf(pose.buf)), x: hero.x, y: hero.y });
@@ -1213,7 +1314,7 @@ export function createGame(o) {
       if (!teleSprite) teleSprite = renderer.createSprite(teleBuf); else teleSprite.update(teleBuf);
       overlays.push({
         sprite: teleSprite, x: cam.x, y: cam.y, groundOnly: true,
-        through: heroHidden && o.through !== false ? [Math.round(hx) - cam.x, Math.round(hy) - cam.y, THROUGH_R] : null,
+        through: (heroHidden || feetHidden) && o.through !== false ? [Math.round(hx) - cam.x, Math.round(hy) - cam.y, THROUGH_R] : null,
       });
     }
 

@@ -264,6 +264,7 @@ export const ARTIFACTS = {
     desc: '+15 Max HP (heals 15) and +20% Chalchihuitl earned.',
     lore: 'Greenstone placed in the mouth to become the heart (FC 3 App. fol. 27r).',
     icon: 'currency.chalchihuitl',
+    maxHpBonus: 15,
   },
   itztli_chip: {
     id: 'itztli_chip',
@@ -530,7 +531,7 @@ export function createCombatMods(runState = null) {
     ghostWindowBonus: aCnt('loose_cotton') * 2,
     riposteWindowBonus: aCnt('loose_cotton') * 8,
     riposteCritBonus: bLv('itz_clawed_riposte') ? 0.30 + (bLv('itz_clawed_riposte') - 1) * 0.15 : 0,
-    damageTakenMul: 1 + (bLv('tezc_afflict_bestow') ? 0.15 : 0) + (curses.has('mirror_pact') ? 0.25 : 0),
+    damageTakenMul: 1 + (bLv('tezc_afflict_bestow') ? 0.15 : 0) + (curses.has('mirror_pact') ? 0.25 : 0) + (curses.has('glass_heart') ? 0.20 : 0),
     damageFlatReduce: aCnt('half_burned_chimalli') * 3,
     mercyBonus: aCnt('half_burned_chimalli') * 15,
     roomWardCharges: aCnt('amatl_bundle'),

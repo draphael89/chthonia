@@ -192,10 +192,16 @@ export function updateEnemy(e, w) {
     if (--e.strafeT <= 0) { e.strafe = -e.strafe; e.strafeT = w.rng.int(60, 150); }
     let mx = 0, my = 0;
     const ready = e.cooldown === 0 && e.age >= TOKENS.fresh;
-    // Bat agile flanking retreat right after recovery
+    const selfFlyer = !!(d.flies && plan.self);
+    // Bat agile flanking retreat right after recovery (stays over walkable ground so melee can always reach it)
     if (e.flankT > 0) {
       e.flankT--;
-      move(e.flankDir[0] * sp * 1.35, e.flankDir[1] * sp * 1.35);
+      const fx = e.flankDir[0] * sp * 1.35, fy = e.flankDir[1] * sp * 1.35;
+      if (selfFlyer && w.solidAt(Math.round(e.x + fx * 6), Math.round(e.y + fy * 6))) {
+        e.flankT = 0;
+      } else {
+        move(fx, fy);
+      }
       if (d.hover) e.z += (d.hover - e.z) * 0.16;
       e.waited++;
       e.wants = false;
@@ -229,14 +235,19 @@ export function updateEnemy(e, w) {
     }
     // when its turn could come, it closes to striking distance instead of idling out of reach forever
     // when it has to come to the hero it walks the way round (w.path), not into the shelf
-    if (dist > far || (ready && dist > plan.range - 4)) { const way = (!d.flies && dist > 28 && w.path(e)) || toHero; mx = way[0]; my = way[1]; }
+    const overSolid = selfFlyer && w.solidAt(Math.round(e.x), Math.round(e.y));
+    if (overSolid || dist > far || (ready && dist > plan.range - 4)) { const way = (!d.flies && dist > 28 && w.path(e)) || toHero; mx = way[0]; my = way[1]; }
     else if (dist < near && !ready) { mx = -toHero[0] * 0.7; my = -toHero[1] * 0.7; }
     else { mx = -toHero[1] * e.strafe * 0.55; my = toHero[0] * e.strafe * 0.55; }
+    if (selfFlyer && !overSolid && w.solidAt(Math.round(e.x + mx * sp * 4), Math.round(e.y + my * sp * 4))) {
+      mx = toHero[0] * 0.5; my = toHero[1] * 0.5;
+    }
     move(mx * sp, my * sp);
     if (d.hover) e.z += (d.hover - e.z) * 0.12;
     e.waited++;
     // it asks; the fight (sim.js) grants turns, oldest wait first, so none is starved
-    e.wants = ready && w.heroOpen && dist <= plan.range;
+    // a self-centered flyer (bat) must swoop over walkable ground before attacking so melee can always punish it
+    e.wants = ready && w.heroOpen && dist <= plan.range && (!selfFlyer || !w.solidAt(Math.round(e.x), Math.round(e.y)));
     return;
   }
 
@@ -285,9 +296,9 @@ export function updateEnemy(e, w) {
       if (e.t === a.active - 2) w.emit({ type: 'land', id: e.id, kind: e.kind, x: T.x, y: T.y });
     } else if (a.web && e.t === 1) {
       // spider casts a persistent pale web snare on the locked spot (slows hero, clearable by dodge)
-      const web = { x: T.x, y: T.y, r: a.webR ?? a.r, ticks: a.webTicks ?? 240, maxTicks: a.webTicks ?? 240 };
-      w.addWeb?.(web);
-      w.emit({ type: 'web', id: e.id, kind: e.kind, x: web.x, y: web.y, r: web.r, ticks: web.ticks });
+      const web = { id: e.id, kind: e.kind, x: T.x, y: T.y, r: a.webR ?? a.r, ticks: a.webTicks ?? 240, maxTicks: a.webTicks ?? 240 };
+      if (w.addWeb) w.addWeb(web);
+      else w.emit({ type: 'web', id: e.id, kind: e.kind, x: web.x, y: web.y, r: web.r, ticks: web.ticks });
     } else if (a.shape === 'ring' && d.hover) {
       // bat swoops low as the sonic ring expands, leaving itself open to melee punish in the safe eye
       e.z = Math.max(3, e.z - (d.hover * 0.9) / Math.max(1, a.active));
