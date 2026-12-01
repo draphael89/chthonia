@@ -49,9 +49,10 @@ const TELE_RATE = { centipede: 1, owl: 1.3, scorpion: 0.7 };
 /**
  * @param {{ canvas: HTMLCanvasElement, seed: number, view?: string, paused?: boolean, scale?: number, res?: { w: number, h: number },
  *   lightGain?: number, lightRadius?: number, ambient?: number[], dither?: number, fx?: Record<string, boolean>, mute?: boolean,
- *   calm?: boolean, motion?: 'full' | 'reduced', hud?: boolean, heroLight?: number,
+ *   calm?: boolean, motion?: 'full' | 'reduced', hud?: boolean, heroLight?: number, demo?: boolean,
  *   onStatus?: (s: { seed: number, state: string, text: string }) => void }} o
- *   calm: the room with nothing in it (for looking at the art). motion 'reduced': no shake, no
+ *   calm: the room with nothing in it (for looking at the art). demo: a rule-made player fights
+ *   until a key is pressed, then a fresh fight is the player's. motion 'reduced': no shake, no
  *   kick, softer flashes, and the world holds half as long on a blow.
  */
 export function createGame(o) {
@@ -74,7 +75,7 @@ export function createGame(o) {
   /** how many fights have been started on this page; did the fight move on the last update; updates since it ended */
   let attempt = 0, advanced = true, over = 0, statusKey = '';
   /** a rule-made player holding the controls instead of the keys (the demo, and captures of real fights) */
-  let auto = null, autoMem = {};
+  let auto = o.demo ? skilled : null, autoMem = { seed: o.seed >>> 0 }, demo = !!o.demo;
   let propSprites = [];
   /** renderer sprites, made once per drawing and kept */
   const spriteCache = new Map();
@@ -217,7 +218,7 @@ export function createGame(o) {
     if (state !== 'play' || !world || !sim) return;
 
     // after the end, one press begins again
-    if (sim.result && ++over > 80 && (input.pressed('attack') || input.pressed('interact'))) { attempt++; audio.play('rise'); startFight(); status(true); }
+    if (sim.result && ++over > 80 && (demo ? over > 240 : input.pressed('attack') || input.pressed('interact'))) { attempt++; audio.play('rise'); startFight(); status(true); }
 
     const was = sim.tick;
     sim.step(auto && !sim.result ? auto(sim, autoMem) : { axis: input.axis(), attack: input.pressed('attack'), heavy: input.pressed('heavy'), dodge: input.pressed('dodge') });
@@ -454,16 +455,19 @@ export function createGame(o) {
     window.addEventListener('keydown', (e) => {
       audio.unlock();                                              // browsers allow sound only after a gesture
       if (e.repeat) return;
+      // the demo ends, and a fresh fight begins, at the first key that is not a browser shortcut
+      if (demo && !e.metaKey && !e.ctrlKey && !e.altKey) { demo = false; auto = null; attempt++; startFight(); status(true); }
       if (e.code === 'KeyP') loop.pause(!loop.paused);
       if (e.code === 'KeyM') audio.setMuted(!audio.muted);
       if (e.code === 'KeyN') game.setMotion(motion === 'reduced' ? 'full' : 'reduced');
     });
     window.addEventListener('pointerdown', () => audio.unlock());
+    window.addEventListener('gamepadconnected', () => audio.unlock());
   }
 
   /** one line for the page to show; sent only when it changes */
   function status(force = false) {
-    const text = !sim || o.calm ? '' : sim.result === 'dead' ? (over > 80 ? 'You fell on the bank.  J: rise' : 'You fell on the bank.')
+    const text = !sim || o.calm ? '' : demo ? 'a demonstration  ·  press any key to play' : sim.result === 'dead' ? (over > 80 ? 'You fell on the bank.  J: rise' : 'You fell on the bank.')
       : sim.result === 'won' ? (over > 80 ? 'The bank is quiet.  J: call them again' : 'The bank is quiet.')
         : sim.wave === 0 ? 'Something stirs under the ash' : `wave ${sim.wave} of ${WAVES.length}`;
     const key = `${state}|${text}|${motion}`;
