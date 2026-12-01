@@ -107,7 +107,8 @@ export function buildRoom(seed) {
     return hashInts(seed, Math.round(x), 0x7ee) % 2 ? side : 0;
   };
   const add = (art, x, y, params = {}, solid, role) => {
-    if (art === 'mictlan.reeds') params = { ...params, rim: reedRim(x, y) }; const p = { art, x: Math.round(x), y: Math.round(y), params, seed: hashInts(seed, Math.round(x), Math.round(y)), solid, role }; props.push(p); return p; };
+    // reeds near the fire: their rim (toward a light), and a foot warmed by the fire's glow on the clay
+    if (art === 'mictlan.reeds') params = { ...params, rim: reedRim(x, y), foot: Math.hypot(F.x - x, F.y - 3 - y) < 115 ? 1 : 0 }; const p = { art, x: Math.round(x), y: Math.round(y), params, seed: hashInts(seed, Math.round(x), Math.round(y)), solid, role }; props.push(p); return p; };
   const clear = (x, y, r) => props.every((p) => !p.solid || Math.hypot(p.x - x, (p.y - y) * 1.5) > r + p.solid.rx);
   // no two boulders alike: each gets its own scale and squatness, and its footprint follows
   const boulder = (x, y, size, wet = false, o = {}) => {

@@ -177,7 +177,7 @@ registerArt({
   sway: 1,
   size: { w: 26, h: 34 },
   anchor: { x: 13, y: 31 },
-  params: { tall: false, dry: 0.25, rim: 0 },
+  params: { tall: false, dry: 0.25, rim: 0, foot: 0 },
   variants: [{ tall: false }, { tall: true }, { tall: true, rim: 1 }, { tall: true, rim: -1 }],
   notes: 'Rushes at the waterline. Read: a dark clump of broad blades fanning from one foot, a seed head or two; a warm edge only where a fire faces it.',
   cast: (p) => ({ dy: -1, rx: 4.5, ry: 2, h: p.tall ? 18 : 11 }),
@@ -197,6 +197,8 @@ registerArt({
         (X, Y, t, sd) => {
           // the mass in three greens from a dark foot; the lit edge in warm olive
           const edge = rimmed && t > 0.3 && sd * rimSide > 0.35;
+          // foot: the lowest few pixels, by the fire, take its warmth off the clay
+          if (p.foot && Y >= cy - 2) return { c: R('umber', 1), h: s.hh * t + 1, n: [sd * 0.5, 0.5], m: 2 };
           return { c: edge ? R('reed', t > 0.55 ? 5 : 4) : R(ramp, t < 0.25 ? 0 : t < 0.62 ? 1 : 2), h: s.hh * t + 1, n: [sd * 0.5, 0.5], m: 2 };
         }, 8);
     });
