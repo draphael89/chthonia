@@ -311,13 +311,13 @@ const heroBuf = (anim, frame, facing) => bakeArt('hero.wayfarer', { anim, frame,
     S.player.place(346, 107); for (let t = 0; t < 60; t++) tick({ axis: t < 24 ? U : O }, 'return');
     return log;
   };
-  /** a fresh dog and a dodge north onto the approach from just below it */
+  /** a fresh dog and a dodge north onto the approach from 20 px below it, so the dodge is under way when it gets there */
   const dodgeIn = (seed) => {
     const room = buildRoom(seed), S = createSim({ seed, room, waves: false }), tip = room.sockets.crossing, dog = createDog();
-    S.player.place(tip.x, tip.y + DOG.approach.dy + DOG.approach.ry + 6); S.player.facing = 4;
-    let entered = -1, answered = -1, state = '';
-    for (let t = 1; t <= 30 && answered < 0; t++) { S.step({ axis: U, dodge: t === 1 }); if (t === 1) state = S.player.state; const snd = updateDog(dog, S.player, tip); if (entered < 0 && approaching(S.player, tip)) entered = t; if (snd.includes('arrive')) answered = t; }
-    return { entered, answered, state };
+    S.player.place(tip.x, tip.y + DOG.approach.dy + DOG.approach.ry + 20); S.player.facing = 4;
+    const outside = !approaching(S.player, tip); let entered = -1, answered = -1, state = '';
+    for (let t = 1; t <= 30 && answered < 0; t++) { S.step({ axis: U, dodge: t === 1 }); const snd = updateDog(dog, S.player, tip); if (entered < 0 && approaching(S.player, tip)) { entered = t; state = S.player.state; } if (snd.includes('arrive')) answered = t; }
+    return { entered, answered, state, outside };
   };
   const problems = [], said = [];
   for (const seed of [7, 21]) {
@@ -343,13 +343,13 @@ const heroBuf = (anim, frame, facing) => bakeArt('hero.wayfarer', { anim, frame,
     const arrivals = log.flatMap((r) => r.sounds).filter((x) => x === 'arrive').length;
     if (arrivals !== 1) problems.push(`seed ${seed}: the arrival was heard ${arrivals} times`);
     const dz = dodgeIn(seed);
-    if (dz.state !== 'dodge' || dz.entered < 0) problems.push(`seed ${seed}: the dodge case did not dodge onto the approach (${dz.state}, entered ${dz.entered})`);
+    if (!dz.outside || dz.state !== 'dodge' || dz.entered < 2) problems.push(`seed ${seed}: the dodge case did not start outside the approach and reach it with the dodge under way (outside ${dz.outside}, ${dz.state}, entered on tick ${dz.entered})`);
     else if (dz.answered !== dz.entered) problems.push(`seed ${seed}: a dodge reached the approach on tick ${dz.entered} and was answered on ${dz.answered}`);
     // the control: the rule before, everything on the notice circle
     const keep = { ...DOG.approach }; Object.assign(DOG.approach, { dy: DOG.notice.dy, rx: DOG.notice.r, ry: DOG.notice.r });
     const before = walk(seed).filter((r) => r.phase === 'pass'); Object.assign(DOG.approach, keep);
     if (!before.some((r) => r.sounds.includes('arrive'))) problems.push(`seed ${seed}: with the approach as wide as the notice the pass was still not welcomed, so this check proves nothing`);
-    said.push(`seed ${seed}: the pass, ${tipClear.toFixed(0)} px from the tip and ${clear.toFixed(2)} of the approach's radius away at its nearest, is noticed for ticks ${first + 1} to ${last + 1} (ear turned, no sound, seated); walking up, the dog rises with its stir and the arrival on tick ${131 + on + 1}, the tick the approach is entered; a dodge onto it is answered on its tick (${dz.entered})`);
+    said.push(`seed ${seed}: the pass, ${tipClear.toFixed(0)} px from the tip and ${clear.toFixed(2)} of the approach's radius away at its nearest, is noticed for ticks ${first + 1} to ${last + 1} (ear turned, no sound, seated); walking up, the dog rises with its stir and the arrival on tick ${131 + on + 1}, the tick the approach is entered; a dodge begun 20 px short reaches it on the dodge's tick ${dz.entered} and is answered on that tick`);
   }
   result('dog', !problems.length, problems.length ? problems.join('; ') : `${said.join('; ')}; back while it waits at the edge nothing sounds; after it has sat down again it rises with a stir and no second arrival; with the approach as wide as the notice the pass is welcomed, as it should be`);
 }

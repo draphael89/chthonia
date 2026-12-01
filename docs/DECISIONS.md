@@ -899,7 +899,8 @@ Held by `check.mjs dog` on seeds 7 and 21, walked through the sim: the pass, 42 
 the tip and 1.70 (1.65) of the approach's radius away at its nearest, is noticed on ticks 26
 to 45 (25 to 46), with the ear turned on exactly the ticks that have a cause, the dog seated
 and silent; walking up between the torches the dog rises with both sounds on tick 142
-(141), the tick the approach is entered; a dodge onto the approach is answered on its tick;
+(141), the tick the approach is entered; a dodge begun 20 px short of the approach reaches
+it on the dodge's third tick and is answered on that tick;
 back at the landing while it waits, nothing; after it has sat down, a stir and no arrival.
 Control: with the approach as wide as the notice, which is the rule as it was, the pass is
 welcomed and the check fails.
@@ -914,9 +915,12 @@ Sound in a stepped film. `tools/clip.mjs --sound` builds the game's audio on an 
 context and renders it a tick at a time, held at each tick boundary while the game takes
 that tick, so picture and sound share one clock. Checked against the review's own recording
 before the rule changed: both greeting sounds on tick 26, the dog at the water at 88. The
-track's mean level is -28.8 dBFS and its peak -8.7. The stretch with the welcome is no
-louder than the stretches of running, where footsteps carry the level (-28.9 against -29.5
-and -28.2 dBFS). I cannot hear it; whether the arrival is unmistakable is for an ear.
+track's mean level is -28.8 dBFS and its peak -8.7. With the hero standing still on the same
+spot at the water, the track is 3.2 dB louder while the arrival sounds (ticks 165 to 225,
+-29.4 dBFS) than after the revisit when nothing does (ticks 340 to 370, -32.7), and 7.5 dB
+louder at the swell's height (ticks 220 to 229, -25.2). Against the stretches of running,
+where footsteps carry the level, it is no louder (-28.9 against -29.5 and -28.2). I cannot
+hear it; whether the arrival is unmistakable is for an ear.
 
 A cold read, one fresh observer, the old rule's strip mixed in unlabelled as the control.
 Old: "the dog gets up and comes to the water as soon as the traveller runs past ... it
