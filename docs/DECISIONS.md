@@ -1608,3 +1608,34 @@ bank's frame unchanged), and the lore rows describe it. Pass six stays as tag `h
 the Claude judge held against pass ten is still true of it and is the first thing to test, one
 change at a time, against `hub-t10`: "the flames throw no light at all at their feet", and
 "everything sits at one purple value".
+
+**D-53. Two ways of putting light at the small flames' feet, each tested alone against pass ten, and both lost.** Pass ten is the hub's base by the user's choice (D-52). The Claude judge's
+standing complaint about it was "the flames throw no light at all at their feet", so that was
+tested first, one change at a time, in blind pairs against `hub-t10` (three views, both
+orders, both judges, the same brief as rounds 3 to 9).
+
+*Test 1, a small pool.* Two steps of the dark warm tones on the stone at the foot of each
+brazier and lantern, about 30 by 15 px and 19 by 10 px; 1,121 pixels of the wake frame and
+nothing else. Claude judge: lost 6 of 6 ("flat, hard-edged magenta ellipses… read as rugs or
+stains"). Neon: lost 6 of 6 ("muddy pink-salmon ovals… pasted over the flagstones").
+
+*Test 2, catch-lights.* What both judges asked for in place of a pool: the bevel that faces a
+small flame lit on each stone within about 27 px, and the inner edge of the border course the
+flame stands on; 290 pixels. Claude judge: lost 6 of 6 ("long, hard orange lines along the floor
+seams… stray stripes", each "the same brightness along its whole length": the two braziers'
+lines joined into one). Neon: plain pass ten in 4 of 6, one "same", and one for the
+catch-lights in a line whose own words fault the stripes and place them on the other side (it
+misread which frame had them; the Claude judge checked the sides with a pixel diff). Its words:
+"unmotivated neon tripwires".
+
+Nothing is kept; `bardo` is plain pass ten. Since pass four, seven forms of light under the
+small flames have been judged (pads by the stone, blobs, one-step ellipses, two-step ellipses,
+amber spots, dark two-step ellipses, bevel lines) and every one lost, with either judge or
+both. Both judges still say of the plain floor that the small fires "light nothing around
+them" and look "pasted". What they ask for that has not been tried: a contact light no bigger
+than about 10 by 4 px; lines no longer than 12 px either side of a flame, fading in two steps;
+warm rim light on the things that stand near a flame (the keeper, the bench, the curb, the
+bowls) and not on the floor; and, from Neon alone, taking away the pale circle under the lit
+soul lamp. The Claude judge also notes that a line might read as firelight if it moved with
+the flame, which a still cannot show. Evidence: `~/Outbox/2026-12-01-chthonia-bardo-hub/evidence/r10`
+and `r11`.
