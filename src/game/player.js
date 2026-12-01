@@ -6,6 +6,8 @@ import { bakeArt, getArt } from '../art/registry.js';
 import { MOVE, VERBS, HITS, SMEAR_LINGER, IDLE_GESTURE, REACTIONS, verbTicks, verbFrame, verbStep } from './tuning.js';
 
 const FEET = { hw: 4, up: 3, down: 1 };   // collision box around the feet point
+/** px to either side that the hero will step round a corner without being steered */
+const CORNER = 6;
 /** facing 0..7 -> unit vector on the ground (0 = south, 2 = east, 4 = north, 6 = west) */
 export const facingVec = (f) => { const a = f * (Math.PI / 4); return { x: Math.sin(a), y: Math.cos(a) }; };
 const facingOf = (x, y) => ((Math.round(Math.atan2(x, y) / (Math.PI / 4)) % 8) + 8) % 8;
@@ -131,6 +133,18 @@ export function createPlayer() {
             // never slide through a wall: the pixel between must be clear too
             if (Math.abs(o) === 2 && blocked(isX ? p.x : p.x + o / 2, isX ? p.y + o / 2 : p.y)) continue;
             if (!blocked(sx, sy)) { p.x = sx; p.y = sy; slid = true; break; }
+          }
+          // a corner a little wider than that: walk sideways toward the nearest clear lane within
+          // CORNER px, at the pace of the step that was blocked, and go on once it opens
+          if (!slid) for (const side of [1, -1]) {
+            let lane = 0;
+            for (let o = 3; o <= CORNER && !lane; o++) {
+              let clear = true;
+              for (let k2 = 1; k2 <= o && clear; k2++) clear = !blocked(isX ? p.x : p.x + side * k2, isX ? p.y + side * k2 : p.y);
+              if (!clear) break;
+              if (!blocked(isX ? nx : p.x + side * o, isX ? p.y + side * o : ny)) lane = o;
+            }
+            if (lane) { const step = side * Math.min(1, Math.abs(s) || 1); if (isX) p.y += step; else p.x += step; slid = true; break; }
           }
           if (!slid) { if (isX) p.vx = 0; else p.vy = 0; return; }
         }

@@ -49,7 +49,7 @@ const TELE_RATE = { centipede: 1, owl: 1.3, scorpion: 0.7 };
 /**
  * @param {{ canvas: HTMLCanvasElement, seed: number, view?: string, paused?: boolean, scale?: number, res?: { w: number, h: number },
  *   lightGain?: number, lightRadius?: number, ambient?: number[], dither?: number, fx?: Record<string, boolean>, mute?: boolean,
- *   calm?: boolean, motion?: 'full' | 'reduced', hud?: boolean,
+ *   calm?: boolean, motion?: 'full' | 'reduced', hud?: boolean, heroLight?: number,
  *   onStatus?: (s: { seed: number, state: string, text: string }) => void }} o
  *   calm: the room with nothing in it (for looking at the art). motion 'reduced': no shake, no
  *   kick, softer flashes, and the world holds half as long on a blow.
@@ -321,6 +321,8 @@ export function createGame(o) {
       extra.push({ sprite: sprite(key, () => bakeArt('hero.slash', { anim: s.anim, frame, facing: s.facing }, 1)), x: Math.round(hx) - a.x, y: Math.round(hy) - a.y, sortY: hy + (d.y >= 0 ? 0.5 : -0.5) });
       lights.push({ x: hx + d.x * 12, y: hy + d.y * 12, z: 12, radius: 58 + tier * 14, color: 0xbff5e6, intensity: (1.3 + tier * 0.4) * (1 - s.t / s.ticks), flicker: 0 });
     }
+    // (a look option awaiting its blind A/B: a small cool light the traveller carries, so they can be found in the dark)
+    if (o.heroLight > 0) lights.push({ x: hx, y: hy, z: 9, radius: 40, color: 0x9fe6d8, intensity: o.heroLight, flicker: 0, owner: HERO_ID });
     for (const f of flashes) lights.push({ x: f.x, y: f.y, z: f.z, radius: f.radius, color: 0xe6fbf2, intensity: f.intensity * (1 - f.age / f.life) * (soft ? 0.5 : 1), flicker: 0 });
 
     // ---- the others ----
