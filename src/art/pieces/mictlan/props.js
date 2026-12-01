@@ -6,7 +6,7 @@ import { registerArt } from '../../registry.js';
 import { PixelBuf } from '../../../engine/pixelbuf.js';
 import { rand01 } from '../../../engine/rng.js';
 import { RAMPS } from '../../../engine/palette.js';
-import { sculpt, rock, lathe, blade, curve, grid, selout, darkestOf, R, KY } from '../../paintkit.js';
+import { sculpt, rock, lathe, blade, curve, grid, selout, despeckle, darkestOf, R, KY } from '../../paintkit.js';
 
 const VOID = R('void', 0);
 // a prop's line is a dark tone of its own material, never black: black lines are for actors
@@ -30,8 +30,8 @@ registerArt({
   kind: 'prop',
   size: { w: 64, h: 52 },
   anchor: { x: 32, y: 46 },
-  params: { size: 1, wet: false, scale: 1, squat: 1, wide: 1, dark: false },
-  variants: [{ size: 0, scale: 0.8 }, { size: 1, scale: 1.2, squat: 0.55, wide: 1.3 }, { size: 2 }, { size: 1, wet: true, scale: 0.9, squat: 1.6, wide: 0.75 }],
+  params: { size: 1, wet: false, scale: 1, squat: 1, wide: 1, dark: false, lean: 0, broken: false },
+  variants: [{ size: 0, scale: 0.8 }, { size: 1, scale: 1.2, squat: 0.55, wide: 1.3 }, { size: 2 }, { size: 1, wet: true, scale: 0.9, squat: 1.6, wide: 0.75 }, { size: 2, scale: 1.25, squat: 1.35, wide: 0.9, lean: 0.38, broken: true }],
   notes: 'River basalt in planes. Read: one mass, three or four facets, sunk a little into the ground; no two alike.',
   cast: (p) => { const s = boulderShape(p); return { dy: -s.ry * KY * 0.5, rx: s.rx * 0.92, ry: s.ry * KY * 0.9, h: s.z * 0.95 }; },
   bake(p, rng) {
@@ -46,10 +46,27 @@ registerArt({
       if (n[2] < 0.6) { const zz = z - sink - strata + x * tiltS; if (zz > 0 && zz < 1) i -= 1; else if (zz >= 1 && zz < 2) i += 1; }
       return R('stone', Math.max(1, Math.min(7, i)));
     });
+    // lean: the solid is sheared sideways with height, so its peak stands off centre; broken: one
+    // upper corner (the one the peak leans away from, facing the viewer) is split off clean
+    const H = s.z + sink, lean = (p.lean ?? 0) * s.rx;
+    const cut = p.broken ? (() => {
+      const n = [-Math.sign(lean || 1) * 0.62, 0.42, 0.66], l = Math.hypot(...n), nn = n.map((v) => v / l);
+      const at = [-Math.sign(lean || 1) * s.rx * 0.2, s.ry * 0.15, H * 0.66];
+      return { n: nn, d: nn[0] * at[0] + nn[1] * at[1] + nn[2] * at[2] };
+    })() : null;
     // the bottom `sink` pixels of the solid are underground: cast it lower and keep what shows
-    sculpt(b, { ox: 32, oy: 46 - s.ry * KY + sink, x0: -s.rx - 1, x1: s.rx + 1, y0: -s.ry - 1, y1: s.ry + 1, z1: s.z + sink + 1 }, (x, y, z) => {
+    sculpt(b, { ox: 32, oy: 46 - s.ry * KY + sink, x0: -s.rx - 1 - Math.abs(lean), x1: s.rx + 1 + Math.abs(lean), y0: -s.ry - 1, y1: s.ry + 1, z1: s.z + sink + 1 }, (x, y, z) => {
       if (z < sink) return null;
-      const q = inside(x, y, z);
+      const xs = x - lean * (z / H) * (z / H);
+      const q = inside(xs, y, z);
+      if (q && cut) {
+        const v = cut.n[0] * xs + cut.n[1] * y + cut.n[2] * z - cut.d;
+        if (v > 0) return null;
+        // the fresh break: one flat plane, a step paler than the weathered faces
+        if (v > -0.45) { q.n = cut.n; q.c = R('stone', z < sink + 1.4 ? 3 : 5); }
+        else if (v > -1.3) q.c = R('stone', 1);                          // the dark lip of the break
+
+      }
       if (q && p.wet) { q.s = 0.5; q.g = 0.7; }
       return q;
     });
@@ -135,7 +152,7 @@ registerArt({
   sway: 1,
   size: { w: 26, h: 34 },
   anchor: { x: 13, y: 31 },
-  params: { tall: false },
+  params: { tall: false, dry: 0.25 },
   variants: [{ tall: false }, { tall: true }],
   notes: 'Rushes at the waterline. Read: a dark clump of broad blades fanning from one foot, a seed head or two.',
   cast: (p) => ({ dy: -1, rx: 4.5, ry: 2, h: p.tall ? 18 : 11 }),
@@ -143,7 +160,8 @@ registerArt({
     const b = new PixelBuf(26, 34), cx = 13, cy = 31;
     const n = (p.tall ? 5 : 4) + rng.int(0, 1), H = (p.tall ? 22 : 14) * rng.range(0.85, 1.15);
     const blades = [];
-    for (let i = 0; i < n; i++) blades.push({ x: cx + (i - (n - 1) / 2) * 1.7 + rng.range(-0.6, 0.6), lean: (i - (n - 1) / 2) * 2.2 + rng.range(-1.5, 1.5), hh: H * rng.range(0.55, 1), dry: rng.chance(0.25), droop: rng.chance(0.3) });
+    // dry: the share of blades gone pale; a clump of mostly pale blades reads as a stray post, not a reed
+    for (let i = 0; i < n; i++) blades.push({ x: cx + (i - (n - 1) / 2) * 1.7 + rng.range(-0.6, 0.6), lean: (i - (n - 1) / 2) * 2.2 + rng.range(-1.5, 1.5), hh: H * rng.range(0.55, 1), dry: rng.chance(p.dry ?? 0.25), droop: rng.chance(0.3) });
     blades.sort((a, c) => c.hh - a.hh);       // tallest first, shorter blades overlap them
     for (const s of blades) {
       const ramp = s.dry ? 'bone' : 'reed', base = s.dry ? 0 : 0;
@@ -156,6 +174,7 @@ registerArt({
       blade(b, x, cy - 3, x + rng.range(-1, 1), top + 4, 1, 1, (X, Y, t) => ({ c: R('reed', 1), h: (cy - Y) + 1, n: [0, 0.5] }));
       blade(b, x, top, x, top + 4, 2, 2, () => ({ c: R('silt', 2), h: cy - top, n: [0, 0.5] }));
     }
+    despeckle(b);
     selout(b, dark);
     return b;
   },
@@ -193,11 +212,11 @@ registerArt({
   anchor: { x: 20, y: 24 },
   notes: 'A stack of split pine on a ring of stones, burned down in the middle. Read: ring, crossed logs, a bed of embers.',
   cast: { dy: -3, rx: 13, ry: 6, h: 5 },
-  light: () => ({ dx: 0, dy: -3, z: 24, radius: 172, color: 0xffb066, intensity: 2.7, flicker: 0.14, glow: 0.15, embers: 0.22 }),
+  light: () => ({ dx: 0, dy: -3, z: 24, radius: 124, color: 0xffb066, intensity: 3.3, flicker: 0.14, glow: 0.15, embers: 0.22 }),
   bake(p, rng) {
     const b = new PixelBuf(40, 30), cx = 20, cy = 21;
-    // ash bed
-    b.ellipse(cx + 1, cy, 10.5, 4.6, (x, y, u, v) => ({ c: R('stone', (x * 3 + y * 5) % 7 === 0 ? 3 : 2), h: 0.5, n: [0, 0] }));
+    // ash bed: one calm warm tone, no speckle (the ground's hearth runs on from it)
+    b.ellipse(cx + 1, cy, 10.5, 4.6, { c: R('silt', 5), h: 0.5, n: [0, 0] });
     // ring of stones, back half first
     const ring = [];
     for (let i = 0; i < 11; i++) { const a = (i / 11) * Math.PI * 2 + 0.2; ring.push({ a, x: Math.cos(a) * 12.5, y: Math.sin(a) * 12.5 }); }

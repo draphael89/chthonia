@@ -6,8 +6,7 @@
 // North to south, for a 384x216 view that pans east-west only:
 //   the far bank   a strip of land with a cut face down to the water; the dog's stage
 //   the river      clear water between the dog and the landing
-//   the strand     wet clay at the water's edge
-//   the shelf      a low cut bank behind the fire: the firelight ends against its face
+//   the strand     wet clay at the water's edge, a line of reeds behind the fire
 //   the bank       where you walk and fight; a worn path crosses it to the landing
 //   the foreground two dark masses in the bottom corners, open ground between them
 
@@ -16,8 +15,8 @@ import { boulderShape } from '../art/pieces/mictlan/props.js';
 import { KY } from '../art/paintkit.js';
 
 export const ROOM_W = 480, ROOM_H = 216;
-/** height of the shelf behind the fire, and of the far bank's cut face, in pixels */
-export const SHELF_H = 8, FAR_FACE = 5;
+/** height of the far bank's cut face, in pixels */
+export const FAR_FACE = 5;
 
 /**
  * @typedef {{ art: string, x: number, y: number, params?: Record<string, any>, seed: number, solid?: { rx: number, ry: number }, role?: string, mirror?: number }} Prop
@@ -79,21 +78,6 @@ export function buildRoom(seed) {
   const south = new Float32Array(w);
   for (let x = 0; x < w; x++) south[x] = 195 + (vnoise(ns ^ 0x99, x, 0, 64) - 0.5) * 8 + (vnoise(ns ^ 0xa3, x, 0, 17) - 0.5) * 3;
 
-  // ---- the shelf: a low cut bank arcing behind the fire ---------------------------------------
-  const SH0 = 112, SH1 = 268;
-  /** the ground line the shelf's face stands on at x, or null outside the shelf */
-  const shelfFoot = (x) => {
-    if (x < SH0 || x > SH1) return null;
-    const u = (x - SH0) / (SH1 - SH0), bow = Math.sin(Math.PI * u) ** 0.7;
-    return 101 + bow * 9 + (vnoise(ns ^ 0x5e1, x, 0, 19) - 0.5) * 3;
-  };
-  /** its height at x: full in the middle, running out to nothing at both ends */
-  const shelfHeight = (x) => {
-    if (x < SH0 || x > SH1) return 0;
-    const u = (x - SH0) / (SH1 - SH0);
-    return SHELF_H * Math.min(1, u * 5, (1 - u) * 5);
-  };
-
   // ---- the path and the hollow ------------------------------------------------------------------
   const C = sockets.crossing, E = sockets.entrance;
   const path = [[-10, E.y + 2], [E.x + 30, E.y + 2], [F.x - 60, F.y + 22], [F.x + 6, F.y + 27], [F.x + 76, F.y + 16], [C.x - 32, C.y + 62], [C.x - 6, C.y + 30], [C.x, C.y + 4]];
@@ -103,12 +87,7 @@ export function buildRoom(seed) {
     const xi = Math.max(0, Math.min(w - 1, x | 0));
     if (y < far[xi] - FAR_FACE) return 'far';
     if (y < far[xi]) return 'farface';
-    const hS = shelfHeight(x), foot = shelfFoot(x);
-    if (y < shore[xi] - hS * 0.6) return 'water';
-    if (foot !== null && hS > 2) {
-      if (y < foot - hS) return 'shelftop';
-      if (y < foot) return 'shelfface';
-    }
+    if (y < shore[xi]) return 'water';
     if (y < shore[xi] + 7) return 'strand';
     const hd = ((x - hollow.x) / hollow.rx) ** 2 + ((y - hollow.y) / hollow.ry) ** 2 + (vnoise(ns ^ 0x401, x, y, 13) - 0.5) * 0.5;
     if (hd < 1) return 'hollow';
@@ -123,7 +102,7 @@ export function buildRoom(seed) {
   const clear = (x, y, r) => props.every((p) => !p.solid || Math.hypot(p.x - x, (p.y - y) * 1.5) > r + p.solid.rx);
   // no two boulders alike: each gets its own scale and squatness, and its footprint follows
   const boulder = (x, y, size, wet = false, o = {}) => {
-    const params = { size, wet, scale: o.scale ?? rng.range(0.74, 1.3), squat: o.squat ?? rng.range(0.6, 1.5), wide: o.wide ?? rng.range(0.78, 1.3), dark: !!o.dark };
+    const params = { size, wet, scale: o.scale ?? rng.range(0.74, 1.3), squat: o.squat ?? rng.range(0.6, 1.5), wide: o.wide ?? rng.range(0.78, 1.3), dark: !!o.dark, ...(o.lean ? { lean: o.lean, broken: true } : {}) };
     const sh = boulderShape(params);
     return add('mictlan.boulder', x, y, params, o.solid === false ? undefined : { rx: sh.rx * 0.92, ry: Math.max(2.5, sh.ry * KY * 0.8) });
   };
@@ -154,13 +133,13 @@ export function buildRoom(seed) {
   // ---- stone: one outcrop you can name, a mass at the way down, a little else ------------------
   // the outcrop: a big leaning stone with others stacked against it, south-east of the fire
   const OX = 300, OY = 172;
-  boulder(OX, OY, 2, false, { scale: 1.25, squat: 1.35, wide: 0.9 });
+  boulder(OX, OY, 2, false, { scale: 1.25, squat: 1.35, wide: 0.9, lean: 0.38 });   // its peak off centre, one face broken
   boulder(OX - 22, OY + 5, 1, false, { scale: 1.1, squat: 0.8, wide: 1.2 });
   boulder(OX + 21, OY + 3, 1, false, { scale: 0.95, squat: 1.1 });
   boulder(OX + 6, OY + 10, 0, false, { scale: 1.1 });
   // the way down, in the west
   boulder(16, 116, 2, false, { scale: 1.1, squat: 1.2 }); boulder(36, 108, 0); boulder(14, 172, 1, false, { squat: 0.8 });
-  // on the wet shore, east of the shelf
+  // on the wet shore, east of the fire's reeds
   boulder(288, 88, 1, true, { squat: 0.7 }); boulder(302, 91, 0, true);
   boulder(w - 24, 124, 2, false, { scale: 1.15 }); boulder(w - 48, 176, 1);
   for (let i = 0; i < 9; i++) {
@@ -174,17 +153,28 @@ export function buildRoom(seed) {
   for (const [x0, x1] of [[34, 104], [382, 452]]) {
     for (let x = x0; x <= x1; x += rng.int(7, 11)) add('mictlan.reeds', x + rng.range(-2, 2), shore[Math.round(x)] + rng.range(-2, 5), { tall: rng.chance(0.5) });
   }
-  // low dry growth along the top of the shelf, dark against the water behind it
-  for (let x = SH0 + 12; x <= SH1 - 12; x += rng.int(11, 24)) {
-    const foot = shelfFoot(x), hS = shelfHeight(x), back = rng.range(1, 15);
-    if (rng.chance(0.3)) add('mictlan.reeds', x, foot - hS - back - 2, { tall: false });
-    else add('mictlan.tuft', x + rng.range(-3, 3), foot - hS - back, { size: rng.int(0, 1) });
+  // the reed line behind the fire: four clumps standing in the shallows and on the lip, close
+  // enough to the fire to catch it, so the shore reads as one warm band against dark water.
+  // Where they stand is authored; the seed varies their widths and the stems inside them.
+  // the clumps stand edge to edge with a little overlap, so no gap of open water shows between
+  for (let k = 0, x0 = 110 + rng.range(0, 4); k < 4; k++) {
+    const half = rng.range(18, 21), cx = x0 + half;
+    x0 += half * 2 - 3;
+    const n = rng.int(5, 6);
+    for (let k = 0; k < n; k++) {
+      const x = cx - half + (2 * half * (k + rng.range(0.25, 0.75))) / n, xi = Math.round(x);
+      // stems in the middle of a clump stand tallest and furthest out in the water
+      const mid = 1 - Math.abs((k + 0.5) / n - 0.5) * 2;
+      add('mictlan.reeds', x, shore[xi] + rng.range(-3, 1) + (1 - mid) * 3, { tall: mid > 0.3 || rng.chance(0.4), dry: 0 });
+    }
+    // a low tuft or two at the clump's foot, on the clay
+    for (let k = rng.int(1, 2); k > 0; k--) { const x = cx + rng.range(-half, half); add('mictlan.tuft', x, shore[Math.round(x)] + rng.range(4, 6), { size: 1 }); }
   }
   // spines and thorn at the margins of the bank, never in the open middle or on the path
   for (let i = 0; i < 30; i++) {
     const x = rng.range(24, w - 24), y = rng.range(112, 190);
     const edge = y > 172 || x < 64 || x > w - 80;
-    if (!edge || zone(x, y) !== 'bank' || !clear(x, y, 14)) continue;
+    if (!edge || zone(x, y) !== 'bank' || !clear(x, y, 14) || Math.hypot(x - F.x, y - F.y) < 52) continue;   // and never on the hearth
     if (rng.chance(0.7)) add('mictlan.tzihuactli', x, y, { size: rng.int(0, 2) }, { rx: 4, ry: 2 });
     else add('mictlan.thornbrush', x, y, { size: rng.int(0, 1) }, { rx: 5, ry: 2 });
   }
@@ -205,10 +195,9 @@ export function buildRoom(seed) {
   // ---- collision: 1 = blocked, at pixel resolution ---------------------------------
   const solid = new Uint8Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const z = zone(x, y), foot = shelfFoot(x);
-    let s = z === 'far' || z === 'farface' || z === 'water' || z === 'shelftop' || z === 'shelfface' ? 1 : 0;
+    const z = zone(x, y);
+    let s = z === 'far' || z === 'farface' || z === 'water' ? 1 : 0;
     if (y < shore[x] + 4) s = 1;                                   // the soft wet lip
-    if (foot !== null && shelfHeight(x) > 0.5 && y < foot + 2) s = 1;   // nothing walks through the shelf
     if (y > south[x]) s = 1;
     if (x < 10 || x > w - 10) s = 1;
     solid[y * w + x] = s;
@@ -222,8 +211,30 @@ export function buildRoom(seed) {
     }
   }
 
+  // ---- the stepping stones: on the edge of the firelight, 64 to 86 px out, a few larger things
+  // (a flat stone, a raised lip of earth, the shoulder of a buried rock) catch the last of it.
+  // Placed by rule, so every seed has them: one try per bearing, walking in from the far edge
+  // until the spot is open ground that no standing thing hides. The terrain paints them.
+  const marks = [], mrng = createRng(hashInts(seed, 0x57e9));
+  const LX = F.x, LY = F.y - 3;
+  const hidden = (x, y, r) => props.some((p) => p.solid && Math.abs(p.x - x) < p.solid.rx + r + 3 && p.y - y > -5 && p.y - y < 30);
+  // five bearings round the fire, then spares for a seed whose stones or shore filled those
+  [[-14, 'stone'], [24, 'lip'], [158, 'rock'], [200, 'stone'], [62, 'lip'], [110, 'rock'], [-40, 'stone'], [132, 'lip']].forEach(([deg, kind], i) => {
+    if (i >= 5 && marks.length >= 4) return;
+    const bearing = (deg + mrng.range(-9, 9)) * Math.PI / 180;
+    const r = kind === 'lip' ? mrng.range(8.5, 10.5) : mrng.range(6.5, 8.5), mh = kind === 'lip' ? 1.8 : 2.4;
+    for (let d = 86 + mrng.range(-5, 0); d >= 64; d -= 3) {
+      const x = LX + Math.cos(bearing) * d, y = LY + Math.sin(bearing) * d;
+      if (x < 16 || x > w - 16 || y > south[Math.round(Math.max(0, Math.min(w - 1, x)))] - 6) continue;
+      const ok = [[0, 0], [-r, 0], [r, 0], [0, -2], [0, 2]].every(([dx, dy]) => { const z = zone(x + dx, y + dy); return z === 'bank' || z === 'path' || z === 'strand'; });
+      if (!ok || hidden(x, y, r) || marks.some((m) => Math.hypot(m.x - x, m.y - y) < 24)) continue;
+      marks.push({ kind, x: Math.round(x), y: Math.round(y), r, h: mh, ang: mrng.range(-0.4, 0.4) });
+      break;
+    }
+  });
+
   let waterline = 0; for (let x = 0; x < w; x++) waterline += shore[x] / w;
-  return { id: 'mictlan.apanohuayan.bank', seed: seed >>> 0, w, h, shore, far, south, waterline, sockets, props, solid, noiseSeed: ns, camMaxY: 0, zone, shelfFoot, shelfHeight, path, hollow };
+  return { id: 'mictlan.apanohuayan.bank', seed: seed >>> 0, w, h, shore, far, south, waterline, sockets, props, solid, noiseSeed: ns, camMaxY: 0, zone, path, hollow, marks };
 }
 
 /** problems with a room, as strings; an empty list means it is playable */
