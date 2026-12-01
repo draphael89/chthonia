@@ -188,5 +188,26 @@ Rules for the hub:
 - The Bardo is never labelled Mexica, and Mictlan is never labelled Buddhist. The game's own
   frame, that one waiting place opens onto many peoples' lands of the dead, is OURS and is
   said plainly to be the game's.
-- Before the hub is built (step 4), the Gyurme Dorje translation gets read and this section
-  gets its own sourced rows.
+- The Gyurme Dorje translation has still not been read (2026-12-01). The hub is being built
+  anyway, at the user's word, on one condition: it takes nothing from the text beyond the two
+  ideas already sourced above (a waiting place between; a clear light at death). Before any
+  deity, number, colour of light or stage from the text is used, the translation gets read
+  and that thing gets a sourced row. Until then every row below is OURS.
+
+### What the hub is made of
+
+Read for this (2026-12-01): the Huntington Archive exhibition essay already cited above
+(Cummings 1998, `dsal.uchicago.edu/huntington`, "The Bardo"), for the clear light of the first
+bardo. SCHOLARLY, a museum essay and not a translation. Nothing else was read.
+
+| Thing | Tag and what it is |
+|---|---|
+| The light | OURS, built on the clear light (SCHOLARLY above). The Bardo has no sun and no lamp for it: a pale light with no source stands in the north and gives out toward the south, where the ways down are. The game never says this is what the text describes. |
+| The ground | OURS. Terraces of pale stone standing in open air over cloud, joined by bridges. No temple, no stupa, no prayer flags, no mandala, no wheel: none of it is built in any people's sacred style, because the waiting place belongs to no one people. |
+| The hearth | OURS. One fire in the middle, kept by those who wait. It is the only warm thing here. It is not Mictlan's fire and nobody's kin lit it. |
+| The paving round the hearth | OURS. Plain rings of flagstone and four ways leading out. A pattern for the eye to follow, not a diagram of anything. |
+| Trees | OURS. A few pale-leaved trees that hold a little of the north's light. No species. |
+| The lamps | OURS. A lamp post stands dark for each traveller who has not come back, and is lit, in turquoise, when they do. The camp is brighter for every one. |
+| The way down | OURS. A broad stair at the south edge going down into the dark, one for each land of the dead that can be walked. Only Mictlan's is open. The others are plain stone with nothing carved on them until their lands have rows of their own. |
+| Those who wait (the residents) | OURS. Ordinary dead, travellers like the hero, never deities and never fought. Some went down a road before the hero did and have not come back. |
+| The souls brought back | OURS, and a limit: the souls the hero brings home are those travellers of the Bardo, found on the road. Never Mictlan's own dead: the sources say Mictlan is for everyone who died as they did and that there is no return, and the game does not empty it. |

@@ -13,7 +13,7 @@
 // any one of them can be switched off for a blind comparison (?fx=-shadows).
 // Animated effects take `time` from the simulation tick, never the wall clock.
 
-import { PALETTE, buildLut, LUT_SIZE, LIGHTING, RAMPS } from './palette.js';
+import { PALETTE, buildLut, LUT_SIZE, LIGHTING, RAMPS, tableOf } from './palette.js';
 
 export const DEFAULT_VIEW = { w: 384, h: 216 };
 export const VIEWS = ['final', 'lit', 'albedo', 'normal', 'height', 'emissive', 'light', 'occluders', 'shadow'];
@@ -129,7 +129,7 @@ uniform vec3 u_ambient, u_void, u_fillDir, u_fillCol, u_mistCol;
 uniform vec4 u_lpos[${MAX_LIGHTS}];   // ground x, y (screen pixels), height, radius
 uniform vec4 u_lcol[${MAX_LIGHTS}];   // colour * intensity, glow
 uniform float u_lown[${MAX_LIGHTS}];  // shadow id the light belongs to (its carrier never blocks it)
-uniform float u_emissive, u_shoulder, u_store, u_wrap, u_time, u_mist, u_mistTop, u_waterline;
+uniform float u_emissive, u_shoulder, u_store, u_wrap, u_time, u_mist, u_mistTop, u_waterline, u_edgeFade, u_vignette, u_groundLight;
 uniform int u_tone, u_falloff;
 uniform bool u_fxShadows, u_fxAo, u_fxFill, u_fxSpec, u_fxWater, u_fxMist, u_fxGlow, u_fxVignette, u_fxRim;
 out vec4 o;
@@ -209,7 +209,7 @@ void main() {
   vec3 P = vec3(p.x, p.y + h, h);                              // the surface point: on the ground under the pixel, raised by its height
   // Open ground is lit per pixel. What keeps firelight off concentric rings is the ground's
   // own relief (terrain.js): small forms whose faces turn toward or away from the flame.
-  bool ground = !empty && floor(a.b * 255.0 + 0.5) == 0.0 && int(a.g * 255.0 + 0.5) != 1;
+  bool ground = !empty && floor(a.b * 255.0 + 0.5) == 0.0 && mat != 1 && mat != 3;
   vec3 V = normalize(vec3(0.0, 0.62, 0.78));                   // toward the viewer: south and up
 
   // contact shade: ground next to something tall sits in its skirt of shadow
@@ -234,7 +234,7 @@ void main() {
   // the pool keeps off the frame's sides: near the left and right edges light on the ground
   // gives out, so the dark always closes the frame whatever the camera does
   float vw = float(textureSize(u_color, 0).x);
-  float edgeK = ground ? smoothstep(4.0, 44.0, min(p.x, vw - p.x)) : 1.0;
+  float edgeK = ground ? mix(1.0, smoothstep(4.0, 44.0, min(p.x, vw - p.x)), u_edgeFade) : 1.0;
   for (int i = 0; i < ${MAX_LIGHTS}; i++) {
     if (i >= u_n) break;
     vec4 lp = u_lpos[i];
@@ -255,7 +255,8 @@ void main() {
     shadeView = min(shadeView, sh);
     vec3 Ld = dv / max(length(dv), 1e-4);
     float ndl = max((dot(N, Ld) + u_wrap) / (1.0 + u_wrap), 0.0);
-    L += u_lcol[i].rgb * att * ndl * sh;
+    // (where the ground is painted with its light already, a lamp lights only what stands on it)
+    L += u_lcol[i].rgb * att * ndl * sh * (ground ? u_groundLight : 1.0);
     lit += att * sh;
     // rim: where a thing's edge faces a light, that edge catches it, outline included. The
     // pixel one step toward the light belongs to something else (or nothing), so this is the edge.
@@ -307,9 +308,11 @@ void main() {
     col = mix(col, u_mistCol * shoulder(mistLight), dens);
   }
   col += glow;
-  if (u_fxVignette) {
+  // sky (the Bardo's far distance) is not lit, shaded or hazed: it is exactly the colour it was painted
+  if (mat == 3) col = albedo;
+  else if (u_fxVignette) {
     vec2 v = (p / vec2(textureSize(u_color, 0)) - 0.5) * vec2(1.0, 0.9);
-    col *= 1.0 - smoothstep(0.38, 0.82, length(v)) * 0.42;
+    col *= 1.0 - smoothstep(0.38, 0.82, length(v)) * 0.42 * u_vignette;
   }
 
   if (u_view == 1) col = albedo;
@@ -458,14 +461,26 @@ export function createRenderer(canvas, opts = {}) {
   const outTex = rgba8(VIEW_W, VIEW_H);
   const fbOut = target([outTex]);
 
-  const palData = new Uint8Array(PALETTE.length * 4);
-  PALETTE.forEach((c, i) => { palData.set([(c >> 16) & 255, (c >> 8) & 255, c & 255, 255], i * 4); });
-  const palTex = rgba8(PALETTE.length, 1, palData);
-  const lutTex = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_3D, lutTex);
-  gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, LUT_SIZE, LUT_SIZE, LUT_SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, buildLut());
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  // The table the lit frame is snapped to: one per place, the river bank's by default. Each is
+  // uploaded the first time its place is entered and kept.
+  const snapTables = new Map();
+  function snapTable(place) {
+    let t = snapTables.get(place);
+    if (!t) {
+      const palette = place === 'mictlan' ? PALETTE : tableOf(place).palette;
+      const palData = new Uint8Array(palette.length * 4);
+      palette.forEach((c, i) => { palData.set([(c >> 16) & 255, (c >> 8) & 255, c & 255, 255], i * 4); });
+      const lut = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_3D, lut);
+      gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, LUT_SIZE, LUT_SIZE, LUT_SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, buildLut(palette));
+      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      t = { pal: rgba8(palette.length, 1, palData), lut };
+      snapTables.set(place, t);
+    }
+    return t;
+  }
+  let { pal: palTex, lut: lutTex } = snapTable('mictlan');
 
   /** texture set for a PixelBuf */
   function upload(buf, prev) {
@@ -525,6 +540,9 @@ export function createRenderer(canvas, opts = {}) {
       return v && { x: presented.camX + v.x + presented.shiftX, y: presented.camY + v.y + presented.shiftY };
     },
 
+    /** which place's table the lit frame is snapped to from now on ('mictlan', 'bardo'; see palette.js PLACES) */
+    setPlace(place) { ({ pal: palTex, lut: lutTex } = snapTable(place)); },
+
     /** the room's baked ground layer (world origin at 0, 0) */
     setLayer(buf) { layer = upload(buf, layer); },
 
@@ -549,6 +567,10 @@ export function createRenderer(canvas, opts = {}) {
      * @param {{ cam: { x: number, y: number }, time: number,
      *   sprites: Array<{ sprite: any, x: number, y: number, id?: number, sway?: number, baseY?: number, flash?: number, flat?: boolean }>,
      *   reflections?: Array<{ sprite: any, x: number, y: number }>,   mirror images, drawn only onto water
+     *   backdrop?: Array<{ sprite: any, x: number, y: number }>,      drawn first, under the ground layer: shows wherever the layer is empty
+     *   fx?: Record<string, boolean>,   effect switches for this frame only, over the renderer's own
+     *   groundLight?: number,   0..1 (default 1): how much of each lamp's light the open ground takes (0: only what stands on it is lit)
+     *   edgeFade?: number, vignette?: number,   0..1 (default 1): how much light on the ground gives out toward the frame's sides, and how much the corners darken
      *   overlays?: Array<{ sprite: any, x: number, y: number, groundOnly?: boolean, through?: number[] }>,
      *   casters?: Array<{ x: number, y: number, rx: number, ry: number, h: number, id: number }>,
      *   lights: Array<{ x: number, y: number, z: number, radius: number, color: number, intensity: number, glow?: number }>,
@@ -595,6 +617,8 @@ export function createRenderer(canvas, opts = {}) {
         setRect(prog, x0, Math.max(0, sy), x1 - x0, Math.min(VIEW_H, sy + tex.h) - Math.max(0, sy), VIEW_W, VIEW_H);
         gl.drawArrays(gl.TRIANGLES, 0, 6); stats.drawCalls++;
       };
+      // what lies beyond the ground (a far sky) goes down first; the ground layer covers it wherever there is ground
+      for (const s of f.backdrop ?? []) draw(P.gbuffer, s.sprite.tex, Math.round(s.x), Math.round(s.y));
       if (layer) draw(P.gbuffer, layer, 0, 0);
       // reflections go straight onto the water, under everything that stands
       for (const s of f.reflections ?? []) draw(P.gbuffer, s.sprite.tex, Math.round(s.x), Math.round(s.y), { reflect: true });
@@ -657,6 +681,7 @@ export function createRenderer(canvas, opts = {}) {
       gl.uniform1f(U.u_mist, f.mist?.amount ?? 0);
       gl.uniform1f(U.u_mistTop, f.mist?.top ?? 8);
       gl.uniform1f(U.u_waterline, f.mist?.waterline ?? 0);
+      gl.uniform1f(U.u_edgeFade, f.edgeFade ?? 1); gl.uniform1f(U.u_vignette, f.vignette ?? 1); gl.uniform1f(U.u_groundLight, f.groundLight ?? 1);
       gl.uniform1f(U.u_time, f.time ?? 0);
       gl.uniform1f(U.u_emissive, LIGHTING.EMISSIVE);
       gl.uniform1f(U.u_shoulder, LIGHTING.SHOULDER);
@@ -664,7 +689,8 @@ export function createRenderer(canvas, opts = {}) {
       gl.uniform1i(U.u_falloff, LIGHTING.FALLOFF === 'focused' ? 1 : 0);
       gl.uniform1f(U.u_store, store);
       gl.uniform1f(U.u_wrap, LIGHTING.WRAP);
-      for (const k of FX) gl.uniform1i(U[`u_fx${k[0].toUpperCase()}${k.slice(1)}`], fx[k] ? 1 : 0);
+      // (a frame may switch an effect off for itself: the Bardo, which has no lamp, draws no contact shade)
+      for (const k of FX) gl.uniform1i(U[`u_fx${k[0].toUpperCase()}${k.slice(1)}`], (f.fx?.[k] ?? fx[k]) ? 1 : 0);
       setRect(P.light, 0, 0, VIEW_W, VIEW_H, VIEW_W, VIEW_H);
       gl.drawArrays(gl.TRIANGLES, 0, 6); stats.drawCalls++;
 

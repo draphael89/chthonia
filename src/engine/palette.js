@@ -28,7 +28,24 @@ export const RAMPS = {
   // the colours firelit clay actually passes through, measured from the light equation and
   // spaced evenly, so a fire's falloff steps down this ramp in even bands (see D-11)
   umber:    [0x1b1412, 0x33201a, 0x4f2e1e, 0x613a22, 0x744426, 0x9c5c30, 0xc8854a, 0xe6ad68],
+
+  // ---- the Bardo's own ramps. Painters may pick from them, but they are in the Bardo's table
+  // only (PLACES below): nothing on the river bank can ever snap to one of these.
+  // Colour script, the Bardo: a pale, sourceless light in the north going down to deep indigo in
+  // the south, where the way down is. Stone the colour of the inside of a shell; one warm point
+  // (the hearth); turquoise for the traveller and for every lamp a returned soul has lit.
+  // the terraces' stone: blue-violet in shadow, warming to shell white in the light
+  pearl:    [0x26283f, 0x3a3e5c, 0x535a7a, 0x727b98, 0x949cb2, 0xb9bcc6, 0xd8d6cd, 0xebe9d4],
+  // the light in the north, from periwinkle haze to a cool white
+  dawn:     [0x8791cc, 0xa9afde, 0xc8c9ea, 0xd3def4, 0xe8f0f8],
+  // spirit trees: leaves that keep a little of that light
+  leaf:     [0x13261f, 0x1d3d31, 0x2c5a46, 0x457a5c, 0x6a9c78, 0x9bbe96, 0xccdeba],
+  // blossom, cloth and thread: violet, kept well clear of the danger crimson
+  petal:    [0x3d2f66, 0x5c4a8e, 0x8370b4, 0xad9cd2, 0xd6cdea],
 };
+
+/** the ramps the river bank's table is made of, in their fixed order */
+const MICTLAN_RAMPS = ['void', 'water', 'silt', 'stone', 'obsidian', 'reed', 'ember', 'amber', 'bone', 'turq', 'indigo', 'ash', 'umber'];
 
 /**
  * The reserved danger hue (cochineal crimson). Enemy telegraphs and nothing else. It is
@@ -37,8 +54,40 @@ export const RAMPS = {
  */
 export const DANGER = [0x4d0a2b, 0x8f0f45, 0xd4145a, 0xff3d7f, 0xff8fb0, 0xffd6e2];
 
-/** Flat list of every scene palette colour (index order is stable: ramp order, then within ramp). */
-export const PALETTE = Object.values(RAMPS).flat();
+/**
+ * Flat list of every colour of the river bank's table (index order is stable: ramp order, then
+ * within ramp). One table per place (docs/DESIGN.md): this one is Mictlan's and the default.
+ */
+export const PALETTE = MICTLAN_RAMPS.flatMap((n) => RAMPS[n]);
+
+/**
+ * The table of each place: which ramps a lit pixel there may snap to. Every table carries the
+ * ramps the hero, the effects and the hud are painted from, so those look the same everywhere;
+ * what differs is the place's own materials. `mictlan` is exactly PALETTE.
+ * @type {Record<string, string[]>}
+ */
+export const PLACES = {
+  mictlan: MICTLAN_RAMPS,
+  // (no `stone`, `water` or `reed`: the Bardo's stone is pearl, and nothing here is painted from the other two)
+  bardo: ['void', 'silt', 'obsidian', 'ember', 'amber', 'bone', 'turq', 'indigo', 'ash', 'umber', 'pearl', 'dawn', 'leaf', 'petal'],
+};
+const tables = new Map();
+/**
+ * A place's table: its colours, which ramp each belongs to, and its lookup table (built once).
+ * @param {string} [place]
+ * @returns {{ place: string, palette: number[], rampOf: number[], lut: Uint8Array }}
+ */
+export function tableOf(place = 'mictlan') {
+  let t = tables.get(place);
+  if (!t) {
+    const names = PLACES[place];
+    if (!names) throw new Error(`unknown place '${place}'`);
+    const palette = place === 'mictlan' ? PALETTE : names.flatMap((n) => RAMPS[n]);
+    t = { place, palette, rampOf: names.flatMap((n, k) => RAMPS[n].map(() => k)), get lut() { return buildLut(palette); } };
+    tables.set(place, t);
+  }
+  return t;
+}
 
 /** Colour from a ramp at t in 0..1 (dark -> light). */
 export function ramp(name, t) {
@@ -94,10 +143,12 @@ export const DITHER_PARTNER = { mode: 'nearest', crossPerp: 0.04, deadZone: 0.36
 /** same-ramp partners: max OKLab step between them, and max distance off that segment */
 const SAME_RAMP_MAX = 0.3, SAME_RAMP_PERP = 0.08;
 
-/** palette index -> ramp number, for the PALETTE built from RAMPS */
-const RAMP_OF = Object.values(RAMPS).flatMap((r, k) => r.map(() => k));
+/** palette index -> ramp number, for PALETTE */
+const RAMP_OF = MICTLAN_RAMPS.flatMap((n, k) => RAMPS[n].map(() => k));
 
 const cache = new Map();
+/** tables for the other places' palettes, by the palette array itself */
+const otherLuts = new WeakMap();
 
 /**
  * 64^3 RGBA8 table. Cell (r>>2, g>>2, b>>2) at index ((r*64 + g)*64 + b) holds
@@ -112,6 +163,8 @@ export function buildLut(palette = PALETTE, mode = DITHER_PARTNER.mode) {
   const dz = DITHER_PARTNER.deadZone;
   const key = palette === PALETTE ? `${mode}:${DITHER_PARTNER.crossPerp}:${dz}` : null;
   if (key && cache.has(key)) return cache.get(key);
+  const otherKey = `${mode}:${dz}`;
+  if (!key && otherLuts.get(palette)?.key === otherKey) return otherLuts.get(palette).lut;
   const N = LUT_SIZE, P = palette.length;
   const lab = new Float64Array(P * 3);
   for (let i = 0; i < P; i++) {
@@ -162,7 +215,7 @@ export function buildLut(palette = PALETTE, mode = DITHER_PARTNER.mode) {
     const o = ((ri * N + gi) * N + bi) * 4;
     out[o] = i1; out[o + 1] = partner; out[o + 2] = Math.round(w * 2 * 255); out[o + 3] = 255;
   }
-  if (key) cache.set(key, out);
+  if (key) cache.set(key, out); else otherLuts.set(palette, { key: otherKey, lut: out });
   return out;
 }
 

@@ -4,6 +4,7 @@
 import '../art/index.js';
 import { bakeArt, getArt, artLight } from '../art/registry.js';
 import { paintBank, markCaster } from '../art/pieces/mictlan/terrain.js';
+import { paintBardo } from '../art/pieces/bardo/terrain.js';
 
 /** fires that are only a flame: the ones on the far bank */
 const FAR_LIGHT = {
@@ -14,7 +15,8 @@ const FAR_LIGHT = {
 /** @param {ReturnType<import('./room.js').buildRoom>} room */
 export function bakeRoom(room) {
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
-  const layer = paintBank(room);
+  // each place has its own ground painter
+  const layer = room.place === 'bardo' ? paintBardo(room) : paintBank(room);
   const sprites = [], lights = [];
   // static light blockers: r = height, g = shadow id (so a thing never shadows itself)
   const occ = { w: room.w, h: room.h, rgba: new Uint8Array(room.w * room.h * 4) };

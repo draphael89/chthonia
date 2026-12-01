@@ -3,7 +3,7 @@
 // Numbers describe a frame; look decisions are still made blind (docs/DECISIONS.md).
 //
 //   node tools/audit.mjs frame.png [more.png ...] [--gate] [--grey out.png] [--notan out.png]
-//                        [--allow-danger]
+//                        [--allow-danger] [--place bardo]     (--place: which place's colour table; the river bank's by default)
 //
 //   onPalettePct  pixels whose colour is a scene palette entry (the snap makes this 100)
 //   colours       distinct colours in the frame
@@ -22,9 +22,10 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { decodePng, encodePng } from './png.mjs';
-import { PALETTE, DANGER, oklab } from '../src/engine/palette.js';
+import { DANGER, oklab, tableOf } from '../src/engine/palette.js';
 
-const PAL = new Set(PALETTE), DNG = new Set(DANGER);
+const PLACE = process.argv.includes('--place') ? process.argv[process.argv.indexOf('--place') + 1] : 'mictlan';
+const PAL = new Set(tableOf(PLACE).palette), DNG = new Set(DANGER);
 /** OKLab lightness cut points for the four value bands */
 const BANDS = [0.2, 0.42, 0.68];
 const NOTAN = [0x0a0a0c, 0x4a4a50, 0x9a9aa0, 0xf0f0f0];
@@ -86,7 +87,7 @@ export function notanImage(img, k = 4) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2), opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
-  const flags = new Set(['--grey', '--notan']);
+  const flags = new Set(['--grey', '--notan', '--place']);
   const files = args.filter((a, i) => !a.startsWith('--') && !flags.has(args[i - 1]));
   if (!files.length) { console.error('usage: node tools/audit.mjs frame.png [more.png ...] [--gate] [--grey out.png] [--notan out.png] [--allow-danger]'); process.exit(2); }
   let bad = 0;
