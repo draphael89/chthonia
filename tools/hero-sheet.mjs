@@ -35,7 +35,7 @@ const CROP = { x: HERO.ox - 28, y: HERO.oy - 42, w: 56, h: 58 };   // the part o
 
 /** which smear frame shows over a drawing of a swing, or -1: frame 0 over the active drawing, 1 over the next */
 function smearOver(anim, frame) {
-  const v = VERBS[anim]; if (!v || !anim.startsWith('light')) return -1;
+  const v = Object.values(VERBS).find((q) => q.anim === anim); if (!v || !['light1', 'light2', 'light3', 'heavy', 'dash'].includes(anim)) return -1;
   for (let t = v.startup; t < v.startup + v.active + SMEAR_LINGER; t++) if (verbFrame(v, t) === frame) return t < v.startup + v.active ? 0 : 1;
   return -1;
 }

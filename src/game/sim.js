@@ -5,9 +5,9 @@
 
 import { createRng, hashInts } from '../engine/rng.js';
 import { STEP } from '../engine/loop.js';
-import { createPlayer, facingVec } from './player.js';
-import { VERBS, BUFFER } from './tuning.js';
-import { HERO_STATS, HITS, ENEMIES, TOKENS, WAVES, FEEDBACK } from './fight-tuning.js';
+import { createPlayer, facingVec, feetBlocked as boxBlocked } from './player.js';
+import { BUFFER, HERO_STATS, HITS, FEEDBACK } from './tuning.js';
+import { ENEMIES, TOKENS, WAVES, tokensFor } from './fight-tuning.js';
 import { spawnEnemy, updateEnemy, strikeEnemy, beginAttack, arcHits, facingOf } from './enemies.js';
 import { telegraphAt } from './telegraph.js';
 import { buildNav } from './nav.js';
@@ -23,32 +23,34 @@ export function createSim(o) {
   const solidAt = (x, y) => x < 0 || y < 0 || x >= room.w || y >= room.h || room.solid[y * room.w + x] === 1;
 
   /** the hero's feet box against the room (the same box player.js walks with) */
-  const feetBlocked = (x, y) => { for (const [dx, dy] of [[-4, -3], [4, -3], [-4, 1], [4, 1], [0, -3], [0, 1]]) if (solidAt(Math.floor(x + dx), Math.floor(y + dy))) return true; return false; };
+  const feetBlocked = (x, y) => boxBlocked(x, y, solidAt);
   const nav = buildNav(room);
   /** walking distances to the hero, redone when the hero changes cell */
   let heroFlood = null, heroCell = -2;
   const S = {
-    tick: 0, room, player, solidAt, nav,
+    /** `tick` counts the fight's own time; `calls` counts every step, frozen or not: the clock effects are drawn on */
+    tick: 0, calls: 0, room, player, solidAt, nav,
     hp: HERO_STATS.hp, maxHp: HERO_STATS.hp,
     /** ticks of no control after being hit; ticks left of invulnerability; the shove in progress */
     stun: 0, mercy: 0, shove: null,
     enemies: /** @type {ReturnType<typeof spawnEnemy>[]} */ ([]), nextId: 1,
     tokens: { max: 1, held: new Set(), lastStart: -999, lastImpact: -999 },
     wave: 0, phase: o.waves === false ? 'calm' : 'lull', lull: 150, result: null,
-    hitstop: 0, swing: 0, swingHit: new Set(), lastState: 'idle',
+    /** steps left frozen after a blow; steps left at half speed after the blow that ends a wave */
+    hitstop: 0, slow: 0, swing: 0, swingHit: new Set(), lastState: 'idle',
     /** a press is remembered here, and the count does not run down while the world is frozen */
     buf: { attack: 0, heavy: 0, dodge: 0 },
     events: /** @type {any[]} */ ([]),
     /** anything that broke a fairness rule, for the checks: this must stay empty */
     violations: /** @type {string[]} */ ([]),
-    stats: { hits: 0, hurts: 0, kills: 0, damageBy: {}, dodges: 0 },
+    stats: { hits: 0, hurts: 0, kills: 0, damageBy: {}, hitsBy: {}, dodges: 0 },
     heroInvulnerable() { return S.mercy > 0 || player.invulnerable; },
   };
   const emit = (ev) => S.events.push(ev);
 
   function spawnWave(n) {
     const list = WAVES[n - 1];
-    S.tokens.max = n <= TOKENS.oneUntilWave ? 1 : TOKENS.max;
+    S.tokens.max = tokensFor(n);
     for (const kind of list) {
       // rise somewhere open, well away from the hero
       let x = 0, y = 0;
@@ -82,7 +84,7 @@ export function createSim(o) {
     player.interrupt?.('hurt');
     S.hitstop = Math.max(S.hitstop, FEEDBACK.hurt.hitstop);
     emit({ type: 'hurt', x: player.x, y: player.y, dir: [dx, dy], by: e.kind, damage: a.damage });
-    if (S.hp <= 0) { S.hp = 0; S.phase = 'dead'; S.result = 'dead'; emit({ type: 'dead' }); }
+    if (S.hp <= 0) { S.hp = 0; S.phase = 'dead'; S.result = 'dead'; player.interrupt('dead'); emit({ type: 'dead' }); }
   }
 
   /**
@@ -91,13 +93,15 @@ export function createSim(o) {
    * @param {{ axis: { x: number, y: number }, attack?: boolean, heavy?: boolean, dodge?: boolean }} inp
    */
   function step(inp) {
-    S.events = [];
+    S.events = []; S.calls++;
     if (inp.attack) S.buf.attack = BUFFER.attack;
-    if (inp.heavy) S.buf.heavy = BUFFER.heavy ?? BUFFER.attack;
+    if (inp.heavy) S.buf.heavy = BUFFER.heavy;
     if (inp.dodge) S.buf.dodge = BUFFER.dodge;
-    if (S.result === 'dead') { S.tick++; return S; }
     // hitstop: the world holds its breath. Presses made now are kept; nothing else moves.
     if (S.hitstop > 0) { S.hitstop--; return S; }
+    // after the blow that ends a wave the world runs at half speed for a moment: every other step is held
+    if (S.slow > 0 && S.slow-- % 2 === 0) return S;
+    if (S.result === 'dead') { S.tick++; player.wait(); return S; }
     S.tick++;
     for (const k of ['attack', 'heavy', 'dodge']) if (S.buf[k] > 0) S.buf[k]--;
     if (S.mercy > 0) S.mercy--;
@@ -105,7 +109,7 @@ export function createSim(o) {
     // ---- the hero ----
     const before = { x: player.x, y: player.y };
     if (S.stun > 0) {
-      S.stun--; player.px = player.x; player.py = player.y;
+      S.stun--; player.wait();
       if (S.shove && S.shove.t < S.shove.ticks) {
         const k0 = S.shove.t / S.shove.ticks, k1 = (S.shove.t + 1) / S.shove.ticks, ease = (k) => 1 - (1 - k) * (1 - k), d = S.shove.px * (ease(k1) - ease(k0));
         // the shove is stopped by whatever the hero's feet would be stopped by: never into a wall
@@ -140,13 +144,18 @@ export function createSim(o) {
       let landed = false, killed = false;
       for (const e of S.enemies) {
         if (S.swingHit.has(e.id) || e.state === 'dead' || e.state === 'spawn' || !arcHits(player, F, hit.reach, hit.half, e)) continue;
-        S.swingHit.add(e.id); landed = true; S.stats.hits++;
-        const dx = e.x - player.x, dy = e.y - player.y, l = Math.hypot(dx, dy) || 1;
-        const dead = strikeEnemy(e, hit, [(dx / l) * 0.6 + F.x * 0.4, (dy / l) * 0.6 + F.y * 0.4], S);
-        emit({ type: 'hit', x: e.x, y: e.y - 6, tier: hit.tier, facing: player.facing, id: e.id, kind: e.kind, dead });
-        if (dead) { killed = true; S.stats.kills++; emit({ type: 'kill', x: e.x, y: e.y, kind: e.kind, id: e.id }); }
+        S.swingHit.add(e.id); landed = true; S.stats.hits++; S.stats.hitsBy[player.state] = (S.stats.hitsBy[player.state] ?? 0) + 1;
+        const dx = e.x - player.x, dy = e.y - player.y, l = Math.hypot(dx, dy) || 1, dir = [(dx / l) * 0.6 + F.x * 0.4, (dy / l) * 0.6 + F.y * 0.4];
+        const was = e.state, dead = strikeEnemy(e, hit, dir, S);
+        emit({ type: 'hit', x: e.x, y: e.y, z: e.z, tier: hit.tier, verb: player.state, dir, facing: player.facing, id: e.id, kind: e.kind, dead, broke: !dead && was === 'tele' && e.state === 'stagger' });
+        if (dead) { killed = true; S.stats.kills++; emit({ type: 'kill', x: e.x, y: e.y, z: e.z, dir, kind: e.kind, id: e.id }); }
       }
-      if (landed) S.hitstop = Math.max(S.hitstop, FEEDBACK.tier[hit.tier].hitstop + (killed ? FEEDBACK.kill.hitstop : 0));
+      if (landed) {
+        // the blow that empties the wave lands hardest of all
+        const last = killed && S.phase === 'fight' && S.enemies.every((e) => e.state === 'dead');
+        S.hitstop = Math.max(S.hitstop, FEEDBACK.tier[hit.tier].hitstop + (killed ? FEEDBACK.kill.hitstop : 0) + (last ? FEEDBACK.last.hitstop : 0));
+        if (last) { S.slow = FEEDBACK.last.slow; emit({ type: 'last', x: player.x, y: player.y }); }
+      }
     }
 
     // ---- the others ----

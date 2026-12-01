@@ -29,40 +29,108 @@ export const MOVE = {
  *                                               easing out. Without it the whole travel eases out
  *                                               over startup + active
  * @property {[number, number]} [invulnerable]   first and last tick (from 0) that cannot be hit
- * @property {{ dodge?: number, next?: number }} [cancel]  earliest tick a dodge, or the next swing, may interrupt
- * @property {string} [next]                     the verb a buffered press chains into
- * @property {boolean} [commits]                 nothing cancels it
+ * @property {{ dodge?: number, next?: number, heavy?: number }} [cancel]  earliest tick a dodge, the next
+ *                                               swing (attack), or the heavy may interrupt
+ * @property {string} [next]                     the verb a buffered attack press chains into
+ * @property {string} [heavy]                    the verb a buffered heavy press chains into
+ * @property {boolean} [commits]                 nothing cancels it: once pressed, it happens
+ * @property {number} [every]                    (dodge) ticks from the press of one to the earliest press of
+ *                                               the next, however the first ended
+ * @property {number} [holdsDodge]               starting this verb keeps the dodge unavailable for at least
+ *                                               this many ticks
  */
 /** @type {Record<string, Verb>} */
 export const VERBS = {
+  // The dodge cannot be hit from the tick of the press. Pressing attack as it lands turns the
+  // slide into a running cut.
   dodge: {
     anim: 'dodge', startup: 2, active: 12, recovery: 6,
     frames: [[0, 2], [1, 6], [2, 6], [3, 6]],
-    travel: 62, invulnerable: [1, 13],
+    travel: 62, invulnerable: [0, 12], cancel: { next: 14 }, next: 'dashStrike', every: 30,
   },
+  // The string: two quick cuts and a chop. Either quick cut can turn into the heavy instead.
   light1: {
     anim: 'light1', startup: 5, active: 3, recovery: 13,
     frames: [[0, 5], [1, 3], [2, 5], [3, 8]],
-    travel: 5, gather: 1.5, cancel: { dodge: 8, next: 13 }, next: 'light2',
+    travel: 5, gather: 1.5, cancel: { dodge: 8, next: 13, heavy: 13 }, next: 'light2', heavy: 'heavyChain',
   },
   light2: {
     anim: 'light2', startup: 4, active: 3, recovery: 13,
     frames: [[0, 4], [1, 3], [2, 5], [3, 8]],
-    travel: 5, gather: 1.5, cancel: { dodge: 7, next: 12 }, next: 'light3',
+    travel: 5, gather: 1.5, cancel: { dodge: 7, next: 12, heavy: 12 }, next: 'light3', heavy: 'heavyChain',
   },
   light3: {
     anim: 'light3', startup: 9, active: 4, recovery: 20,
     frames: [[0, 5], [1, 4], [2, 4], [3, 8], [4, 12]],
     travel: 9, gather: 2, cancel: { dodge: 13 },
   },
+  // The heavy: a wide cleave that breaks any wind-up it lands on. It commits: from the press
+  // to the end of its recovery nothing gets the hero out of it.
+  heavy: {
+    anim: 'heavy', startup: 14, active: 4, recovery: 24,
+    frames: [[0, 6], [1, 8], [2, 4], [3, 8], [4, 16]],
+    travel: 10, gather: 2, commits: true,
+  },
+  // the same cleave out of a quick cut: the cut has already drawn the blade back, so it comes sooner
+  heavyChain: {
+    anim: 'heavy', startup: 9, active: 4, recovery: 24,
+    frames: [[1, 9], [2, 4], [3, 8], [4, 16]],
+    travel: 10, gather: 2, commits: true,
+  },
+  // out of the dodge: a low running cut that carries on into the string's second cut
+  dashStrike: {
+    anim: 'dash', startup: 3, active: 3, recovery: 14,
+    frames: [[0, 3], [1, 3], [2, 6], [3, 8]],
+    travel: 14, gather: 4, cancel: { dodge: 8, next: 10 }, next: 'light2',
+  },
+};
+
+/**
+ * What each swing hits: a sector on the ground at the hero's feet, `reach` px long and `half`
+ * degrees to either side of the facing. `tier` picks the feedback below. A blow whose damage
+ * is at least an enemy's poise breaks the attack that enemy is winding up.
+ */
+export const HITS = {
+  light1: { reach: 26, half: 75, damage: 10, knockback: 6, tier: 0 },
+  light2: { reach: 26, half: 75, damage: 10, knockback: 6, tier: 0 },
+  light3: { reach: 30, half: 35, damage: 18, knockback: 14, tier: 1 },
+  dashStrike: { reach: 28, half: 40, damage: 12, knockback: 8, tier: 0 },
+  heavy: { reach: 32, half: 110, damage: 34, knockback: 30, tier: 2 },
+  heavyChain: { reach: 32, half: 110, damage: 34, knockback: 30, tier: 2 },
+};
+
+/**
+ * The hero's body. `stun`: ticks without control after being hit. `protected`: ticks after a
+ * hit during which nothing else can land. `shove`: px pushed away from the blow over
+ * `shoveTicks`. A swing begun with no direction held, or held within `aimAngle` degrees of an
+ * enemy closer than `aimRange` px, turns to face that enemy (a dodge never does).
+ */
+export const HERO_STATS = { hp: 100, stun: 20, protected: 60, shove: 28, shoveTicks: 10, aimRange: 50, aimAngle: 45 };
+
+/**
+ * How a hit is felt, by tier (0 quick cut, 1 chop, 2 heavy): `hitstop` ticks the world holds
+ * still, `trauma` added to the shake (0 to 1; the shake is trauma squared times `shakePx`,
+ * in whole pixels, and trauma drains at `decayPerSecond`), `kick` px the view is pushed along
+ * the blow. `kill` is added when the blow kills, `last` when it ends the wave (and the world
+ * runs at half speed for `slow` ticks). `hurt` is the hero being struck.
+ */
+export const FEEDBACK = {
+  tier: [{ hitstop: 3, trauma: 0.14, kick: 1 }, { hitstop: 5, trauma: 0.28, kick: 2 }, { hitstop: 8, trauma: 0.5, kick: 3 }],
+  kill: { hitstop: 2, trauma: 0.1 },
+  last: { hitstop: 6, trauma: 0.2, slow: 28 },
+  hurt: { hitstop: 8, trauma: 0.65, kick: 3 },
+  shakePx: 4, decayPerSecond: 1.7,
 };
 
 /** how long a press is remembered, in ticks: a press slightly early still counts */
-export const BUFFER = { attack: 10, dodge: 8 };
-/** ticks after a dodge before the next one */
-export const DODGE_COOLDOWN = 10;
+export const BUFFER = { attack: 10, heavy: 10, dodge: 8 };
 /** ticks the swing's smear outlives the active frames */
 export const SMEAR_LINGER = 3;
+/**
+ * Drawings for what happens to the hero, as [drawing, ticks]: struck (it lasts HERO_STATS.stun
+ * ticks, then control returns) and the fall (the last drawing holds).
+ */
+export const REACTIONS = { hurt: [[0, 9], [1, 11]], fall: [[0, 8], [1, 14], [2, 1]] };
 
 /**
  * Standing still, now and then the free hand catches the sash knot as the traveller settles:
@@ -107,7 +175,20 @@ export function validateTuning() {
     if (v.cancel?.dodge !== undefined && v.cancel.dodge < v.startup + v.active) out.push(`${name}: dodge may cancel before the active frames end`);
     if (v.invulnerable && (v.invulnerable[0] < 0 || v.invulnerable[1] >= verbTicks(v))) out.push(`${name}: invulnerable window outside the verb`);
     if (v.next && !VERBS[v.next]) out.push(`${name}: chains into unknown verb '${v.next}'`);
+    if (v.heavy && !VERBS[v.heavy]) out.push(`${name}: its heavy chains into unknown verb '${v.heavy}'`);
+    if (v.commits && v.cancel) out.push(`${name}: commits, but has a cancel window`);
+    if (v.next && v.cancel?.next === undefined) out.push(`${name}: chains into ${v.next} but has no tick for it`);
+    if (v.heavy && v.cancel?.heavy === undefined) out.push(`${name}: chains into ${v.heavy} but has no tick for it`);
+    if (v.invulnerable && verbTicks(v) + (v.invulnerable[0] - v.invulnerable[1] - 1) < 0) out.push(`${name}: invulnerable longer than the verb`);
     if (v.gather !== undefined && !(v.gather >= 0 && v.gather <= (v.travel ?? 0))) out.push(`${name}: gather ${v.gather} px is outside its travel`);
   }
+  // every swing is in the hit table, and nothing is in the hit table that is not a swing
+  for (const name of Object.keys(HITS)) if (!VERBS[name]) out.push(`hit table names unknown verb '${name}'`);
+  for (const [name, h] of Object.entries(HITS)) if (!FEEDBACK.tier[h.tier]) out.push(`${name}: no feedback for tier ${h.tier}`);
+  // the dodge must not make the hero unhittable more than half the time, however it is chained
+  const inv = VERBS.dodge.invulnerable[1] - VERBS.dodge.invulnerable[0] + 1;
+  if (inv * 2 > VERBS.dodge.every) out.push(`dodge: invulnerable ${inv} of every ${VERBS.dodge.every} ticks under spam, more than half`);
+  if (HERO_STATS.protected <= HERO_STATS.stun) out.push('the hero is released from a hit with no protection left');
+  if (REACTIONS.hurt.reduce((n, f) => n + f[1], 0) !== HERO_STATS.stun) out.push('the struck drawings do not last exactly the stun');
   return out;
 }

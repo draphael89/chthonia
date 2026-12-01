@@ -38,6 +38,10 @@ const rot = (p, a) => [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(
  * @property {number[]} cloak  how far the cape's and tunic's hems lag (right, forward)
  * @property {number[]} tails  where the sash's long tail streams (direction)
  * @property {number[]} tip    the hood's tail, from the back of the head
+ * @property {number} [look]   the head turned this far (radians) beyond the shoulders' twist
+ * @property {boolean} [twoHand]  the left hand on the grip below the right
+ * @property {number[]} [swordTo] a point on the figure's own ground frame the blade points at
+ *                                (unlifted), instead of `sword`: a tip set in the ground
  */
 /** @type {Pose} */
 const STAND = {
@@ -115,6 +119,34 @@ const LIGHT3 = [
   P({ bob: -0.6, crouch: 1.3, lean: 0.22, twist: 0, drop: 0.2, footL: [-1.7, 3.2, 0], footR: [1.9, -2, 0], handL: [-4, 2, 9.4], handR: [3.4, 4, 9], sword: [0.22, 0.86, -0.46], cloak: [0, 0.8], tails: [-0.4, 0.4, -0.8] }),
 ];
 
+// the heavy cleave: drawn back behind the right shoulder, coiled with the eyes still on the
+// target, then one wide flat sweep across the front to the far side, both hands on the grip
+const HEAVY = [
+  P({ crouch: 0.9, lean: 0.02, twist: -0.75, look: 0.45, drop: 0.2, twoHand: true, footL: [-1.9, 2.4, 0], footR: [2.2, -2.8, 0], handR: [3.6, -0.8, 12.6], sword: [0.6, -0.7, 0.4], cloak: [-0.4, 0.6], tails: [-0.7, -0.2, -0.7], tip: [-0.6, -1.3, -2.8] }),
+  P({ crouch: 1.9, lean: 0.18, twist: -1.25, look: 0.95, drop: 0.6, footL: [-2.3, 3.8, 0], footR: [2.5, -3.6, 0], handL: [-0.5, 8.0, 13.8], handR: [2.8, -3.2, 10.4], sword: [0.3, -0.85, -0.42], cloak: [-1.2, 0.8], tails: [-0.9, 0.2, -0.6], tip: [-0.2, -1.6, -2.7] }),
+  P({ bob: -0.4, crouch: 2.7, lean: 0.46, twist: 0.45, look: -0.25, drop: 0.5, twoHand: true, footL: [-2.2, 6.8, 0], footR: [2.4, -4.6, 0], handR: [-1.2, 7.2, 11.4], sword: [-0.5, 0.86, -0.02], cloak: [1.4, -1.6], tails: [0.6, -0.9, -0.1], tip: [1.4, -2.4, -1.2] }),
+  P({ bob: -0.6, crouch: 2.9, lean: 0.42, twist: 0.95, look: -0.5, drop: 0.4, twoHand: true, footL: [-2.2, 6.4, 0], footR: [2.4, -4.2, 0.4], handR: [-2.6, 1.6, 10.8], sword: [-0.9, -0.3, -0.3], cloak: [2.2, 0.2], tails: [1, -0.6, -0.1], tip: [1.8, -1.2, -1.6] }),
+  P({ crouch: 1.2, lean: 0.2, twist: 0.5, drop: 0.2, footL: [-1.9, 3.4, 0], footR: [2, -2, 0], handL: [-4.4, 1, 10], handR: [-1.2, 4.4, 9.6], swordTo: [-3.6, 15.4, 0.2], cloak: [0.8, 0.6], tails: [0.4, 0.2, -0.85] }),
+];
+// the dash cut: low out of the dodge, the blade whipped through to point along the travel
+const DASH = [
+  P({ bob: -0.6, crouch: 2.2, lean: 0.62, twist: -0.2, drop: 0.3, footL: [-1.6, 3.8, 0.3], footR: [1.6, -7, 2.6], handL: [-3.6, 4.2, 10], handR: [4.3, -2.2, 10.6], sword: [0.45, -0.85, -0.25], cloak: [0, -3.5], tails: [-0.2, -1, 0.3], tip: [-0.4, -2.6, -1.6] }),
+  P({ bob: -0.8, crouch: 2.6, lean: 0.88, twist: 0.25, drop: 0.3, footL: [-1.6, 4.6, 0.4], footR: [1.6, -6.8, 2.4], handL: [-4, -1, 9], handR: [2.6, 8.4, 8.6], sword: [0.12, 0.98, -0.08], cloak: [0, -4.4], tails: [-0.1, -1, 0.42], tip: [-0.3, -2.8, -1.2] }),
+  P({ bob: -0.6, crouch: 2.8, lean: 0.25, twist: -0.5, drop: 0.2, footL: [-1.9, 6.6, 0.4], footR: [2, -3, 0], handL: [-4.6, 2.4, 10], handR: [5.4, 3.2, 10.2], sword: [0.95, 0.15, -0.25], cloak: [0, 3], tails: [-0.3, 1, -0.1], tip: [-0.4, 1.6, -2.6] }),
+  P({ crouch: 1.0, lean: 0.1, twist: -0.2, footL: [-1.9, 2, 0], footR: [2, -1.2, 0], handR: [4.4, 2.4, 12.2], sword: [0.4, -0.2, 0.9], cloak: [0, 1], tails: [-0.5, 0.2, -0.8] }),
+];
+// struck: thrown back off the facing, arms loose, a foot in the air; then gathering
+const HURT = [
+  P({ bob: 0.4, crouch: 0.4, lean: -0.38, twist: 0.25, look: -0.2, drop: -0.3, footL: [-2, -1.2, 0], footR: [1.8, 1.6, 1.8], handL: [-5.2, -0.6, 12], handR: [5, -0.4, 11.6], sword: [0.55, -0.4, -0.73], cloak: [0, 2.4], tails: [-0.3, 0.9, -0.3], tip: [-1, 1.4, -2.4] }),
+  P({ bob: -0.4, crouch: 2.2, lean: 0.55, twist: -0.1, drop: 0.4, footL: [-2.2, 2.2, 0], footR: [2.2, -2.4, 0], handL: [-3.2, 3.8, 8.4], handR: [4.4, 2.2, 7.6], sword: [0.35, 0.55, -0.76], cloak: [0, -0.6], tails: [-0.4, -0.4, -0.8] }),
+];
+// the fall: a stagger, down on one knee leaning on the planted sword, then still on the ground
+const FALL = [
+  P({ crouch: 1.4, lean: -0.25, twist: 0.45, look: -0.3, drop: 0.6, footL: [-0.4, 1.6, 0], footR: [2.6, -1.4, 1.0], handL: [-5.4, 1, 11.4], handR: [5.2, 1.8, 9.6], sword: [0.6, 0.3, -0.75], cloak: [-1, 1.6], tails: [-0.2, 0.6, -0.8], tip: [-1.4, 0.6, -2.6] }),
+  P({ crouch: 4.6, lean: 0.3, twist: 0.1, look: -0.1, drop: 0.8, footL: [-2, 4.2, 0], footR: [2, -5, -0.4], handL: [-2.6, 3.6, 9.8], handR: [3.0, 3.6, 17], swordTo: [3.4, 12.5, 0], cloak: [0, 0.4], tails: [-0.5, -0.2, -0.85], tip: [-1, -1, -3] }),
+  P({ crouch: 7.2, lean: 1.5, twist: 0.1, drop: 0, footL: [-1.6, -8.5, 0], footR: [1.8, -8, 0.3], handL: [-5, 8, 8.4], handR: [5.2, 9, 8.4], sword: [0.25, 0.97, 0], cloak: [0, -1], tails: [-0.9, -0.4, -0.1], tip: [-0.8, -2, -0.4] }),
+];
+
 /**
  * Per-facing corrections: where the projection hides the action from one side, these targets
  * replace the pose's own for those facings. Same hand, same place the blade lands.
@@ -139,9 +171,29 @@ const FACING_FIX = {
     1: [{ facings: [5], handR: [0.2, 6.2, 11], sword: [0.3, 0.91, 0.27] }],
     2: [{ facings: [6], handR: [6.52, 0.27, 10], sword: [0.89, -0.26, 0.2] }],
   },
+  // the new verbs, where the body hides the blade from one side
+  heavy: {
+    0: [{ facings: [7], handR: [3.66, 0.48, 12.6], sword: [0.8, -0.45, 0.4] }],
+    2: [{ facings: [3], handR: [-1.2, 8.2, 11.4], sword: [-0.42, 0.9, 0.12] }, { facings: [4], handR: [-1.2, 9.2, 14.4], sword: [-0.6, 0.77, -0.23] }],
+    4: [{ facings: [4], handR: [0.6, 4.4, 9.8], swordTo: [4, 15, 0.2] }],
+  },
+  dash: {
+    0: [{ facings: [7], sword: [0.45, -0.85, -0.1] }],
+    1: [{ facings: [4], handR: [5.6, 9.4, 7.6], sword: [-0.08, 0.99, 0.12] }],
+    2: [{ facings: [6], handR: [4.39, 4.49, 10.2], sword: [0.88, 0.39, -0.25] }],
+  },
+  hurt: {
+    0: [{ facings: [6], handR: [4.85, -1.26, 11.6], sword: [0.47, -0.49, -0.73] }, { facings: [7], handR: [5.02, 0.04, 11.6], sword: [0.58, -0.35, -0.73] }],
+    1: [{ facings: [5], handR: [1.96, 4.51, 7.6], sword: [-0.09, 0.65, -0.76] }],
+  },
+  fall: {
+    0: [{ facings: [6], handR: [5.02, 2.25, 9.6], sword: [0.57, 0.35, -0.75] }],
+    1: [{ facings: [4, 5], handR: [4.8, 1.6, 16.4], swordTo: [11, 3, 0] }],
+    2: [{ facings: [5], handR: [5.96, 8.51, 8.4], sword: [0.33, 0.94, 0] }],
+  },
   light3: {
     1: [{ facings: [3, 4], twist: -0.24, handR: [6, 0.2, 19.2], handL: [2.9, 0.5, 17.5], sword: [-0.2, -0.31, 0.93] }],
-    2: [{ facings: [3, 4], twist: 0.26, lean: 0.72, drop: 0.9, handR: [6.6, 4.4, 11.8], handL: [1.2, 3.6, 13.2], sword: [0.4, 0.88, 0.02], footL: [-3.1, 5.6, 0], footR: [2.8, -3.8, 0], tails: [-0.5, -0.9, 0.3] }],
+    2: [{ facings: [3, 4], twist: 0.26, lean: 0.72, drop: 0.9, handR: [6.6, 4.4, 11.8], handL: [1.2, 3.6, 13.2], sword: [0.25, 0.96, 0.12], footL: [-3.1, 5.6, 0], footR: [2.8, -3.8, 0], tails: [-0.5, -0.9, 0.3] }],
     3: [{ facings: [3, 4], twist: 0.31, lean: 0.67, drop: 0.9, handR: [6.3, 4.6, 9.8], handL: [1.6, 3.4, 11.7], sword: [0.58, 0.62, -0.62], footL: [-3.1, 5.6, 0], footR: [2.8, -3.8, 0], tails: [-0.9, -0.2, 0.1] }],
   },
 };
@@ -154,6 +206,10 @@ export const ANIMS = {
   light2: { frames: LIGHT2.length, pose: (f) => LIGHT2[f] },
   light3: { frames: LIGHT3.length, pose: (f) => LIGHT3[f] },
   gesture: { frames: GESTURE.length, pose: (f) => GESTURE[f] },
+  heavy: { frames: HEAVY.length, pose: (f) => HEAVY[f] },
+  dash: { frames: DASH.length, pose: (f) => DASH[f] },
+  hurt: { frames: HURT.length, pose: (f) => HURT[f] },
+  fall: { frames: FALL.length, pose: (f) => FALL[f] },
 };
 /**
  * @param {string} anim @param {number} frame @param {number} [facing] with a facing, that
@@ -231,7 +287,17 @@ export function buildFigure(pose, facing) {
   const zWaist = HIP + lift + 5.4, zSkirt = HIP + lift - 2.6;
   const skirtK = (z) => Math.max(0, Math.min(1, (zWaist - z) / (zWaist - zSkirt)));
   const mB = (z) => 2.2 + skirtK(z) * 1.0;
-  solids.push({
+  // near horizontal (a dash, a fall) the stacked slices no longer describe a body: the torso is
+  // then two ellipsoids laid along the spine
+  const flat = pose.lean > 0.8;
+  if (flat) {
+    const spine = w(rot([0, Math.sin(pose.lean), Math.cos(pose.lean)], pose.twist)), across = w(rot([1, 0, 0], pose.twist)), front = V.cross(spine, across);
+    const hipC = up([0, 0, HIP]);
+    const along = (h) => V.dot(V.sub(h.p, w(hipC)), spine);
+    solids.push({ kind: 'ellipsoid', part: 'tunic', c: w(up([0, 0, HIP + 1.2])), ax: [across, front, spine], r: [3.5, 2.8, 4.6], paint: (h) => { const a = along(h); return { c: a > 1.5 && a < 2.5 ? C.belt : a < -1.6 ? C.tunicLo : C.tunic }; } });
+    solids.push({ kind: 'ellipsoid', part: 'cape', c: w(up([0, -0.3, SHOULDER - 1.4])), ax: [across, front, spine], r: [5.0, 3.8, 3.0], paint: (h) => ({ c: h.n[2] > 0.55 ? C.capeHi : C.cape }) });
+  }
+  if (!flat) solids.push({
     kind: 'loft', part: 'tunic', c: [0, 0], R: tR, F: tF, z0: zSkirt, z1: zWaist,
     a: (z) => 2.7 + skirtK(z) * 1.2, b: mB,
     off: (z) => toWorld([pose.cloak[0] * 0.7 * skirtK(z) ** 2, leanAt(z) + pose.cloak[1] * 0.7 * skirtK(z) ** 2]),
@@ -243,7 +309,7 @@ export function buildFigure(pose, facing) {
   });
   // the shoulder cape: a step darker than the hood, with a dark collar where the hood sits in it
   const zCape = zTop - 4.6, capeK = (z) => Math.max(0, Math.min(1, (zTop - z) / 4.6));
-  solids.push({
+  if (!flat) solids.push({
     kind: 'loft', part: 'cape', c: [0, 0], R: tR, F: tF, z0: zCape, z1: zTop,
     a: (z) => 3.5 + capeK(z) * 1.7, b: (z) => 2.7 + capeK(z) * 1.5,
     off: (z) => toWorld([pose.cloak[0] * capeK(z) ** 2, leanAt(z) + pose.cloak[1] * capeK(z) ** 2]),
@@ -258,7 +324,11 @@ export function buildFigure(pose, facing) {
   // forearm never stretches; `arms` reports the posed distance for the checks.
   const sh = (side) => up([side * 3.6, 0, SHOULDER - 0.4 - side * pose.drop]);
   const reachFor = (s0, target) => { const d = V.sub(target, s0), l = V.len(d), r = ARM - 0.02; return { want: l, at: l > r ? V.add(s0, V.mul(d, r / l)) : target }; };
-  const L = reachFor(sh(-1), hand(pose.handL)), Rr = reachFor(sh(1), hand(pose.handR));
+  const Rr = reachFor(sh(1), hand(pose.handR));
+  // the sword's direction: given, or toward a point the tip must reach (`swordTo`, ground frame)
+  const dir = pose.swordTo ? V.unit(V.sub(pose.swordTo, Rr.at)) : V.unit(pose.sword);
+  // a two-handed grip puts the left hand on the grip just below the right
+  const L = reachFor(sh(-1), pose.twoHand ? V.sub(Rr.at, V.mul(dir, 1.6)) : hand(pose.handL));
   const arms = { left: { shoulder: sh(-1), want: L.want, hand: L.at }, right: { shoulder: sh(1), want: Rr.want, hand: Rr.at } };
   const hL = L.at, hR = Rr.at;
   for (const [side, hnd, name] of [[-1, hL, 'armL'], [1, hR, 'armR']]) {
@@ -271,9 +341,11 @@ export function buildFigure(pose, facing) {
   // head and hood. The face sits deep in the hood: two steps darker than it, one continuous
   // brow shadow under the rim, one cheek catching light on the side nearer the viewer.
   const hc = up([0, 1.3, HEAD]), cheekSide = sideNear > 0.15 ? 1 : -1;
+  // where the face points: with the shoulders, plus `look` when the head stays on the target
+  const faceYaw = pose.twist * 0.6 + (pose.look ?? 0), headYaw = pose.twist + (pose.look ?? 0);
   ell('head', hc, [3.95, 3.8, 3.95], (h) => {
     const l = fr.l(V.sub(h.p, w(hc)));
-    const lt = rot(l, -pose.twist * 0.6);
+    const lt = rot(l, -faceYaw);
     if (lt[1] > 1.7 && lt[2] < 1.4 && lt[2] > -2.9 && Math.abs(lt[0]) < 2.9) {
       if (lt[2] > 0.5) return { c: C.faceLo };                                          // the brow's shadow
       if (lt[2] < -1.7) return { c: C.faceLo };                                         // the recess under the chin
@@ -285,12 +357,12 @@ export function buildFigure(pose, facing) {
     return { c: lt[2] > 2.3 ? C.hoodHi : C.hood };
   });
   // the brow and nose: a small plane that stands one pixel proud of the face in profile
-  ell('head', V.add(hc, rot([0, 3.55, -0.2], pose.twist * 0.6)), [0.6, 0.95, 0.75], (h) => ({ c: h.n[2] > 0.3 ? C.cheek : C.face }));
+  ell('head', V.add(hc, rot([0, 3.55, -0.2], faceYaw)), [0.6, 0.95, 0.75], (h) => ({ c: h.n[2] > 0.3 ? C.cheek : C.face }));
   // the hood's tail hangs down the back, well off-centre to the left, and swings a beat behind
   // the head: from behind it breaks the round of the hood and says which way the head turns
   // the hood's peak leans back and to the left, so the top of the head points somewhere
-  const pk = up([-0.3, -0.6, HEAD + 3.2]), pk2 = V.add(pk, rot([-1.1, -1.3, 1.5], pose.twist));
-  const pk3 = V.add(pk2, rot([-0.9 + pose.tip[0] * 0.15, -0.8 + pose.tip[1] * 0.15, -0.2], pose.twist));
+  const pk = up([-0.3, -0.6, HEAD + 3.2]), pk2 = V.add(pk, rot([-1.1, -1.3, 1.5], headYaw));
+  const pk3 = V.add(pk2, rot([-0.9 + pose.tip[0] * 0.15, -0.8 + pose.tip[1] * 0.15, -0.2], headYaw));
   cap('head', pk, pk2, 1.05, (h) => ({ c: h.n[2] > 0.3 ? C.hoodHi : C.hood }));
   cap('head', pk2, pk3, 0.6, (h) => ({ c: h.n[2] > 0.3 ? C.hood : C.hoodRim }));
   const tipA = up([-1.3, -3.0, HEAD + 0.6]), tipB = V.add(tipA, rot(pose.tip, pose.twist));
@@ -311,7 +383,7 @@ export function buildFigure(pose, facing) {
   const tails = { short: short.map(w), long: long.map(w) };
 
   // the sword: hilt and grip are solids, the blade is inked
-  const dir = V.unit(pose.sword), wd = w(dir), wh = w(hR);
+  const wd = w(dir), wh = w(hR);
   let thin = V.cross(wd, [0, 0, 1]); if (V.len(thin) < 0.2) thin = V.cross(wd, [1, 0, 0]); thin = V.unit(thin);
   const wide = V.unit(V.cross(thin, wd));
   solids.push({ kind: 'box', part: 'hilt', c: V.add(wh, V.mul(wd, 1.3)), ax: [wd, wide, thin], h: [0.6, 2.2, 0.9], paint: () => ({ c: C.guard }) });
@@ -320,7 +392,7 @@ export function buildFigure(pose, facing) {
   return {
     solids, fr, tails, arms,
     blade: [V.add(wh, V.mul(wd, 1.9)), V.add(wh, V.mul(wd, 1.9 + BLADE))],
-    eyes: [-1.4, 1.4].map((r) => w(V.add(hc, rot([r, 3.6, -0.5], pose.twist * 0.6)))),
+    eyes: [-1.4, 1.4].map((r) => w(V.add(hc, rot([r, 3.6, -0.5], faceYaw)))),
   };
 }
 
@@ -388,12 +460,17 @@ const SWING = {
   light1: { from: 0, at: 1, to: 2, turn: 'yaw' },
   light2: { from: 0, at: 1, to: 2, turn: 'yaw' },
   light3: { from: 1, at: 2, to: 3, turn: 'arc' },
+  // the heavy goes the long way round, right to left across the front, and sweeps the widest band
+  heavy: { from: 1, at: 2, to: 3, turn: 'yaw', spin: -1, band: 1.6 },
+  // the dash cut is a straight streak: the active blade drawn back along the travel
+  dash: { from: 0, at: 1, to: 2, turn: 'streak', len: 26 },
 };
-function turnTo(a, b, u, mode) {
+function turnTo(a, b, u, mode, spin) {
   if (mode === 'yaw') {
-    // around the body: yaw and pitch, the shorter way round in yaw
+    // around the body: yaw and pitch, the shorter way round in yaw unless `spin` says which way
     const ya = Math.atan2(a[0], a[1]), yb = Math.atan2(b[0], b[1]);
     let dy = yb - ya; if (dy > Math.PI) dy -= 2 * Math.PI; if (dy < -Math.PI) dy += 2 * Math.PI;
+    if (spin && Math.sign(dy) !== spin) dy += spin * 2 * Math.PI;
     const la = Math.hypot(a[0], a[1]), lb = Math.hypot(b[0], b[1]), pa = Math.atan2(a[2], la), pb = Math.atan2(b[2], lb);
     const y = ya + dy * u, pt = pa + (pb - pa) * u, r = V.len(a) + (V.len(b) - V.len(a)) * u;
     return [Math.sin(y) * Math.cos(pt) * r, Math.cos(y) * Math.cos(pt) * r, Math.sin(pt) * r];
@@ -403,16 +480,19 @@ function turnTo(a, b, u, mode) {
   const s = Math.sin(th) || 1e-6, ka = Math.sin((1 - u) * th) / s, kb = Math.sin(u * th) / s;
   return V.mul(V.add(V.mul(ua, ka), V.mul(ub, kb)), la + (lb - la) * u);
 }
-function lerpPose(A, B, u, mode) {
+function lerpPose(A, B, u, mode, spin) {
   const out = {};
   for (const k of Object.keys(A)) {
     const a = A[k], b = B[k];
-    out[k] = Array.isArray(a) ? a.map((x, i) => x + (b[i] - x) * u) : a + (b - a) * u;
+    out[k] = Array.isArray(a) ? a.map((x, i) => x + (b[i] - x) * u) : typeof a === 'number' ? a + ((b ?? 0) - a) * u : u < 0.5 ? a : b;
   }
-  out.sword = turnTo(A.sword, B.sword, u, mode);
+  out.look = (A.look ?? 0) + ((B.look ?? 0) - (A.look ?? 0)) * u;
+  out.twoHand = A.twoHand && B.twoHand;
+  delete out.swordTo;
+  out.sword = turnTo(A.sword, B.sword, u, mode, spin);
   // the hand turns about the chest, so it does not cut through the body
   const chest = [0, 0, SHOULDER - 1.5];
-  out.handR = V.add(chest, turnTo(V.sub(A.handR, chest), V.sub(B.handR, chest), u, mode));
+  out.handR = V.add(chest, turnTo(V.sub(A.handR, chest), V.sub(B.handR, chest), u, mode, spin));
   return out;
 }
 
@@ -434,12 +514,31 @@ registerArt({
       rank[y * b.w + x] = r;
       b.put(x, y, { c: R('turq', tone), h: Math.max(0, z), e: 1, n: [0, 0] });
     };
-    const N = 36;
+    const N = S.band ? 56 : 36;
+    if (S.turn === 'streak') {
+      // the dash cut moves the blade along its own length, so its path is a streak: three lines
+      // run back along the travel from the active blade's tip, the middle one longest and
+      // brightest where it meets the tip. The remnant is the same, shorter and dim.
+      const fr = frameFor(p.facing), tip = buildFigure(B, p.facing).blade[1];
+      for (const [side, len, hot] of [[0, 1, true], [-1.6, 0.7, false], [1.6, 0.55, false]]) {
+        const n = 60;
+        for (let i = 0; i <= n; i++) {
+          const u = i / n, back = u * S.len * len * (fade ? 0.55 : 1) + (fade ? 3 : 0);
+          const q = [tip[0] + fr.R[0] * side - fr.F[0] * back, tip[1] + fr.R[1] * side - fr.F[1] * back, tip[2] - Math.abs(side) * 0.3];
+          const x = HERO.ox + q[0], y = HERO.oy + q[1] * KY - q[2];
+          if (fade) { if (u > 0.2) plot(x, y, q[2], hot ? 5 : 3, hot ? 2 : 1); continue; }
+          plot(x, y, q[2], hot ? (u < 0.25 ? 7 : u < 0.6 ? 6 : 4) : u < 0.4 ? 5 : 3, hot ? (u < 0.25 ? 4 : 3) : 2);
+        }
+      }
+      return b;
+    }
     for (let i = 0; i <= N; i++) {
-      const u = i / N, blade = buildFigure(i === N ? B : lerpPose(A, B, u, S.turn), p.facing).blade, scr = strokeScreen(blade, HERO.ox, HERO.oy, BLADE_MIN);
+      const u = i / N;
+      const blade = buildFigure(i === N ? B : lerpPose(A, B, u, S.turn, S.spin), p.facing).blade, scr = strokeScreen(blade, HERO.ox, HERO.oy, BLADE_MIN);
       if (fade ? u < 0.15 || u > 0.85 : u < 0.12) continue;   // the remnant trails the blade, it does not cover it
       // the band: from the tip back along the blade, wider toward the leading edge
-      const band = fade ? 0.12 + 0.16 * u : 0.1 + 0.5 * u ** 1.4;
+      const wide = S.band ?? 1;
+      const band = Math.min(0.95, (fade ? 0.12 + 0.16 * u : 0.1 + 0.5 * u ** 1.4) * wide);
       const len = Math.hypot(scr[1][0] - scr[0][0], scr[1][1] - scr[0][1]);
       for (let s = 0; s <= 1; s += 0.3 / Math.max(1, len * band)) {
         const k = 1 - band * s, x = scr[0][0] + (scr[1][0] - scr[0][0]) * k, y = scr[0][1] + (scr[1][1] - scr[0][1]) * k, z = blade[0][2] + (blade[1][2] - blade[0][2]) * k;

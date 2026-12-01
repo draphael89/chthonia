@@ -21,8 +21,8 @@
 import { createSim } from '../src/game/sim.js';
 import { buildRoom } from '../src/world/room.js';
 import { spawnEnemy, beginAttack } from '../src/game/enemies.js';
-import { ENEMIES, TOKENS, HERO_STATS, WAVES, validateFight } from '../src/game/fight-tuning.js';
-import { VERBS } from '../src/game/tuning.js';
+import { ENEMIES, TOKENS, WAVES, tokensFor, validateFight } from '../src/game/fight-tuning.js';
+import { VERBS, HERO_STATS } from '../src/game/tuning.js';
 import { createRng } from '../src/engine/rng.js';
 import { skilled } from './bots.mjs';
 
@@ -30,8 +30,18 @@ let failed = 0;
 const result = (name, ok, detail) => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name.padEnd(8)} ${detail}`); };
 const still = { axis: { x: 0, y: 0 } };
 
+/** the middle of the widest stretch of the bank with nothing solid for 100 px either side and 14 px above and below */
+const OPEN = (() => {
+  const room = buildRoom(5), solid = (x, y) => room.solid[y * room.w + x] === 1;
+  for (let y = 190; y >= 120; y -= 2) for (let x = 110; x < room.w - 110; x += 2) {
+    let clear = true;
+    for (let yy = y - 14; yy <= y + 14 && clear; yy++) for (let xx = x - 100; xx <= x + 100; xx++) if (solid(xx, yy)) { clear = false; break; }
+    if (clear) return { x, y };
+  }
+  throw new Error('fight-check: room 5 has no open stretch to stage a scene on');
+})();
 /** an open stretch of the bank with the hero at `at` and one enemy placed `dx, dy` from them, ready to act */
-function scene(kind, dx, dy, at = { x: 230, y: 176 }) {
+function scene(kind, dx, dy, at = OPEN) {
   const S = createSim({ seed: 5, room: buildRoom(5), waves: false });
   S.player.place(at.x, at.y); S.phase = 'fight';
   const e = spawnEnemy(S.nextId++, kind, at.x + dx, at.y + dy, createRng(3));
@@ -91,7 +101,8 @@ function run(S, e, n = 220, each = () => still) { let k = 0; while (k++ < n && !
   for (const e of c.S.enemies) if (e.state === 'idle') beginAttack(e, w);         // two at once with one token
   c.S.step(still);
   const controlCaught = c.S.violations.length > 0;
-  result('tokens', most >= 2 && most <= TOKENS.max && !S.violations.length && controlCaught, !controlCaught ? 'two attacks begun on one token passed, so this check is broken' : S.violations.length ? S.violations[0] : most < 2 ? `at most ${most} threat was ever live, so the run proves nothing` : `a full run reached ${most} live threats, never more than ${TOKENS.max}; an attack with no grant is reported`);
+  const cap = tokensFor(WAVES.length);
+  result('tokens', most >= 2 && most <= cap && !S.violations.length && controlCaught, !controlCaught ? 'two attacks begun on one token passed, so this check is broken' : S.violations.length ? S.violations[0] : most < 2 ? `at most ${most} threat was ever live, so the run proves nothing` : `a full run reached ${most} live threats, never more than the ${cap} the last wave allows; an attack with no grant is reported`);
 }
 
 // release: killed on the last tick of the wind-up

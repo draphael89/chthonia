@@ -12,28 +12,44 @@
 //   smear        the swing's smear meets the blade: on each active drawing, in all 8 facings,
 //                the brightest leading pixels lie within 2 px of the blade's tip. Control: the
 //                same smear shifted 8 px must fail.
+//   arc          every attack lands where the game hits: on its active drawing, in every facing,
+//                the blade tip's ground position (from the feet, ground px) lies inside the
+//                verb's sector: within the half-angle of the facing, no nearer than 40% of the
+//                reach and no further than reach + 4. Control: the tip moved 12 px outward fails.
 //   backs        a target, reported (MISS) but not gating yet: the back three facings differ in
 //                silhouette with the sword hidden (IoU of idle 3 vs 4 and 4 vs 5 under 0.70).
 //                Control: a facing against itself must fail.
-//   bake         a drawing bakes in under 3 ms on average.
+//   bake         a drawing bakes in under 2 ms on average.
 
 import '../src/art/index.js';
 import { bakeArt } from '../src/art/registry.js';
 import { ANIMS, HERO, poseFor, bakeHeroDetail, buildFigure, bladeScreen, ARM } from '../src/art/pieces/hero/wayfarer.js';
 import { VERBS, verbFrame } from '../src/game/tuning.js';
 import { RAMPS } from '../src/engine/palette.js';
+import { frameFor } from '../src/art/rig.js';
 
 let failed = 0;
 const result = (name, ok, detail) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name.padEnd(6)} ${detail}`); if (!ok) failed++; };
-const SWINGS = ['light1', 'light2', 'light3'];
-const activeDrawings = (v) => { const s = new Set(); for (let t = v.startup; t < v.startup + v.active; t++) s.add(verbFrame(v, t)); return s; };
+const SWINGS = ['light1', 'light2', 'light3', 'heavy', 'dash'];
+/**
+ * The attacks: the drawing on screen in the active ticks, and the sector the game hits with
+ * (reach from the feet in ground px, half-angle either side of the facing). The active drawing
+ * comes from tuning.js where the verb is there; heavy and dash are fixed here as the game
+ * indexes them (heavy 2, dash 1).
+ */
+const ATTACKS = { light1: { reach: 26, half: 75 }, light2: { reach: 26, half: 75 }, light3: { reach: 30, half: 35 }, dash: { reach: 28, half: 40, at: 1 }, heavy: { reach: 32, half: 110, at: 2 } };
+const activeDrawings = (name) => {
+  const v = VERBS[name];
+  if (v?.anim === name && v.startup !== undefined && !ATTACKS[name]?.at) { const s = new Set(); for (let t = v.startup; t < v.startup + v.active; t++) s.add(verbFrame(v, t)); return s; }
+  return new Set([ATTACKS[name].at]);
+};
 
 // ---- blade ----
 const bladePx = (d) => { const id = d.cast.names.indexOf('blade'); let n = 0; if (id < 0) return 0; for (let i = 0; i < d.cast.part.length; i++) if (d.cast.part[i] === id) n++; return n; };
 {
   const bad = []; let least = Infinity, where = '';
-  for (const name of [...SWINGS, 'idle', 'run', 'dodge', 'gesture']) {
-    const act = VERBS[name]?.anim?.startsWith('light') ? activeDrawings(VERBS[name]) : new Set();
+  for (const name of Object.keys(ANIMS)) {
+    const act = SWINGS.includes(name) ? activeDrawings(name) : new Set();
     for (let f = 0; f < ANIMS[name].frames; f++) for (let facing = 0; facing < 8; facing++) {
       const n = bladePx(bakeHeroDetail({ anim: name, frame: f, facing })), floor = act.has(f) ? 10 : 6;
       if (act.has(f) && n < least) { least = n; where = `${name} f${f} F${facing}`; }
@@ -44,7 +60,7 @@ const bladePx = (d) => { const id = d.cast.names.indexOf('blade'); let n = 0; if
   // contact point should stay put
   const tipOf = (q) => { const l = Math.hypot(...q.sword); return q.handR.map((x, i) => x + (q.sword[i] / l) * 15.4); };
   let moved = 0, movedAt = '';
-  for (const name of SWINGS) for (const f of activeDrawings(VERBS[name])) for (let facing = 0; facing < 8; facing++) {
+  for (const name of SWINGS) for (const f of activeDrawings(name)) for (let facing = 0; facing < 8; facing++) {
     const a = tipOf(poseFor(name, f)), b = tipOf(poseFor(name, f, facing)), d = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
     if (d > moved) { moved = d; movedAt = `${name} f${f} F${facing}`; }
   }
@@ -77,7 +93,7 @@ const bladePx = (d) => { const id = d.cast.names.indexOf('blade'); let n = 0; if
 {
   const LEAD = RAMPS.turq[7];
   const gap = (name, facing, shift = 0) => {
-    const v = VERBS[name], f = [...activeDrawings(v)][0];
+    const f = [...activeDrawings(name)][0];
     const tip = bladeScreen(poseFor(name, f, facing), facing)[1];
     const s = bakeArt('hero.slash', { anim: name, frame: 0, facing }, 1);
     let best = Infinity;
@@ -92,6 +108,34 @@ const bladePx = (d) => { const id = d.cast.names.indexOf('blade'); let n = 0; if
   for (const name of SWINGS) for (let facing = 0; facing < 8; facing++) { const g = gap(name, facing); worst = Math.max(worst, g); if (!(g <= 2)) bad.push(`${name} F${facing} ${g.toFixed(1)} px`); }
   const ctl = gap('light1', 2, 8), caught = !(ctl <= 2);
   result('smear', !bad.length && caught, !caught ? 'a smear shifted 8 px still met the tip, so this check is broken' : bad.length ? `leading edge away from the tip: ${bad.join(', ')}` : `leading edge within ${worst.toFixed(1)} px of the blade tip on every active drawing, 8 facings; shifted 8 px it is ${ctl.toFixed(1)} px away and fails as it should`);
+}
+
+// ---- arc ----
+{
+  /** how far outside the sector the tip is (0 inside), its distance and angle */
+  const judge = (name, facing, push = 0) => {
+    const a = ATTACKS[name], t = buildFigure(poseFor(name, [...activeDrawings(name)][0], facing), facing).blade[1], F = frameFor(facing).F;
+    let d = Math.hypot(t[0], t[1]); const ang = (Math.acos(Math.max(-1, Math.min(1, (t[0] * F[0] + t[1] * F[1]) / d))) * 180) / Math.PI;
+    d += push;
+    const out = Math.max(0, d - (a.reach + 4), a.reach * 0.4 - d) + Math.max(0, ang - a.half);
+    return { out, d, ang };
+  };
+  const bad = [], worst = [];
+  for (const name of Object.keys(ATTACKS)) {
+    let w = null;
+    for (let facing = 0; facing < 8; facing++) {
+      const j = judge(name, facing), a = ATTACKS[name];
+      // how near the edge: the smaller of the distance and angle margins, as a fraction
+      const margin = Math.min((a.reach + 4 - j.d) / a.reach, (j.d - a.reach * 0.4) / a.reach, (a.half - j.ang) / a.half);
+      if (!w || margin < w.margin) w = { margin, facing, ...j };
+      if (j.out > 0) bad.push(`${name} F${facing} tip ${j.d.toFixed(1)} px at ${j.ang.toFixed(0)} deg`);
+    }
+    worst.push(`${name} ${w.d.toFixed(1)} px / ${w.ang.toFixed(0)} deg (F${w.facing}, sector ${ATTACKS[name].reach} px / ${ATTACKS[name].half} deg)`);
+  }
+  // the control: every tip pushed 12 px outward. The check must fail on it; the verbs it
+  // catches are listed (a verb it misses lands well short of its reach)
+  const caughtBy = Object.keys(ATTACKS).filter((name) => [...Array(8).keys()].some((facing) => judge(name, facing, 12).out > 0)), caught = caughtBy.length > 0;
+  result('arc', !bad.length && caught, !caught ? 'tips pushed 12 px outward still landed inside, so this check is broken' : bad.length ? `tip outside the hit sector: ${bad.join(', ')}` : `every active tip inside its verb's sector in all 8 facings; worst per verb: ${worst.join('; ')}; pushed 12 px outward it fails as it should (on ${caughtBy.join(', ')})`);
 }
 
 // ---- backs ----
@@ -110,7 +154,7 @@ const bladePx = (d) => { const id = d.cast.names.indexOf('blade'); let n = 0; if
   const t0 = performance.now(); let n = 0;
   for (const name of Object.keys(ANIMS)) for (let f = 0; f < ANIMS[name].frames; f++) for (let facing = 0; facing < 8; facing++) { bakeArt('hero.wayfarer', { anim: name, frame: f, facing }, 1); n++; }
   const ms = (performance.now() - t0) / n;
-  result('bake', ms < 3, `${n} drawings, ${ms.toFixed(2)} ms each`);
+  result('bake', ms < 2, `${n} drawings, ${ms.toFixed(2)} ms each`);
 }
 
 if (failed) { console.log(`\n${failed} hero check(s) failed`); process.exit(1); }

@@ -28,7 +28,8 @@ export function spawnEnemy(id, kind, x, y, rng) {
 /** the shape an enemy's attack will hit, from where it stands toward a direction or point */
 function shapeFor(e, d, dir, at) {
   const a = d.attack;
-  if (a.shape === 'circle') return { shape: 'circle', x: at[0], y: at[1], r: a.r };
+  // a circle is either dropped on the hero (the diver's mark) or swept around the enemy itself
+  if (a.shape === 'circle') return a.self ? { shape: 'circle', x: e.x, y: e.y, r: a.r } : { shape: 'circle', x: at[0], y: at[1], r: a.r };
   if (a.shape === 'line') return { shape: 'line', x: e.x, y: e.y, dir, reach: a.reach, width: a.width };
   return { shape: 'cone', x: e.x, y: e.y, dir, reach: a.reach, half: (a.half * Math.PI) / 180 };
 }
@@ -90,7 +91,7 @@ export function updateEnemy(e, w) {
       Object.assign(e.tele, shapeFor(e, d, toHero, [w.hero.x, w.hero.y]));
       if (e.t === a.lock) { e.tele.locked = true; e.tele.lockTick = w.tick; }
     }
-    if (a.shape === 'circle') {                                      // the diver climbs over its mark
+    if (a.shape === 'circle' && !a.self) {                           // the diver climbs over its mark
       e.x += (e.tele.x - e.x) * 0.1; e.y += (e.tele.y - e.y) * 0.1; e.z += ((d.hover ?? 0) * 1.5 - e.z) * 0.1;
     }
     e.tele.progress = Math.min(1, e.t / a.telegraph);
@@ -109,7 +110,7 @@ export function updateEnemy(e, w) {
       // swept, not sampled: whatever the body passed over this tick, even if neither end touches it
       const ah = (w.hero.x - T.x) * T.dir[0] + (w.hero.y - T.y) * T.dir[1];
       reached = ah >= was - d.r && ah <= e.along + d.r;
-    } else if (a.shape === 'circle') {
+    } else if (a.shape === 'circle' && !a.self) {
       e.x = T.x; e.y = T.y; e.z = Math.max(0, e.z - (d.hover ?? 0) * 1.5 / Math.max(1, a.active - 2));
       reached = e.t >= a.active - 2;                                 // it lands at the end of the stoop
     }
@@ -117,7 +118,7 @@ export function updateEnemy(e, w) {
     if (!e.landed && reached && telegraphAt(T, w.hero.x, w.hero.y) >= 0) {
       e.landed = true; w.hitHero(e, a.shape === 'circle' ? [T.x, T.y] : [e.px, e.py]);
     }
-    if (e.t >= a.active) { release(); e.tele = null; go('recover'); if (a.shape === 'circle') e.z = 0; }
+    if (e.t >= a.active) { release(); e.tele = null; go('recover'); if (a.shape === 'circle' && !a.self) e.z = 0; }
     return;
   }
 
