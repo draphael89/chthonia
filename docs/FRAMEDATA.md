@@ -107,11 +107,11 @@ the hero until it **locks**, then never moves; it hurts only inside what is draw
   in its shade at the strike) buys the scorpion's whole recovery; after it the scorpion does not
   sweep at the stone again: it walks round, and winds up only when its whole body has a clear line
   to the hero. The owl's stoop comes from above and reaches
-  behind any stone. The centipede's lunge is its body, on one straight path that ends where the
-  body's front (its radius ahead of its middle, three pixels to either side of the nose) meets
-  anything solid: tall stone, low stone, a jar, a pole, the pyre. Its lane is drawn that far, it
-  travels that far and it hurts only inside it. A blow during the lunge moves it along that lane,
-  never off it.
+  behind any stone. The centipede's lunge is its body, on one straight path that ends where its
+  nose (the body's radius ahead of its middle) meets anything solid: tall stone, low stone, a jar,
+  a pole, the pyre; or where the body is pinched, solid on both sides at once, a gap narrower than
+  itself. Stone on one side only it scrapes past. Its lane is drawn that far, it travels that far
+  and it hurts only inside it. A blow during the lunge moves it along that lane, never off it.
 
 ## The waves
 

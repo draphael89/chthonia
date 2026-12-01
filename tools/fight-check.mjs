@@ -47,12 +47,15 @@
 //              an unobstructed charge strikes and hurts on the ticks it always did; from
 //              sixteen places round every tall stone and one low one, with the hero behind it,
 //              nothing is hurt across the stone; a cut after the lock that shoves the animal
-//              toward stone never puts it in one; nothing is painted past the lane's end; and,
+//              toward stone never puts it in one; it does not go through a gap narrower than
+//              itself (two blocks set 3 px apart on open clay) though its nose would fit;
+//              nothing is painted past the lane's end; and,
 //              in the drawing, a lunge square into tall stone leaves no pixel standing more
 //              than 2 px past the stone's face on any tick of the strike or the recovery.
 //              controls: with the lane put back to its whole length as it locks, the hero
 //              across the rock and the heroes behind the ring's stones are hurt and the warning
-//              is painted past the stone; with the plain drawings, the head stands in the stone
+//              is painted past the stone, and the body goes through the gap; with the plain
+//              drawings, the head stands in the stone
 
 import { createSim } from '../src/game/sim.js';
 import { buildRoom } from '../src/world/room.js';
@@ -337,10 +340,11 @@ function run(S, e, n = 220, each = () => still) { let k = 0; while (k++ < n && !
    * `o.at(T)`: where the hero steps on the lock tick. `o.input(t, S, e)`: what the player does. `o.hold`: keep the hero on a spot.
    */
   const charge = (seed, hero, foe, o = {}) => {
-    const room = buildRoom(seed), S = createSim({ seed, room, waves: false }), so = solidOf(room); S.player.place(hero[0], hero[1]); S.phase = 'fight';
+    const room = buildRoom(seed); o.build?.(room);
+    const S = createSim({ seed, room, waves: false }), so = solidOf(room); S.player.place(hero[0], hero[1]); S.phase = 'fight';
     if (o.facing != null) S.player.facing = o.facing;
     const e = spawnEnemy(S.nextId++, 'centipede', foe[0], foe[1], createRng(3)); e.state = 'idle'; e.age = 999; e.cooldown = 0; S.enemies.push(e);
-    const g = { strike: -1, hurt: -1, T: null, inSolid: 0, off: 0, shrugged: 0, stopped: 0, gap: 0, between: 0, body: null, frames: [] };
+    const g = { strike: -1, hurt: -1, T: null, inSolid: 0, off: 0, shrugged: 0, stopped: 0, gap: 0, between: 0, body: null, pinched: 0 };
     for (let t = 1; t <= (o.ticks ?? 200) && !(g.strike > 0 && e.state === 'recover' && e.t >= (o.rest ?? 3)); t++) {
       if (o.hold) S.player.place(o.hold[0], o.hold[1]);
       S.step(o.input ? o.input(t, S, e) : still);
@@ -354,6 +358,8 @@ function run(S, e, n = 220, each = () => still) { let k = 0; while (k++ < n && !
         }
       }
       if (so(Math.round(e.x), Math.round(e.y))) g.inSolid++;
+      // pinched: something solid on both sides of its middle at once, as far out as the body is wide
+      if (g.T && e.state === 'active' && [-1, 1].every((k) => so(Math.round(e.x - g.T.dir[1] * k * R * 0.4), Math.round(e.y + g.T.dir[0] * k * R * 0.4)))) g.pinched++;
       // (from its first tick of travel: on the tick it strikes it has not moved yet, and stands wherever a shove left it)
       if (g.T && e.state === 'active' && e.t >= 1) g.off = Math.max(g.off, Math.abs((e.x - g.T.x) * g.T.dir[1] - (e.y - g.T.y) * g.T.dir[0]));
       if (o.each && g.T && (e.state === 'active' || e.state === 'recover')) o.each(e, g.T, so);
@@ -371,6 +377,13 @@ function run(S, e, n = 220, each = () => still) { let k = 0; while (k++ < n && !
       const want = `45/49@${O[0] - 7},${O[1]} 45/49@${O[0] + 3},${O[1]} 45/48@${O[0] - 3},${O[1] - 1}`;
       if (got !== want) problems.push(`seed 5, open ground at ${O}: strike/hurt@body was ${got} (as it always was: ${want})`);
       said.push(`on open ground the charge strikes on 45 and bites on 49, 49 and 48 with its whole lane, as before`);
+      // a gap narrower than the body: two blocks on that open clay, 3 px apart, the animal 32 px before them and the hero 28 px past
+      const gapAt = (room) => { for (let y = O[1] - 12; y <= O[1] + 12; y++) for (let x = O[0] - 4; x <= O[0] + 4; x++) if (Math.abs(y - O[1]) >= 2) room.solid[y * room.w + x] = 1; };
+      const foe = [O[0] - 36, O[1]], hero = [O[0] + 28, O[1]], gp = charge(5, hero, foe, { build: gapAt }), gpThrough = charge(5, hero, foe, { build: gapAt, through: true });
+      if (gp.strike < 0) problems.push('seed 5: the centipede never struck at the hero past the gap, so the gap is untested');
+      else if (gp.hp !== hp0 || gp.pinched || gp.inSolid || !gp.T.stone || gp.T.reach > 34) problems.push(`seed 5: at a 3 px gap between two blocks the lane is ${gp.T.reach} px long, the body was between the blocks on ${gp.pinched} ticks and in one on ${gp.inSolid}, and the hero past it is on ${gp.hp}`);
+      if (gpThrough.hp !== hp0 - bite || !gpThrough.pinched) problems.push(`seed 5: with the lane put back whole the body was between the blocks on ${gpThrough.pinched} ticks and the hero is on ${gpThrough.hp}, so the gap proves nothing`);
+      said.push(`at a 3 px gap between two blocks it stops (lane ${gp.T.reach} px) though its nose would fit (whole, it goes through and bites)`);
     }
   }
 

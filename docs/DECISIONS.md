@@ -1173,3 +1173,76 @@ Against the targets.
 Consequences I chose. A blow that lands on the nine ticks of the lunge no longer knocks the
 body sideways. Low stone, jars, poles and the pyre stop a lunge, as they stop a walker: a hero
 across the fire is out of its reach.
+
+*D-49, amended the same day: the footprint, the seeds, the second judge.* What is above is
+left as written; where this differs, this is the build.
+
+- **The footprint was wrong as first built, and is changed.** Target 1 said "three pixels to
+  either side of the nose", and `6746452` stopped the lunge wherever either side touched
+  anything solid. Split on the gate's own seeds, skilled bot: of 11,462 lunges 56.9% were cut
+  short, 12.7% at the nose and 44.2% by a side alone; the hero stood in the lane's line past
+  the cut in 11.9%, and in 4.4% the nose alone would have reached them. I restaged two of those
+  in the game and looked: one halted in open clay beside the pyre's ring, 29 px short of the
+  hero; the other 15 px short of a hero standing against the room's border. An animal that
+  stops at nothing is worse than one that scrapes a wall. Now the lunge stops where its nose is
+  in something solid, or where the body is pinched: solid on both sides at once, a gap narrower
+  than itself. Stone on one side only it passes, as a walker's side does. The nose alone would
+  serve nearly as well (the pinch decides 0.9% of lunges, most of them a notch one pixel before
+  the nose would stop anyway), but it takes the body through a gap narrower than itself, so the
+  pinch stays and `path` stages it: two blocks 3 px apart on open clay; the lane ends at them,
+  30 px, and with the lane put back whole the body goes between them and bites.
+- **On the final tree**, gate's seeds, skilled bot: 11,861 lunges, 52.3% with their whole lane,
+  46.9% cut at the nose, 0.9% pinched; cut lanes' quartiles 28, 54 and 70 px; 4.4% under 12 px;
+  the hero in the lane's line past the cut in 6.9%. The two restaged lunges: the first now
+  stops with its head on the bench that stands between it and the hero; the second reaches the
+  hero at the border and bites. Nobody but me has looked at a glancing stop: unjudged.
+- **Every target, measured again on the final tree.** The review's case: 100 on both seeds, the
+  lane 9 px on seed 7 and 6 on seed 21. `review.md`'s others as before (open clay tick 50, near
+  side tick 46 with a 16 px lane, the shoulder stopped at 3 and 5 px). Near face 14, past the
+  stone 0, whole 14. Open charge 45 / 49, 49, 48, bodies where they were. The ring: none of 49
+  bitten across a stone (on each seed one animal, started out of its range, walks round and
+  bites from the hero's own side, body on its lane, nothing between). Rule 6: 0 in every run.
+  Shoved toward stone: never in one. Drawing: 13 lunges square into tall stone, at most 1.3 px
+  past the face; in the check 1.1 and 1.2 px over all 8 facings, against 7.2 at the least with
+  the plain drawings. Paint: 610 pixels, none past the end (383 when whole). Sheltered hero's
+  feet: 0. `check.mjs` 15 of 15, `fight-check` 11 of 11, `seen-check` and `play-check` pass.
+- **Bars on the final tree**, 200 seeds: skilled 99.5% (median 181 s, 65 health left), mashers
+  0, 0, 4 and 0%, no violation, no stalemate. The best masher is where it was (4%). The
+  centipede bit the skilled bot 347 times (371 on the old tree).
+- **Seed labels corrected.** The counts first given as "the gate's 200 seeds" were run on seeds
+  1 to 200, which are not the gate's (`bots.mjs` hashes its own). On the gate's seeds the old
+  tree lands 9 of 371 centipede bites on the skilled bot with the body more than half a lane's
+  width off its lane (the furthest 21 px), 7 of 215 on the dash masher and 14 of 885 on the
+  attack masher, and the new rule fires 135, 113 and 140 times. The 58%, 13% and 7.5% above
+  were the first footprint on the wrong seeds; the split in this note replaces them.
+- **Bites with something solid between**, gate's seeds, on the straight line from the animal's
+  middle to the hero: old tree 4 of 371, 3 of 215 and 14 of 885 (nine of those last from more
+  than 20 px, the furthest 35); final tree 1 of 347, 0 of 231 and 0 of 894, none from more than
+  16 px. That one is a hero behind a low corner inside the lane's half-width, and it is open: a
+  lane 20 px wide round a body 6 px wide can still reach past a corner.
+- **The second judge** (Gemini 4 Neon; trigger: judged by eye. `report: look
+  gemini-4-neon-xhigh@xhigh answered 528s; agy 99% left`), the same four strips, each alone.
+  New, at the pyre: the body "squashes lengthwise into a stubby rounded mound pressed right
+  against the bottom edge of the stone fire ring", "bunching into a compact, stubby rounded
+  dome/accordion wedge"; "up against its near side" (9 of 10), the warning "at its near side"
+  (9). Against it: the change "happens instantaneously without an intermediate slide frame"
+  and the bunched sprite is "anatomically muddy". New, near side: the hero is hurt, "yes"; the
+  animal's front is "well short of it" (9); and it "reads unconvincingly like a phantom hit
+  without forward lunge contact, and makes the animal look like it crumpled against empty
+  air". On the old pyre strip Neon disagrees with the first judge: "up against its near side"
+  (8), where the worker saw "drawn over or inside it" (7), and its last line is that no strip
+  shows an animal passing into something solid. Measured there, the old drawing's furthest
+  pixel stands 3.5 px past the ring's face and the new one 0.2 (on the near side 7.9 and -0.2):
+  a difference one judge of two saw at 3x.
+  Both judges saw strips from the first footprint. Cut again from the final tree, the two new
+  strips are the same pixel for pixel, so the reads stand for this build.
+- **What the two reads say.** The bunch at the stone reads: two judges of two families, each
+  with a word of their own for it ("bunched", "accordion"), neither given one. Medium to high.
+  The loss is the bite at close quarters, and both judges found it. With the hero 5 px from the
+  stone's face the head can only reach their boots, and the old stretched body, wrong as it
+  was, read as a hit. Not fixed. Also open: the body goes from stretched to bunched in one
+  tick, with nothing between.
+- **Small corrections.** Target 10 said `cover` passes untouched: its lunge case was removed
+  (see above); its blade, sweep, stoop, shoulder, paint, scorpion and arc cases are unchanged
+  and pass. The 55 pixels "on solid ground" in the south lunge from (439,87) are its tail over
+  the bank behind where it starts, not its head or its sides.

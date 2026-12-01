@@ -31,22 +31,18 @@ export function spawnEnemy(id, kind, x, y, rng) {
 
 /**
  * The lunge's one path: from (x, y) along `dir`, how far the body can go before it meets anything solid or the room's
- * edge. The front that is marched is the one contact uses (the body's radius ahead of its middle), as wide as the body
- * walks (0.4 r to either side of the nose), a pixel at a time. A side already against stone where the animal stands does
- * not stop it, since it is running along that wall, until that side has once come clear.
+ * edge. What is marched, a pixel at a time, is the front that contact uses: the nose, the body's radius ahead of its
+ * middle. It stops where the nose is in something solid, or where the body is pinched: solid on both sides at once,
+ * 0.4 r from the nose, a gap narrower than the body. Stone on one side only does not stop it. It scrapes past, as a
+ * walker's side does (D-49: stopping at any touch of a side ended four lunges in ten in open clay).
  * @returns {{ reach: number, run: number, stone: boolean }} the lane's length, how far the middle travels, and whether
  *   the path was cut short. Uncut, both are the attack's reach, as they always were on open ground.
  */
 export function laneOf(x, y, dir, d, w) {
   const a = d.attack, h = d.r * 0.4, far = a.reach + d.r;
   const solid = (f, k) => w.solidAt(Math.round(x + dir[0] * f - dir[1] * k), Math.round(y + dir[1] * f + dir[0] * k));
-  const rub = [solid(0, -h), solid(0, h)];
-  let face = far + 1;                                                // the first distance at which the front is in something solid
-  for (let f = 1; f <= far && face > far; f++) {
-    let hit = solid(f, 0);
-    for (let i = 0; i < 2; i++) { const s = solid(f, i ? h : -h); if (!s) rub[i] = false; else if (!rub[i]) hit = true; }
-    if (hit) face = f;
-  }
+  let face = far + 1;                                                // the first distance at which the front is stopped
+  for (let f = 1; f <= far && face > far; f++) if (solid(f, 0) || (solid(f, -h) && solid(f, h))) face = f;
   let edge = 0;                                                      // how far the middle can go inside the room
   while (edge < a.reach) { const cx = x + dir[0] * (edge + 1), cy = y + dir[1] * (edge + 1); if (cx < 8 || cy < 4 || cx > w.bounds.w - 8 || cy > w.bounds.h - 6) break; edge++; }
   const run = Math.min(a.reach, Math.max(0, face - 1 - d.r), edge);
