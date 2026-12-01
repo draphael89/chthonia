@@ -634,7 +634,7 @@ export function createGame(o) {
   }
 
   // ---- the camp, drawn ------------------------------------------------------------------
-  // As the Bardo's preview drew it, and judged in it (D-52): the hero at its feet with no easing,
+  // As the Bardo's preview (the retired src/hub.js) drew it, and judged in it (D-52): the hero at its feet with no easing,
   // the camera keeping the traveller well below the middle of the frame, even light from nowhere.
   /** The camera keeps the traveller well below the middle of the frame: more of the north, where the light is, in view */
   function campFollow() {
