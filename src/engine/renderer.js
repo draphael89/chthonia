@@ -129,7 +129,7 @@ uniform vec3 u_ambient, u_void, u_fillDir, u_fillCol, u_mistCol;
 uniform vec4 u_lpos[${MAX_LIGHTS}];   // ground x, y (screen pixels), height, radius
 uniform vec4 u_lcol[${MAX_LIGHTS}];   // colour * intensity, glow
 uniform float u_lown[${MAX_LIGHTS}];  // shadow id the light belongs to (its carrier never blocks it)
-uniform float u_emissive, u_shoulder, u_store, u_wrap, u_time, u_mist, u_mistTop, u_waterline, u_edgeFade, u_vignette, u_groundLight;
+uniform float u_emissive, u_shoulder, u_store, u_wrap, u_time, u_mist, u_mistTop, u_waterline, u_edgeFade, u_vignette, u_groundLight, u_lampSteps, u_lampWobble, u_actorFloor;
 uniform int u_tone, u_falloff;
 uniform bool u_fxShadows, u_fxAo, u_fxFill, u_fxSpec, u_fxWater, u_fxMist, u_fxGlow, u_fxVignette, u_fxRim;
 out vec4 o;
@@ -234,6 +234,8 @@ void main() {
   // the pool keeps off the frame's sides: near the left and right edges light on the ground
   // gives out, so the dark always closes the frame whatever the camera does
   float vw = float(textureSize(u_color, 0).x);
+  // slow noise fixed to the world, -0.5..0.5: what makes a stepped pool's edge uneven
+  float wob = u_lampSteps > 0.5 ? vnoise(world * 0.055) * 0.65 + vnoise(world * 0.17 + 31.0) * 0.35 - 0.5 : 0.0;
   float edgeK = ground ? mix(1.0, smoothstep(4.0, 44.0, min(p.x, vw - p.x)), u_edgeFade) : 1.0;
   for (int i = 0; i < ${MAX_LIGHTS}; i++) {
     if (i >= u_n) break;
@@ -251,6 +253,10 @@ void main() {
     // 'even': (1 - d²/r²)², a nearly even disc with a soft rim; 'focused': (1 - d/r)², bright at the source
     float att = u_falloff == 1 ? 1.0 - sqrt(d2 / r2) : 1.0 - d2 / r2;
     att *= att * edgeK;
+    // Stepped pools (a frame may ask for them): a lamp's light falls in a few flat steps, and where
+    // each step ends is pushed in and out by slow noise fixed to the world, so a pool has an uneven
+    // edge like a hand-cut shape and not a ring. Off (0), the falloff is smooth, as before.
+    if (u_lampSteps > 0.5 && att > 0.0) att = clamp(floor((att + wob * u_lampWobble * (1.0 - att)) * u_lampSteps + 0.5) / u_lampSteps, 0.0, 1.0);
     float sh = u_fxShadows && !empty ? shadow(P, Lp, id, u_lown[i]) : 1.0;
     shadeView = min(shadeView, sh);
     vec3 Ld = dv / max(length(dv), 1e-4);
@@ -294,6 +300,9 @@ void main() {
     }
   }
   if (empty) L = vec3(1.0);
+  // an actor (the hero, an enemy, the dog: shadow ids from 200 up) is never darker than this, wherever it
+  // stands: a figure the player has to find must not be left to the dark. Off (0) unless a frame asks.
+  if (u_actorFloor > 0.0 && id >= 200.0) L = max(L, vec3(u_actorFloor));
   vec3 col = albedo * shoulder(L) + spec;
   // the rim adds light of its own colour over whatever is there, so a dark outline turns warm
   col += rimL * (0.2 + 0.25 * dot(albedo, vec3(0.33)));
@@ -569,6 +578,8 @@ export function createRenderer(canvas, opts = {}) {
      *   reflections?: Array<{ sprite: any, x: number, y: number }>,   mirror images, drawn only onto water
      *   backdrop?: Array<{ sprite: any, x: number, y: number }>,      drawn first, under the ground layer: shows wherever the layer is empty
      *   fx?: Record<string, boolean>,   effect switches for this frame only, over the renderer's own
+     *   lampSteps?: number, lampWobble?: number,   a lamp's light in this many flat steps (0: smooth), their edges pushed about by this much (0..1)
+     *   actorFloor?: number,    the least light any actor (shadow id 200 and up) is drawn with, 0..1 (0: off)
      *   groundLight?: number,   0..1 (default 1): how much of each lamp's light the open ground takes (0: only what stands on it is lit)
      *   edgeFade?: number, vignette?: number,   0..1 (default 1): how much light on the ground gives out toward the frame's sides, and how much the corners darken
      *   overlays?: Array<{ sprite: any, x: number, y: number, groundOnly?: boolean, through?: number[] }>,
@@ -682,6 +693,7 @@ export function createRenderer(canvas, opts = {}) {
       gl.uniform1f(U.u_mistTop, f.mist?.top ?? 8);
       gl.uniform1f(U.u_waterline, f.mist?.waterline ?? 0);
       gl.uniform1f(U.u_edgeFade, f.edgeFade ?? 1); gl.uniform1f(U.u_vignette, f.vignette ?? 1); gl.uniform1f(U.u_groundLight, f.groundLight ?? 1);
+      gl.uniform1f(U.u_lampSteps, f.lampSteps ?? 0); gl.uniform1f(U.u_lampWobble, f.lampWobble ?? 0); gl.uniform1f(U.u_actorFloor, f.actorFloor ?? 0);
       gl.uniform1f(U.u_time, f.time ?? 0);
       gl.uniform1f(U.u_emissive, LIGHTING.EMISSIVE);
       gl.uniform1f(U.u_shoulder, LIGHTING.SHOULDER);

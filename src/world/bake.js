@@ -40,7 +40,7 @@ export function bakeRoom(room) {
     const cast = p.role === 'dog' ? null : typeof def.cast === 'function' ? def.cast({ ...def.params, ...p.params }) : def.cast;
     const id = cast ? nextId : 0;
     if (cast) nextId = nextId >= 250 ? 1 : nextId + 1;
-    sprites.push({ art: p.art, role: p.role, buf, frames, frameTicks: def.frameTicks ?? 6, phase: p.seed % 97, x: p.x - ax, y: p.y - ay, sortY: p.y + (def.sortBias ?? 0) + (p.role === 'flame' ? 6 : 0), id, swayAmount: def.sway ?? 0, baseY: ay, mirror: p.mirror, px: p.x, py: p.y, tall: p.tall === true });
+    sprites.push({ art: p.art, role: p.role, buf, frames, frameTicks: def.frameTicks ?? 6, phase: p.seed % 97, x: p.x - ax, y: p.y - ay, sortY: p.over ? 1e6 : p.y + (def.sortBias ?? 0) + (p.role === 'flame' ? 6 : 0), id, swayAmount: def.sway ?? 0, baseY: ay, mirror: p.mirror, px: p.x, py: p.y, tall: p.tall === true });
     for (const c of cast ? [cast].flat() : []) {
       const cx = p.x + (c.dx ?? 0), cy = p.y + (c.dy ?? 0);
       for (let y = Math.max(0, Math.floor(cy - c.ry)); y <= Math.min(room.h - 1, Math.ceil(cy + c.ry)); y++) {

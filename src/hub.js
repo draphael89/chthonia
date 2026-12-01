@@ -9,6 +9,7 @@ import { createInput } from './engine/input.js';
 import { createLoop, STEP } from './engine/loop.js';
 import { PixelBuf } from './engine/pixelbuf.js';
 import { RAMPS } from './engine/palette.js';
+import { hashInts } from './engine/rng.js';
 import { buildBardo, validateBardo } from './world/bardo.js';
 import { bakeRoom } from './world/bake.js';
 import { bakeArt, getArt } from './art/index.js';
@@ -33,7 +34,8 @@ player.place(num('x', room.sockets.entrance.x), num('y', room.sockets.entrance.y
 player.bare = q.get('sword') !== '1';
 const heroSprites = new Map();
 // the traveller's shade on the stone: one flat shape, as everything else here has
-const shade = (() => { const b = new PixelBuf(12, 5); b.ellipse(6, 2.5, 5.5, 2.2, () => ({ c: RAMPS.pearl[3], h: 0, n: [0, 0] })); return renderer.createSprite(b); })();
+const shade = (() => { const b = new PixelBuf(12, 5); b.ellipse(6, 2.5, 5.5, 2.2, () => ({ c: RAMPS.dusk[0], h: 0, n: [0, 0] })); return renderer.createSprite(b); })();
+const moteBuf = new PixelBuf(VIEW_W, VIEW_H); let moteSprite = null;
 let ticks = 0, view = VIEWS.includes(q.get('view') ?? '') ? q.get('view') : 'final';
 const cam = { x: 0, y: 0 };
 // the camera keeps the traveller a little below the middle of the frame: more of the north is in view
@@ -58,6 +60,20 @@ function render() {
     sprites.push({ sprite: hs, x: Math.round(player.x) - pose.anchor.x, y: Math.round(player.y) - pose.anchor.y, sortY: player.y, id: 255 });
   }
   sprites.sort((a, b) => a.sortY - b.sortY);
+  // Motes of light, rising slowly out of the void and past the terrace: forty of them, each on a
+  // path fixed by its number and the tick, so the same tick always draws the same frame.
+  moteBuf.color.fill(0); moteBuf.data.fill(0); moteBuf.aux.fill(0);
+  for (let k = 0; k < 40; k++) {
+    const life = 520 + (hashInts(seed, k, 1) % 360), t = (ticks + (hashInts(seed, k, 2) % life)) % life, u = t / life;
+    const wx = (hashInts(seed, k, 3) % (room.w + 200)) - 100 + Math.sin((ticks + k * 97) * 0.011) * 9, wy = room.h + 40 - u * (room.h + 120) + (hashInts(seed, k, 4) % 300);
+    const x = Math.round(wx - cam.x * 0.8 - (1 - 0.8) * 384), y = Math.round(((wy % (room.h + 120)) - 60) - cam.y * 0.8);
+    if (x < 0 || y < 0 || x >= VIEW_W - 1 || y >= VIEW_H || u < 0.04 || u > 0.96) continue;
+    const warm = hashInts(seed, k, 5) % 3 === 0;
+    moteBuf.put(x, y, { c: warm ? RAMPS.ember[6] : RAMPS.turq[6], h: 60, e: 1, n: [0, 0], m: 3 });
+    if (hashInts(seed, k, 6) % 4 === 0) moteBuf.put(x + 1, y, { c: warm ? RAMPS.ember[5] : RAMPS.turq[5], h: 60, e: 1, n: [0, 0], m: 3 });
+  }
+  if (!moteSprite) moteSprite = renderer.createSprite(moteBuf); else moteSprite.update(moteBuf);
+  if (q.get('motes') !== '0') sprites.push({ sprite: moteSprite, x: cam.x, y: cam.y, flat: true, sortY: 2e6 });
   const cx = cam.x + VIEW_W / 2, cy = cam.y + VIEW_H / 2, time = ticks * STEP;
   const lights = world.lights.filter((l) => Math.abs(l.x - cx) <= VIEW_W / 2 + l.radius && Math.abs(l.y - cy) <= VIEW_H / 2 + l.radius)
     .map((l) => ({ ...l, intensity: l.intensity * (1 + l.flicker * Math.sin(time * 7.1 + l.phase * 40)) }));

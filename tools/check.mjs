@@ -61,7 +61,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { artIds, getArt, bakeArt } from '../src/art/index.js';
-import { PALETTE, DANGER, RAMPS, snap, buildLut, lutStats, oklab } from '../src/engine/palette.js';
+import { PALETTE, DANGER, RAMPS, PLACES, tableOf, snap, buildLut, lutStats, oklab } from '../src/engine/palette.js';
 import { createRng, hashInts } from '../src/engine/rng.js';
 import { buildRoom, validateRoom } from '../src/world/room.js';
 import { bakeRoom } from '../src/world/bake.js';
@@ -93,31 +93,35 @@ function fnv(...arrays) {
 const lab = (c) => oklab((c >> 16) & 255, (c >> 8) & 255, c & 255);
 const dE = (a, b) => { const p = lab(a), q = lab(b); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
 
-// art
+// art: a piece must be painted from the table of every place it is drawn in. Each place's own
+// pieces (`mictlan.*`, `bardo.*`) are drawn only there, except the fire, which burns in both;
+// the hero is drawn everywhere; the fight's effects only where there is a fight (the river bank).
 {
-  const problems = [];
+  const problems = [], places = Object.keys(PLACES);
+  const drawnIn = (id) => (id === 'mictlan.flame' || id.startsWith('hero.') ? places : id.startsWith('fx.') ? ['mictlan'] : places.includes(id.split('.')[0]) ? [id.split('.')[0]] : places);
   for (const id of artIds()) {
     const def = getArt(id);
     for (const v of [{}, ...(def.variants ?? [])]) {
       try {
         const a = bakeArt(id, v, 3), b = bakeArt(id, v, 3);
         if (fnv(a.color, a.data, a.aux) !== fnv(b.color, b.data, b.aux)) problems.push(`${id} ${JSON.stringify(v)}: not deterministic`);
-        let covered = 0, off = 0;
-        for (let i = 0; i < a.w * a.h; i++) if (a.color[i * 4 + 3]) { covered++; if (!PALETTE.includes((a.color[i * 4] << 16) | (a.color[i * 4 + 1] << 8) | a.color[i * 4 + 2])) off++; }
+        let covered = 0; const off = Object.fromEntries(drawnIn(id).map((pl) => [pl, 0]));
+        for (let i = 0; i < a.w * a.h; i++) if (a.color[i * 4 + 3]) { covered++; const c = (a.color[i * 4] << 16) | (a.color[i * 4 + 1] << 8) | a.color[i * 4 + 2]; for (const pl of drawnIn(id)) if (!tableOf(pl).palette.includes(c)) off[pl]++; }
         if (!covered) problems.push(`${id} ${JSON.stringify(v)}: paints nothing`);
-        if (off) problems.push(`${id} ${JSON.stringify(v)}: ${off} pixels painted off the palette`);
+        for (const [pl, n] of Object.entries(off)) if (n) problems.push(`${id} ${JSON.stringify(v)}: ${n} pixels painted off ${pl}'s table`);
       } catch (e) { problems.push(`${id} ${JSON.stringify(v)}: ${e.message}`); }
     }
   }
-  result('art', !problems.length, problems.length ? problems.slice(0, 6).join('; ') : `${artIds().length} pieces bake the same twice, every pixel a palette colour`);
+  result('art', !problems.length, problems.length ? problems.slice(0, 6).join('; ') : `${artIds().length} pieces bake the same twice, every pixel a colour of the table of each place it is drawn in`);
 }
 
-// palette
+// palette: every place's table survives its own snap
 {
   const bad = [];
   for (const c of PALETTE) for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
     if (snap((c >> 16) & 255, (c >> 8) & 255, c & 255, x, y) !== c) { bad.push(c.toString(16).padStart(6, '0')); y = x = 4; }
   }
+  for (const pl of Object.keys(PLACES)) { if (pl === 'mictlan') continue; const t = tableOf(pl); for (const c of t.palette) for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) if (snap((c >> 16) & 255, (c >> 8) & 255, c & 255, x, y, 1, t.lut, t.palette) !== c) { bad.push(`${pl}:${c.toString(16).padStart(6, '0')}`); y = x = 4; } if (new Set(t.palette).size !== t.palette.length) bad.push(`${pl}: duplicate colours`); }
   const dup = PALETTE.length - new Set(PALETTE).size;
   const st = lutStats(buildLut());
   result('palette', !bad.length && !dup, bad.length ? `colours that do not survive the snap: ${bad.join(', ')}` : dup ? `${dup} duplicate colours` : `${PALETTE.length} colours stable; ${st.ditherPct}% of table cells dither`);
@@ -126,10 +130,12 @@ const dE = (a, b) => { const p = lab(a), q = lab(b); return Math.hypot(p[0] - q[
 // danger hue
 {
   const reach = (pal) => { let min = Infinity; for (const d of DANGER.slice(1)) for (const c of pal) min = Math.min(min, dE(d, c)); return min; };
-  const real = reach(PALETTE), control = reach([...PALETTE, DANGER[3]]);
-  const ok = !DANGER.some((d) => PALETTE.includes(d)) && real > 0.06;
+  // (over every place's table: a lit pixel anywhere must not be able to snap to the danger hue)
+  const every = [...new Set(Object.keys(PLACES).flatMap((pl) => tableOf(pl).palette))];
+  const real = reach(every), control = reach([...every, DANGER[3]]);
+  const ok = !DANGER.some((d) => every.includes(d)) && real > 0.06;
   const controlCaught = !(control > 0.06);
-  result('danger', ok && controlCaught, !controlCaught ? 'the control palette (danger hue added) passed, so this check is broken' : ok ? `nearest scene colour to any danger tone is dE ${real.toFixed(3)} away; a palette containing it fails as it should` : `a scene colour sits dE ${real.toFixed(3)} from the danger hue`);
+  result('danger', ok && controlCaught, !controlCaught ? 'the control palette (danger hue added) passed, so this check is broken' : ok ? `nearest colour of any place's table to a danger tone is dE ${real.toFixed(3)} away; a table containing it fails as it should` : `a scene colour sits dE ${real.toFixed(3)} from the danger hue`);
 }
 
 // tuning

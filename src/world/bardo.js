@@ -54,7 +54,7 @@ export const BRIDGES = [
  * the keeper's by the way down, the smith's by the way west to the forge, the swordhand's by the
  * way east to the yard, the gardener's and the watcher's either side of the way north.
  */
-export const RESIDENT_LAMPS = [['keeper', -52, 30], ['smith', -120, -17], ['swordhand', 120, 17], ['gardener', -62, -52], ['watcher', 30, -52]];
+export const RESIDENT_LAMPS = [['keeper', -100, 44], ['smith', -122, -16], ['swordhand', 122, -14], ['gardener', -22, -58], ['watcher', 58, -50]];
 
 /** how far outside a terrace's edge a point is (negative inside), in px */
 export function terraceDist(t, x, y) {
@@ -115,10 +115,21 @@ export function buildBardo(seed = 1, o = {}) {
   for (const [who, dx, dy] of RESIDENT_LAMPS) add('bardo.lamp', H.cx + dx, H.cy + dy, { lit: who === 'keeper' || home.has(who) }, { rx: 2.5, ry: 1.5 }, `lamp:${who}`);
   // two trees in the north corners, well clear of the ways
   // one old tree in the north-west and a young one across from it, further south: not a mirror
-  add('bardo.tree', H.cx - 88, H.cy - 14, { size: 1 }, { rx: 5, ry: 2.5 }, 'tree');
-  add('bardo.tree', H.cx + 104, H.cy - 34, { size: 0 }, { rx: 4, ry: 2.5 }, 'tree');
+  add('bardo.tree', H.cx - 88, H.cy - 10, { size: 1 }, { rx: 5, ry: 2.5 }, 'tree');
+  add('bardo.tree', H.cx + 106, H.cy - 30, { size: 0 }, { rx: 4, ry: 2.5 }, 'tree');
+  // what the keeper has gathered: a low table by the mat, pots by the old tree and at the east kerb
+  add('bardo.table', F.x - 70, F.y + 16, {}, { rx: 9, ry: 3 }, 'table');
+  add('bardo.pots', H.cx - 112, H.cy - 2, {}, { rx: 7, ry: 3 }, 'pots');
+  add('bardo.pots', H.cx + 84, H.cy + 46, {}, { rx: 7, ry: 3 }, 'pots');
+  // a string of small lanterns from the old tree across to the young one, over the north of the terrace
+  props.push({ art: 'bardo.garland', x: H.cx - 76, y: H.cy - 66, params: { span: 170, sag: 15, lamps: 5 }, seed: 1, role: 'garland', over: true });
   // one bench, on the fire's east side; the keeper has the west
-  add('bardo.bench', F.x + 62, F.y + 22, {}, { rx: 11, ry: 3 }, 'bench');
+  add('bardo.bench', F.x + 66, F.y + 24, {}, { rx: 11, ry: 3 }, 'bench');
+  // The terrace's own lanterns, which always burn: one at the mouth of each way but the way down,
+  // which has its braziers. They are what the place is lit by, with the fire.
+  add('bardo.lantern', H.cx - 116, H.cy + 20, { flip: false }, { rx: 2.5, ry: 1.5 }, 'lantern');
+  add('bardo.lantern', H.cx + 118, H.cy + 22, { flip: true }, { rx: 2.5, ry: 1.5 }, 'lantern');
+  add('bardo.lantern', H.cx + 22, H.cy - 52, { flip: false }, { rx: 2.5, ry: 1.5 }, 'lantern');
   // The way down is the way that matters, so it is the one that is marked: a brazier either side of
   // its mouth, the only other fires on the terrace.
   for (const sx of [-1, 1]) { add('bardo.brazier', H.cx + sx * 27, H.cy + H.ry - 12, {}, { rx: 3.5, ry: 2 }, 'brazier'); add('mictlan.flame', H.cx + sx * 27, H.cy + H.ry - 12 - 14, { size: 0 }, undefined, 'flame'); }

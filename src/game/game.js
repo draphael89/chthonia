@@ -530,6 +530,8 @@ export function createGame(o) {
       mist: { ...MIST, waterline: world.room.waterline },
       // struck: the whole picture dips for a breath. Crossing with the dog: it goes out, and stays out
       view, fade: sim.phase === 'crossing' ? sim.fade / DESCENT.fade : sim.phase === 'won' ? 1 : hurtFlash > 0 && !soft ? 0.2 * (hurtFlash / 16) : 0, dither: o.dither,
+          // the least light the hero and the creatures are drawn with (0: off). A look setting: provisional until judged blind.
+      actorFloor: o.actorFloor ?? 0,
     });
   }
 

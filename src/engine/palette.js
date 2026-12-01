@@ -31,17 +31,23 @@ export const RAMPS = {
 
   // ---- the Bardo's own ramps. Painters may pick from them, but they are in the Bardo's table
   // only (PLACES below): nothing on the river bank can ever snap to one of these.
-  // Colour script, the Bardo: a pale, sourceless light in the north going down to deep indigo in
-  // the south, where the way down is. Stone the colour of the inside of a shell; one warm point
-  // (the hearth); turquoise for the traveller and for every lamp a returned soul has lit.
-  // the terraces' stone: blue-violet in shadow, warming to shell white in the light
-  pearl:    [0x26283f, 0x3a3e5c, 0x535a7a, 0x727b98, 0x949cb2, 0xb9bcc6, 0xd8d6cd, 0xebe9d4],
-  // the light in the north, from periwinkle haze to a cool white
-  dawn:     [0x8791cc, 0xa9afde, 0xc8c9ea, 0xd3def4, 0xe8f0f8],
-  // spirit trees: leaves that keep a little of that light
-  leaf:     [0x13261f, 0x1d3d31, 0x2c5a46, 0x457a5c, 0x6a9c78, 0x9bbe96, 0xccdeba],
+  // Colour script, the Bardo: night, in one family. Violet-blue stone and a deep violet void, lit
+  // warm where a fire or a lantern is, the warmth going from plum through rose to old gold; brass
+  // for what is inlaid or trimmed; turquoise for the traveller and for every lamp a returned soul
+  // has lit. (The method is Emberwick's, studied and not copied: one hue family for a place, and
+  // the colours its lamps make on its stone put in the table as a ramp of their own.)
+  // the terraces' stone, from its joints to the edge the light catches
+  dusk:     [0x18172e, 0x232240, 0x302f56, 0x403f6e, 0x545488, 0x6c6ea4, 0x8a8ec0, 0xaeb2d6],
+  // that stone under firelight and lamplight: plum, rose, then old gold
+  mauve:    [0x33264a, 0x4a3158, 0x673f66, 0x8a5368, 0xae6f68, 0xcf9468, 0xe8bb78, 0xf6dc9a],
+  // brass: inlay, trims, lantern frames
+  gold:     [0x3d2a1e, 0x5e4226, 0x86612e, 0xb0873a, 0xd4b050, 0xf0d57e],
+  // the palest of the void's haze, and the pale ring that stands in it (the rest of the void is dusk and indigo)
+  haze:     [0xc2c9e2, 0xd3def4],
+  // leaves of the Bardo's trees: night-teal, a little of the lamps in them
+  leaf:     [0x101c2c, 0x172d40, 0x204456, 0x2e5f6a, 0x45807a, 0x6ba58e, 0x9cc8a6],
   // blossom, cloth and thread: violet, kept well clear of the danger crimson
-  petal:    [0x3d2f66, 0x5c4a8e, 0x8370b4, 0xad9cd2, 0xd6cdea],
+  petal:    [0x2c2152, 0x3d2f66, 0x5c4a8e, 0x8370b4, 0xad9cd2, 0xd6cdea],
 };
 
 /** the ramps the river bank's table is made of, in their fixed order */
@@ -68,8 +74,8 @@ export const PALETTE = MICTLAN_RAMPS.flatMap((n) => RAMPS[n]);
  */
 export const PLACES = {
   mictlan: MICTLAN_RAMPS,
-  // (no `stone`, `water` or `reed`: the Bardo's stone is pearl, and nothing here is painted from the other two)
-  bardo: ['void', 'silt', 'obsidian', 'ember', 'amber', 'bone', 'turq', 'indigo', 'ash', 'umber', 'pearl', 'dawn', 'leaf', 'petal'],
+  // (no `stone`, `water` or `reed`: the Bardo's stone is dusk, and nothing here is painted from the other two)
+  bardo: ['void', 'silt', 'obsidian', 'ember', 'amber', 'bone', 'turq', 'indigo', 'ash', 'umber', 'dusk', 'mauve', 'gold', 'haze', 'leaf', 'petal'],
 };
 const tables = new Map();
 /**
