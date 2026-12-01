@@ -1308,3 +1308,46 @@ approved by the user with step 1 of the plan the same day; it is theirs to overt
 - *Open.* The clicking bot loses 2.5 points to the one on aim assist and takes 48 more hits; not
   looked into. Holding a button does not repeat a swing. Pull request 1 also numbers its
   entries from D-50; if both ever land, one set is renumbered.
+
+## Step 2 again: the descent (2026-12-01)
+
+**D-51. A run has a shape: arrive, wake, fight, quiet, cross.** From the user's complaint that
+the monsters rise in what feels like a camp: the hero begins beside the fire and the first wave
+rises on a 150-tick timer, a few steps away. This entry is written before anything is changed.
+
+What will be built, in the one room there is, with no new art and no change to the waves, the
+enemies, the damage or any number of the hero's:
+- *Arrive.* With waves on, the hero begins at the room's arrival, a new socket
+  (`sockets.arrival`) that is the west entrance unless moved, facing east. Nothing rises while
+  they stand there, however long.
+- *Wake.* The waves begin when the hero comes within a reach of the fire, measured as the spawn
+  rule measures it (the up-and-down distance counted 1.3 times), or is east of the fire at all, so
+  the fire cannot be walked round. A short lull, then wave 1, and the twelve waves as now.
+- *Quiet.* After the last wave is cleared the fight does not end. The bank is quiet and there is
+  no result yet.
+- *Cross.* The dog comes to the water only once the bank is quiet (today it rises for anyone who
+  walks onto the landing, mid-fight or not). With the dog at the edge and the hero on the
+  approach, `interact` (E, Enter, pad button 9) ends the run: a short fade, then the win. There
+  is no hub, so one press after the end starts a new descent from the arrival.
+- *Calm rooms do not change.* With waves off (`?calm=1`, art captures, the tour) the hero still
+  begins beside the fire and the dog does exactly what it does now. A calm room has no ending:
+  `interact` does nothing there.
+- The fight simulation owns the one dog (`dog.js` is already free of the page), so the bots meet
+  the same dog a player does; the page draws it and plays the sounds it reports. The new numbers
+  (the wake reach, the first lull, the fade) go in `src/game/fight-tuning.js` and the generated
+  `docs/FRAMEDATA.md`. Every bot walks the real route: to the fire while arriving, to the landing
+  and `interact` once the bank is quiet. A bot's clear is the crossing, not the last kill. The
+  page's restart, `autoplay` and `tools/bots.mjs` all begin at the same arrival.
+
+Targets. "The gate's seeds" are `tools/bots.mjs`'s 200 (`hashInts(0xb07, i)`); "the room seeds"
+are `check.mjs rooms`'s 200 (`hashInts(0xc0ffee, s)`).
+1. On the gate's seeds: the skilled bot makes the crossing on at least 90%, the best masher on at
+   most 10%; no fairness violation; no run that never ends; the same seed twice identical.
+2. On every room seed, nothing rises while the hero stands at the arrival for 1,200 ticks.
+3. No run ends won unless all twelve waves were cleared and the crossing was made.
+4. A bot that runs straight to the landing and presses `interact` on every tick never finishes,
+   on any of the gate's seeds.
+5. On every room seed, no route a hero's feet can walk from the arrival to the landing avoids
+   waking the bank.
+A target missed is reported with its number. It is not leave to retune the waves or the enemies
+in this step.
