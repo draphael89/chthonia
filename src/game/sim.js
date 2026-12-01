@@ -102,6 +102,8 @@ export function createSim(o) {
     /** tall stone stands between the hero and every part of this enemy (bots, and the page's tools) */
     sheltered: (e) => !!sheltered(e),
     coverBetween,
+    /** what tall stone shelters from a sweep round a point (the tools time it and check it) */
+    shadeAt,
   };
   const emit = (ev) => S.events.push(ev);
 

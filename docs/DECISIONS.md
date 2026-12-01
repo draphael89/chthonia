@@ -578,9 +578,13 @@ elsewhere); with the shade taken off the shape, 282, and the hero is hurt to 76.
 Bars after the change, 200 seeds: skilled 97.5% (median 186 s, 65 health left), mashers 0,
 0, 4 and 0%, no timeout, no fairness violation, replays identical. `check.mjs` 14 of 14,
 `fight-check` 10 of 10, `seen-check` 14 of 14 with its control at 0 of 14, `play-check` 60
-ticks a second with none dropped. `seen-check`'s fight is not a test of the shade (a Node
-replay of the same seed and bot, which may not match the page tick for tick, found one sweep
-in five with cover in reach); the cases above are.
+ticks a second with none dropped. Neither of those last two is a test of the shade:
+`play-check`'s fifteen seconds end in wave 2, before any scorpion, and a Node replay of
+`seen-check`'s seed and bot (which may not match the page tick for tick) found one sweep in
+five with cover in reach. The cases above are the test. The cost was timed on its own:
+building a shade beside the outcrop takes 0.63 ms, once a wind-up unless the scorpion is
+moved; asking where no cover is in reach takes 0.014 ms; painting the clipped sweep takes
+0.27 ms a frame against 0.36 ms for the whole circle. A frame has 16.7 ms.
 
 The film (seed 7, native scale, HUD on) has four replays: the review's sheltered sweep
 (100), the open sweep at x 245 (76), the owl on the sheltered hero (84), and a step round
