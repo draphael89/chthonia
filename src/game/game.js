@@ -183,13 +183,15 @@ export function createGame(o) {
   const riseFade = () => (riseAt < 0 ? 0 : Math.max(0, 1 - (ticks - riseAt) / CAMP.rise));
 
   /** the road (the river bank). `from`: the place left for it, or null at the page's boot */
+  /** the road's world: baked once per page and kept (a change of place never bakes again) */
+  function bakeRoad() {
+    if (world) return;
+    world = bakeRoom(buildRoom(runSeed));
+    // where a descent begins is the room's own socket; moved here only when asked (?arrival=x,y)
+    if (o.arrival) world.room.sockets.arrival = { x: o.arrival.x, y: o.arrival.y };
+  }
   function enterRoom(seed, from = null) {
-    // baked once per page and kept: a change of place never bakes again
-    if (!world) {
-      world = bakeRoom(buildRoom(seed));
-      // where a descent begins is the room's own socket; moved here only when asked (?arrival=x,y)
-      if (o.arrival) world.room.sockets.arrival = { x: o.arrival.x, y: o.arrival.y };
-    }
+    bakeRoad();
     place = 'road';
     dropSprites();
     if (from && !o.wrongTable) renderer.setPlace('mictlan');
@@ -224,6 +226,7 @@ export function createGame(o) {
     skySprite = renderer.createSprite(campSky); farSprite = renderer.createSprite(campFar); shadeSprite = renderer.createSprite(campShade);
     camp = createCamp({ room: campWorld.room, woke });
     sim = null; player = camp.player;
+    campFollow(true);
     state = 'play';
     if (!boot) changedPlace();
     status(true);
@@ -403,6 +406,7 @@ export function createGame(o) {
   function updateCamp() {
     camp.step({ axis: input.axis(), dodge: input.pressed('dodge') });
     if (camp.phase === 'gone') { enterRoom(runSeed, 'camp'); return; }
+    campFollow();
     if (player.state === 'run') {
       // a footfall on the drawing where a foot comes down, on dry stone
       const f = player.anim().frame, down = (stepFrames[player.facing] ??= runContacts(player.facing, player.side ? 'side' : undefined));
@@ -427,7 +431,13 @@ export function createGame(o) {
 
   // ---- drawing -------------------------------------------------------------------
   function render(alpha) {
-    if (place === 'camp') { if (campWorld && camp) renderCamp(); return; }
+    if (place === 'camp') {
+      if (!campWorld || !camp) return;
+      // the road's creatures are drawn ahead of need while the traveller is still beside the fire
+      if (!loop.paused && (creatureQueue === null || creatureQueue.length)) prebakeCreatures(4);
+      renderCamp();
+      return;
+    }
     if (!world || !sim) return;
     // fill the drawing caches between frames, the hero's first
     if (!loop.paused) { if (toBake > 0) toBake = player.prebake(ANIMS, 4); else if (toBake === 0 && (creatureQueue === null || creatureQueue.length)) prebakeCreatures(4); }
@@ -634,18 +644,24 @@ export function createGame(o) {
   }
 
   // ---- the camp, drawn ------------------------------------------------------------------
-  // As the Bardo's preview (the retired src/hub.js) drew it, and judged in it (D-52): the hero at its feet with no easing,
+  // As the Bardo's preview (the retired src/hub.js) drew it, and judged in it (D-52): the hero at its feet,
   // the camera keeping the traveller well below the middle of the frame, even light from nowhere.
-  /** The camera keeps the traveller well below the middle of the frame: more of the north, where the light is, in view */
-  function campFollow() {
-    const room = campWorld.room;
+  /**
+   * The camera keeps the traveller well below the middle of the frame: more of the north, where the
+   * light is, in view. On the hearth's terrace it looks no further north than the frame that was
+   * judged: above that hang the undersides of the northern terraces, which nobody has painted. It
+   * moves on the tick, a few px at a time up or down, so leaving the terrace does not jump the
+   * picture. `snap`: go there at once (a wake, a teleport).
+   */
+  function campFollow(snap = false) {
+    const room = campWorld.room, top = camp.zone === 'hearth' ? CAMP.hearthTop : 0;
+    const wantY = Math.max(0, Math.min(room.h - VIEW_H, Math.max(top, Math.round(player.y - 40 - VIEW_H / 2))));
     cam.x = Math.max(0, Math.min(room.w - VIEW_W, Math.round(player.x - VIEW_W / 2)));
-    cam.y = Math.max(0, Math.min(room.h - VIEW_H, Math.round(player.y - 40 - VIEW_H / 2)));
+    cam.y = snap ? wantY : cam.y + Math.max(-CAMP.pan, Math.min(CAMP.pan, wantY - cam.y));
   }
   /** draws the camp; returns how many lights were in view */
   function renderCamp() {
     const room = campWorld.room;
-    campFollow();
     const pose = player.pose(), key = pose.key;
     let hs = heroSprites.get(key); if (!hs) { hs = renderer.createSprite(pose.buf); heroSprites.set(key, hs); }
     const sprites = campProps.filter((s) => s.x < cam.x + VIEW_W + 48 && s.x + s.buf.w > cam.x - 48 && s.y < cam.y + VIEW_H + 48 && s.y + s.buf.h > cam.y - 48)
@@ -747,12 +763,13 @@ export function createGame(o) {
       if (o.paused) loop.pause(true);
       loop.start();
       render(1);
+      // from the camp the road is baked now, behind its first frame, and not at the foot of the stair
+      if (startMode === 'camp' && typeof setTimeout === 'function') setTimeout(bakeRoad, 0);
     },
 
     info() {
       const a = player.anim();
       if (place === 'camp') {
-        campFollow();
         return {
           state, runSeed, tick: ticks, view, place, room: campWorld.room.id,
           x: Math.round(player.x * 100) / 100, y: Math.round(player.y * 100) / 100, facing: player.facing,
@@ -839,7 +856,7 @@ export function createGame(o) {
       return n;
     },
     /** put the hero (in the camp, the traveller) at a place, facing a way */
-    teleport(x, y, facing) { player.place(x, y); if (facing !== undefined) player.facing = facing; if (place === 'road') snapCamera(); return game.info(); },
+    teleport(x, y, facing) { player.place(x, y); if (facing !== undefined) player.facing = facing; if (place === 'road') snapCamera(); else campFollow(true); return game.info(); },
     /** hand the controls to a rule-made player ('skilled', 'attack', 'heavy', 'dash', 'random'), or back to the keys (null). The road only. */
     autoplay(name) { if (place === 'camp') return game.info(); auto = name === 'skilled' ? skilled : MASHERS[name] ?? null; autoMem = { seed: runSeed }; return !!auto; },
     /**

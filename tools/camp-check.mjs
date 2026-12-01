@@ -190,6 +190,21 @@ async function main() {
       keep();
     }
 
+    // ---- crossed ----
+    {
+      await open('mute=1');
+      const entrance = await evaluate('__game.world.room.sockets.entrance');
+      await evaluate(DESCEND);
+      const w = await evaluate(`(() => { const g = __game; g.input.releaseAll(); g.autoplay('skilled');
+        let k = 0; while (!g.info().fight.result && k < 120) { g.step(300); k++; }
+        const end = g.info().fight; g.step(90); g.input.tap('attack', 1); g.step(1); g.autoplay(null);
+        return { result: end.result, tick: end.tick, wave: end.wave, i: g.info() }; })()`);
+      const ok = w.result === 'won' && w.i.place === 'camp' && w.i.camp?.woke === 'crossed' && Math.hypot(w.i.x - entrance.x, w.i.y - entrance.y) <= 0.5;
+      result('crossed', ok, ok ? `the skilled player crossed with the dog (the fight's tick ${w.tick}, wave ${w.wave}); past the end one tap of attack woke the traveller in the camp at the entrance, woke 'crossed'`
+        : JSON.stringify({ result: w.result, tick: w.tick, place: w.i.place, woke: w.i.camp?.woke, x: w.i.x, y: w.i.y }));
+      keep();
+    }
+
     // ---- road ----
     {
       await open('mute=1&start=road');

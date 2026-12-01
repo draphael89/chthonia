@@ -7,8 +7,9 @@
 // The plan, north to south (docs/LORE.md, "What the hub is made of"):
 //   the grove and the overlook   two terraces nearest the light in the north
 //   the forge, the hearth, the yard   the middle row; you wake beside the hearth
-//   the way down                 the south terrace, where the light gives out
-// The hearth and the way down are on one line, 250 px apart: the walk every run begins with.
+//   the way down                 the south terrace, where the light gives out, and the stair that
+//                                goes on down from its south edge (walking onto it is the descent)
+// The fire and the head of that stair are on one line, about 230 px apart: the walk every run begins with.
 //
 // Only the hearth terrace is painted so far. The other five are laid out, walkable and drawn as
 // plain stone, so the whole place can be walked and judged for size before it is painted.
