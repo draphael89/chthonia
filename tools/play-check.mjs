@@ -7,7 +7,8 @@
 // real time and checks the fight held full speed. A descent begins at the room's arrival (D-51):
 // the first second must pass there with nothing risen. Last, the whole journey, stepped: the
 // skilled bot plays the run to its end, which must be the crossing with the dog after twelve
-// waves, and then one press of J must begin a new descent at the arrival with nothing on the bank.
+// waves, and then one press of J must begin a new descent at the arrival with nothing on the bank;
+// and E, from the keys, does nothing on the landing while the bank fights and crosses once it is quiet.
 // Exits 1 if a click or a key did nothing, the fight slowed, the journey did not end by the
 // crossing, or the page logged an error.
 //
@@ -197,9 +198,27 @@ async function main() {
     await key('keydown', 'KeyJ', 'j'); const again = await evaluate('__game.step(1)'); await key('keyup', 'KeyJ', 'j');
     journey.restart = { attempt: again.fight.attempt, phase: again.fight.phase, x: again.x, y: again.y, facing: again.facing, enemies: again.fight.enemies.length };
     if (again.fight.attempt !== end.fight.attempt + 1 || again.fight.result || again.fight.phase !== 'arrive' || again.fight.enemies.length || Math.hypot(again.x - arrival.x, again.y - arrival.y) > 0.5) problems.push(`one press after the end did not begin a new descent at the arrival with nothing risen: ${JSON.stringify(journey.restart)}`);
+    // E crosses, from the keys. On the landing's approach while the bank fights, a real E does nothing and the
+    // dog stays seated (the control); with the bank quiet the dog comes to the water, heard, the page says so,
+    // and a real E crosses and wins the run.
+    const tip = await evaluate('__game.world.room.sockets.crossing'), pressE = async () => { await key('keydown', 'KeyE', 'e'); const r = await evaluate('__game.step(1)'); await key('keyup', 'KeyE', 'e'); return r; };
+    await evaluate(`(__game.teleport(${tip.x}, ${tip.y + 8}, 4), __game.step(2), __game.heard(), true)`);
+    await pressE(); const early = await evaluate('__game.step(60)');
+    const ek = { earlyPhase: early.fight.phase, earlyDog: early.dog.state, earlyCrossedAt: early.fight.crossedAt };
+    if (early.fight.phase === 'crossing' || early.fight.result || early.fight.crossedAt >= 0 || early.dog.state !== 'wait') problems.push(`E on the approach while the bank fought did something: ${JSON.stringify(ek)}`);
+    await evaluate(`(__game.sim.phase = 'quiet', __game.sim.enemies.length = 0, __game.sim.tokens.held.clear(), true)`);
+    let atEdge = null; for (let k = 0; k < 200 && (atEdge = await evaluate('__game.step(1)')).dog.state !== 'edge'; k++);
+    ek.dogAtEdge = atEdge.dog.state; ek.prompt = await evaluate(`document.getElementById('hud').textContent`); ek.heard = (await evaluate('__game.heard()')).map((h) => h[1]).filter((n) => n === 'dogStir' || n === 'arrive');
+    if (atEdge.dog.state !== 'edge') problems.push(`with the bank quiet the dog never reached the water: ${JSON.stringify(ek)}`);
+    if (!/E: cross with the dog/.test(ek.prompt)) problems.push(`at the landing with the dog at the edge the page said '${ek.prompt}'`);
+    if (ek.heard.join() !== 'dogStir,arrive') problems.push(`the dog's coming was heard as [${ek.heard}]`);
+    await pressE(); const crossed = await evaluate('__game.step(60)');
+    ek.result = crossed.fight.result; ek.crossedAt = crossed.fight.crossedAt;
+    if (crossed.fight.result !== 'won' || crossed.fight.crossedAt < 0) problems.push(`a real E at the landing with the dog at the edge did not cross: ${JSON.stringify(ek)}`);
+    journey.eKey = ek;
     console.log(JSON.stringify({ bootMs, ticksPerSecond: tps, movedPx: +(mid.x - m0.x).toFixed(1), mouse: { deviceScale: rest.dpr, upscale: rest.scale, pixelsReadBack: rest.n + panned.n, worstReadBackPx: Math.max(rest.worst, panned.worst), cameraPannedPx: panned.camX, left: `${lmb.hero.state}/${lmb.facing}`, right: `${rmb.hero.state}/${rmb.facing}`, menusSeen: menus.length, arrowOverPicture: overPicture, arrowOverLetterbox: overLetterbox }, statesFromJ: [...seen], dodgePx: +Math.hypot(d2.x - c.x, d2.y - c.y).toFixed(1), heavy: h1.hero.state, dash: dashSeen.has('dashStrike'), fight: { ticksPerSecond: fightTps, wave: f1.fight.wave, hits: f1.fight.stats.hits, kills: f1.fight.stats.kills, mostEnemies: most, droppedMs: Math.round(dropped - dropped0), drawCalls: f1.render.drawCalls }, journey, scale: d2.render.scale, pageErrors: errors.length }));
     if (errors.length) { console.log(`page reported:\n  ${errors.join('\n  ')}`); problems.push('the page logged errors'); }
-    if (problems.length) { console.log(`FAIL  ${problems.join('; ')}`); process.exitCode = 1; } else console.log('PASS  a click reads back as the pixel it was made on, at rest and panned (and a point one pixel off reads back one pixel off); the real mouse cuts and swings the heavy toward the click and the browser keeps its menu shut; real keys move, cut, dodge, dash-strike and swing the heavy in real time; fifteen seconds of a real fight ran at full speed; a descent begins at the arrival with nothing risen, the stepped journey ended by the crossing after twelve waves, and one press began the next descent at the arrival; console clean');
+    if (problems.length) { console.log(`FAIL  ${problems.join('; ')}`); process.exitCode = 1; } else console.log('PASS  a click reads back as the pixel it was made on, at rest and panned (and a point one pixel off reads back one pixel off); the real mouse cuts and swings the heavy toward the click and the browser keeps its menu shut; real keys move, cut, dodge, dash-strike and swing the heavy in real time; fifteen seconds of a real fight ran at full speed; a descent begins at the arrival with nothing risen, the stepped journey ended by the crossing after twelve waves, and one press began the next descent at the arrival; on the landing a real E does nothing while the bank fights, and once it is quiet the dog comes, heard, the page asks for E, and E crosses; console clean');
     send('Browser.close').catch(() => {});
     await sleep(150);
     ws.onmessage = null;

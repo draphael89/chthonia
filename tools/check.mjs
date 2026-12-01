@@ -505,17 +505,23 @@ const ROOM_SEEDS = Array.from({ length: ROOMS }, (_, s) => { const seed = hashIn
   /** was this run won the only way a run may be won? */
   const wonRight = (S) => S.result === 'won' && S.cleared === WAVES.length && S.wave === WAVES.length && S.crossedAt >= 0;
   const play = (seed, bot, quietFromStart = false, max = 60 * 60 * 12, room = buildRoom(seed)) => {
-    const S = createSim({ seed, room }), mem = { seed }; let rose = 0, n = 0;
+    const S = createSim({ seed, room }), mem = { seed }; let rose = 0, stood = 0, n = 0;
     if (quietFromStart) S.phase = 'quiet';
-    while (!S.result && n++ < max) { S.step(bot(S, mem)); if (S.phase !== 'quiet' && S.phase !== 'crossing' && S.phase !== 'won' && S.dog.state !== 'wait') rose++; }
-    return { S, rose };
+    while (!S.result && n++ < max) {
+      S.step(bot(S, mem));
+      const fighting = S.phase === 'lull' || S.phase === 'fight';
+      if (fighting && approaching(S.player, room.sockets.crossing)) stood++;   // on the approach while the bank fights: what the dog must not answer
+      if (S.phase !== 'quiet' && S.phase !== 'crossing' && S.phase !== 'won' && S.dog.state !== 'wait') rose++;
+    }
+    return { S, rose, stood };
   };
   // the sprinter, on the gate's seeds: to the landing, interact on every tick, from the first tick to the last
-  const N = 200; let finished = 0, died = 0, timeouts = 0, roseMidFight = 0, controlWon = 0, controlCaughtWrong = 0, wokeBy = 0;
+  const N = 200; let finished = 0, died = 0, timeouts = 0, roseMidFight = 0, stoodThere = 0, controlWon = 0, controlCaughtWrong = 0, wokeBy = 0;
   for (let i = 0; i < N; i++) {
-    const seed = hashInts(0xb07, i), room = buildRoom(seed), { S, rose } = play(seed, sprinter, false, 60 * 60 * 12, room);
+    const seed = hashInts(0xb07, i), room = buildRoom(seed), { S, rose, stood } = play(seed, sprinter, false, 60 * 60 * 12, room);
     if (S.result === 'won') finished++; else if (S.result === 'dead') died++; else timeouts++;
     if (rose) roseMidFight++;
+    if (stood) stoodThere++;
     wokeBy = Math.max(wokeBy, S.wokeAt);
     // control: the same sprinter with the bank quiet from the first tick, as if the waves were done: it must cross, and the rule must call that win wrong
     const c = play(seed, sprinter, true, 3000, room).S;
@@ -524,6 +530,8 @@ const ROOM_SEEDS = Array.from({ length: ROOMS }, (_, s) => { const seed = hashIn
   if (finished) problems.push(`the sprinter finished ${finished} of ${N} seeds`);
   if (timeouts) problems.push(`the sprinter's run never ended on ${timeouts} seeds`);
   if (roseMidFight) problems.push(`the dog left its seat for the sprinter while the bank was fighting on ${roseMidFight} seeds`);
+  // (that proves something only where the sprinter did stand on the approach while the bank fought)
+  if (stoodThere < N) problems.push(`the sprinter stood on the approach while the bank fought on only ${stoodThere} of ${N} seeds, so the dog's patience is untested on the rest`);
   const controlCaught = controlWon === N && controlCaughtWrong === N;
   // the skilled bot's runs: every one won ends with the twelve waves cleared and the crossing made
   const sk = [1, 2, 3].map((i) => play(hashInts(0xb07, i), skilled).S);
@@ -554,7 +562,7 @@ const ROOM_SEEDS = Array.from({ length: ROOMS }, (_, s) => { const seed = hashIn
   const routeControl = controlRoutes > 0;
   result('crossing', !problems.length && controlCaught && routeControl,
     !controlCaught ? `with the bank quiet from the first tick the sprinter crossed on ${controlWon} of ${N} seeds and ${controlCaughtWrong} of those wins were caught as won without the waves, so this check proves nothing` : !routeControl ? 'with the wake rule cut to the fire\'s reach alone no route round the fire was found either, so the route check proves nothing' : problems.length ? problems.join('; ') :
-    `a sprinter that runs to the landing and presses interact on every tick finished 0 of ${N} gate seeds (died on ${died}; the bank woke by tick ${wokeBy} at the latest) and the dog never left its seat for it while the bank fought; the skilled bot's ${sk.filter((S) => S.result === 'won').length} won runs of ${sk.length} each cleared all ${WAVES.length} waves and crossed${said.length ? ` (${said.join(', ')})` : ''}; on ${ROOMS} of ${ROOMS} room seeds no route from the arrival to the landing keeps clear of what wakes the bank. Controls: made quiet from the first tick the sprinter crossed on all ${N} and every such win was caught as won without the waves; with the wake rule cut to the fire's reach alone a route round the fire was found on ${controlRoutes} of ${ROOMS}`);
+    `a sprinter that runs to the landing and presses interact on every tick finished 0 of ${N} gate seeds (died on ${died}; the bank woke by tick ${wokeBy} at the latest), and on all ${stoodThere} it stood on the landing's approach while the bank fought and the dog never left its seat for it; the skilled bot's ${sk.filter((S) => S.result === 'won').length} won runs of ${sk.length} each cleared all ${WAVES.length} waves and crossed${said.length ? ` (${said.join(', ')})` : ''}; on ${ROOMS} of ${ROOMS} room seeds no route from the arrival to the landing keeps clear of what wakes the bank. Controls: made quiet from the first tick the sprinter crossed on all ${N} and every such win was caught as won without the waves; with the wake rule cut to the fire's reach alone a route round the fire was found on ${controlRoutes} of ${ROOMS}`);
 }
 
 // the fight's own checks, and a short bot run (the full bar takes minutes: node tools/bots.mjs --seeds 200 --gate)
