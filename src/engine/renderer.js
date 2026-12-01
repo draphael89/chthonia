@@ -83,7 +83,7 @@ void main() {
   // (a negative flash dims toward black instead: the blink of someone who cannot be hit just now)
   o_color = vec4(mix(c.rgb, u_flash >= 0.0 ? vec3(1.0) : vec3(0.0), abs(u_flash)), 1.0);
   // (the flash glows a little, not fully: a struck body goes white inside its own outline, without a halo that hides it)
-  o_data = vec4(d.r, max(d.g, max(u_flash, 0.0) * 0.4), d.b, d.a);
+  o_data = vec4(d.r, max(d.g, max(u_flash, 0.0) * 0.15), d.b, d.a);
   vec4 a = texelFetch(u_aux, local, 0);
   o_aux = vec4(a.r, a.g, float(u_id) / 255.0, a.a);
   // blue of the fourth target: 1 where something stands (a sprite), 0 on the ground and whatever lies flat on it

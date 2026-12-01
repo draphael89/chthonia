@@ -41,7 +41,7 @@ const HERO_LIGHT = { z: 9, radius: 28, color: 0x9fd4f2, intensity: 0.9 };
 const HERO_ID = 255;
 const GHOST_EVERY = 3, GHOST_LIFE = 7;
 /** a struck body is drawn shoved this many px along the blow, by tier, easing back over RECOIL_TICKS; white for FLASH_FULL ticks, half for FLASH_HALF more */
-const RECOIL = [4, 6, 10], RECOIL_TICKS = 10, FLASH_FULL = 2, FLASH_HALF = 2;
+const RECOIL = [5, 8, 12], RECOIL_TICKS = 12, FLASH_FULL = 2, FLASH_HALF = 2;
 /** a death, in this file's ticks: the body white for WHITE of them, then breaking up in three steps to DEATH_TICKS */
 const DEATH_WHITE = 3, DEATH_TICKS = 18;
 /** which swing sound each verb makes, and how it is pitched and weighted */
@@ -412,7 +412,11 @@ export function createGame(o) {
     // hidden behind a stone or the reeds, the hero shows through as a plain shape: never lost
     {
       const hid = hiddenShare(pose, hero, propSprites, cam);
-      if (hid > 0.35) sprites.push({ sprite: sprite(`through:${pose.key}`, () => ghostOf(pose.buf, 2)), x: hero.x, y: hero.y });
+      // (a dark shape with a pale line round it: never the bright turquoise of a dodge's afterimage, which means something else)
+      if (hid > 0.35) {
+        sprites.push({ sprite: sprite(`through:${pose.key}`, () => ghostOf(pose.buf, 2, RAMPS.indigo)), x: hero.x, y: hero.y });
+        sprites.push({ sprite: sprite(`throughline:${pose.key}`, () => outlineOf(pose.buf)), x: hero.x, y: hero.y });
+      }
     }
 
     // embers and debris: drawn into one screen-sized layer on top
@@ -600,8 +604,8 @@ export function createGame(o) {
 }
 
 /** a drawing as a flat turquoise shape that glows: the dodge's afterimage */
-function ghostOf(buf, tone) {
-  const g = new PixelBuf(buf.w, buf.h), c = RAMPS.turq[tone];
+function ghostOf(buf, tone, ramp = RAMPS.turq) {
+  const g = new PixelBuf(buf.w, buf.h), c = ramp[tone];
   for (let y = 0; y < buf.h; y++) for (let x = 0; x < buf.w; x++) {
     if (!buf.covered(x, y)) continue;
     // keep the body, drop the outline: a ghost has no line
