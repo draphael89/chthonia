@@ -18,6 +18,8 @@ import { R, KY } from '../../paintkit.js';
 
 export { FACINGS };
 export const HERO = { w: 92, h: 76, ox: 46, oy: 56 };
+/** the hood's radius: a compact head, about six pixels across */
+const HEAD_R = 3.2;
 const HIP = 8.6, SHOULDER = 16.2, HEAD = 20.6, THIGH = 4.5, SHIN = 4.5, UPPER = 3.5, FORE = 3.6, BLADE = 13.5;
 /** how far a hand can be from its shoulder */
 export const ARM = UPPER + FORE;
@@ -243,7 +245,7 @@ export function poseFor(anim, frame, facing) {
 // face inside it two full steps darker with one cheek catching light, the cape a step down
 // from the hood, the tunic dark, the sash knot the one saturated note.
 const C = {
-  hood: R('bone', 5), hoodHi: R('bone', 6), hoodFar: R('ash', 4), hoodRim: R('bone', 3), collar: R('bone', 0),
+  hood: R('bone', 5), hoodHi: R('bone', 6), hoodFar: R('ash', 3), hoodRim: R('bone', 3), collar: R('bone', 0),
   cape: R('bone', 2), capeHi: R('bone', 3), sleeve: R('bone', 2), sleeveLo: R('bone', 1),
   skin: R('ash', 4), face: R('ash', 2), faceLo: R('ash', 1), cheek: R('ash', 3), eye: R('indigo', 0),
   // the nearer leg a step lighter than before, so a stride reads against its own shadow
@@ -345,37 +347,34 @@ export function buildFigure(pose, facing) {
     ell(name, hnd, [1.25, 1.25, 1.25], () => ({ c: C.skin }));
   }
 
-  // head and hood. The face sits deep in the hood: two steps darker than it, one continuous
-  // brow shadow under the rim, one cheek catching light on the side nearer the viewer.
-  const hc = up([0, 1.3, HEAD]), cheekSide = sideNear > 0.15 ? 1 : -1;
-  // the hood shaded as a form in three planes: lit toward the viewer's upper left, the far
-  // side a step darker and cooler
-  const hoodTone = (n) => { const d = V.dot(n, HOOD_KEY); return d > 0.72 ? C.hoodHi : d > 0.3 ? C.hood : C.hoodFar; };
+  // head and hood: one compact cowl, about six pixels across in every facing. The face is a
+  // dark recess on the front edge with one cheek catching light inside it; the hood is shaded
+  // in three planes (lit toward the viewer's upper left, a mid, and a cool shadow side two
+  // steps down); the cowl comes to a point at the back that hangs, or trails in a run.
+  const hc = up([0, 1.0, HEAD - 0.2]), cheekSide = sideNear > 0.15 ? 1 : -1;
+  const hoodTone = (n) => { const d = V.dot(n, HOOD_KEY); return d > 0.66 ? C.hoodHi : d > 0.32 ? C.hood : C.hoodFar; };
   // where the face points: with the shoulders, plus `look` when the head stays on the target
   const faceYaw = pose.twist * 0.6 + (pose.look ?? 0), headYaw = pose.twist + (pose.look ?? 0);
-  ell('head', hc, [3.95, 3.8, 3.95], (h) => {
+  ell('head', hc, [HEAD_R, HEAD_R * 0.97, HEAD_R], (h) => {
     const l = fr.l(V.sub(h.p, w(hc)));
     const lt = rot(l, -faceYaw);
-    if (lt[1] > 1.7 && lt[2] < 1.4 && lt[2] > -2.9 && Math.abs(lt[0]) < 2.9) {
-      if (lt[2] > 0.5) return { c: C.faceLo };                                          // the brow's shadow
-      if (lt[2] < -1.7) return { c: C.faceLo };                                         // the recess under the chin
-      if (lt[1] > 2.6 && lt[2] > -1.65 && lt[0] * cheekSide > 0.1 && lt[0] * cheekSide < 2.1) return { c: C.cheek };
-      return { c: C.face };
+    if (lt[1] > 1.0 && lt[2] < 1.15 && lt[2] > -2.4 && Math.abs(lt[0]) < 2.7) {
+      if (lt[1] > 2.05 && lt[2] > -1.35 && lt[2] < 0.35 && lt[0] * cheekSide > 0.1 && lt[0] * cheekSide < 1.7) return { c: C.cheek };
+      return { c: C.faceLo };                                              // the recess
     }
-    if (lt[1] > 1.0 && lt[2] < 2.2) return { c: C.hoodRim };              // the hood's rim
-    if (lt[2] < -2.6) return { c: C.hoodRim };                            // and its underside, over the collar
+    if (lt[1] > 0.55 && lt[2] < 1.8) return { c: C.hoodRim };             // the opening's rim
+    if (lt[2] < -2.15) return { c: C.hoodRim };                           // and the hood's underside, over the collar
     return { c: hoodTone(h.n) };
   });
   // the brow and nose: a small plane that stands one pixel proud of the face in profile
-  ell('head', V.add(hc, rot([0, 3.55, -0.2], faceYaw)), [0.6, 0.95, 0.75], (h) => ({ c: h.n[2] > 0.3 ? C.cheek : C.face }));
-  // the hood's point: short and soft, leaning back off the crown, no more than a pixel above
-  // the dome's line
-  const pk = up([-0.2, -1.2, HEAD + 2.4]), pk2 = V.add(pk, rot([-0.4 + pose.tip[0] * 0.06, -1.3, 0.2], headYaw));
-  cap('head', pk, pk2, 1.0, (h) => ({ c: hoodTone(h.n) }));
-  // the hood's tail hangs down the back, off-centre to the left, a beat behind the head, and
-  // stands a little off the cape so a line of shadow separates them
-  const tipA = up([-1.3, -3.3, HEAD + 0.3]), tipB = V.add(tipA, rot([pose.tip[0], pose.tip[1] - 0.5, pose.tip[2]], pose.twist));
-  cap('hood', tipA, tipB, 1.1, (h) => ({ c: V.dot(h.n, HOOD_KEY) > 0.35 ? C.hood : C.hoodFar }));
+  ell('head', V.add(hc, rot([0, HEAD_R * 0.9, -0.2], faceYaw)), [0.5, 0.8, 0.6], () => ({ c: C.faceLo }));
+  // the cowl's point: off the back of the crown, down and a little left, then hanging (or
+  // trailing behind a run) a beat behind the head
+  const cw0 = up([-1.9, -HEAD_R * 0.5, HEAD - 0.2]), cw1 = V.add(cw0, rot([-1.6, -0.9, -1.5], headYaw));
+  const cw2 = V.add(cw1, rot([-0.3 + pose.tip[0] * 0.25, -0.5 + pose.tip[1] * 0.35, -0.6 + pose.tip[2] * 0.45], pose.twist));
+  // a step down from the dome, so it reads as its own fold even where it hangs in front of it
+  cap('hood', cw0, cw1, 0.95, (h) => ({ c: V.dot(h.n, HOOD_KEY) > 0.55 ? C.hood : C.hoodFar }));
+  cap('hood', cw1, cw2, 0.65, () => ({ c: C.hoodFar }));
 
   // the sash: a muted belt, and one bright knot at the left hip with two tails. The short tail
   // lies over the tunic; the long one streams and breaks the silhouette.
@@ -402,7 +401,7 @@ export function buildFigure(pose, facing) {
   return {
     solids, fr, tails, arms,
     blade: [V.add(wh, V.mul(wd, 1.9)), V.add(wh, V.mul(wd, 1.9 + BLADE))],
-    eyes: [-1.4, 1.4].map((r) => w(V.add(hc, rot([r, 3.6, -0.5], faceYaw)))),
+    eyes: [-1.1, 1.1].map((r) => w(V.add(hc, rot([r, HEAD_R * 0.92, -0.4], faceYaw)))),
   };
 }
 
@@ -488,7 +487,7 @@ export function bakeHeroDetail(p) {
   for (const e of fig.eyes) {
     const x = Math.floor(HERO.ox + e[0]), y = Math.floor(HERO.oy + e[1] * KY - e[2]);
     const q = buf.get(x, y);
-    if (q && (q.c === C.face || q.c === C.cheek)) { buf.tint(x, y, C.eye); eyes.push([x, y]); }
+    if (q && q.c === C.faceLo) { buf.tint(x, y, C.eye); eyes.push([x, y]); }
   }
   // the hero is never lost: a little light of their own on every pixel
   for (let i = 0; i < buf.w * buf.h; i++) if (buf.color[i * 4 + 3] && buf.data[i * 4 + 1] < 28) buf.data[i * 4 + 1] = 28;

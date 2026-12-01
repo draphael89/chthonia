@@ -14,7 +14,7 @@ import { createRng } from './rng.js';
 const LOOKAHEAD = 0.3;  // seconds of crackles booked ahead: survives a dropped frame or a slow tab
 const SMOOTH = 0.12;    // time constant of every ambience change; per-frame steps would zipper
 const FADE = 0.03;      // mute and volume time constant: fast, but slow enough not to click
-const AMB = 0.19;       // ambience bus; with the layer gains below the full bank sits near -24 dBFS
+const AMB = 0.3;        // ambience bus; with the layer gains below the full bank sits near -24 dBFS
 
 const clamp01 = (v) => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
 
@@ -52,6 +52,20 @@ export function createAudio(opts = {}) {
     return buf;
   }
 
+  /**
+   * Transfer curve over input -2..2 (the trim halves it first): straight up to KNEE, then a
+   * tanh shoulder that never quite reaches CEIL. Single sounds sit below the knee untouched;
+   * only stacks are bent. Inputs past 2 hold at the curve's end, still under CEIL.
+   */
+  function softClip() {
+    const KNEE = 0.45, CEIL = 0.7, N = 4097, c = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      const x = ((i / (N - 1)) * 2 - 1) * 2, m = Math.abs(x);
+      c[i] = Math.sign(x) * (m <= KNEE ? m : KNEE + (CEIL - KNEE) * Math.tanh((m - KNEE) / (CEIL - KNEE)));
+    }
+    return c;
+  }
+
   function filter(type, freq, q = 0.707) {
     const f = ctx.createBiquadFilter();
     f.type = type; f.frequency.value = freq; f.Q.value = q;
@@ -87,15 +101,20 @@ export function createAudio(opts = {}) {
 
   function build() {
     const white = noiseBuffer(6, false), brown = noiseBuffer(6, true);
-    // Bus -> soft compressor -> brick-wall-ish limiter -> volume/mute -> speakers. The output gain
-    // sits after the dynamics so turning the volume down does not change how things compress.
+    // Bus -> soft compressor -> fixed trim -> soft clip -> volume/mute -> speakers. A
+    // DynamicsCompressor cannot be the last guard: the spec gives it automatic make-up gain
+    // (about +4.6 dB on a -8 dB, 20:1 limiter), and a 30 s fight rendered through one peaked at
+    // +1.1 dBFS. The clip is a fixed curve, so nothing can leave it above CEIL. The output
+    // gain sits after the dynamics so turning the volume down does not change how things compress.
     const bus = ctx.createGain();
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -20; comp.knee.value = 12; comp.ratio.value = 3; comp.attack.value = 0.005; comp.release.value = 0.25;
-    const lim = ctx.createDynamicsCompressor();
-    lim.threshold.value = -8; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0; lim.release.value = 0.1;
+    const clip = ctx.createWaveShaper();
+    clip.curve = softClip();
+    clip.oversample = 'none';  // oversampling filters ring above the curve and would break the ceiling
     const out = gain(outLevel());
-    chain(bus, comp, lim, out, ctx.destination);
+    // the halving lets the curve's -1..1 cover -2..2 (see softClip)
+    chain(bus, comp, gain(0.5), clip, out, ctx.destination);
     // The ambience passes through its own duck, so a blow or the hero's fall can hush the
     // world without touching the one-shots that carry the news.
     const duck = level(1, bus), amb = level(AMB, duck);
@@ -186,84 +205,84 @@ export function createAudio(opts = {}) {
   // per cent of seeded variation so the hundredth footstep is not the first one again.
   const SHOTS = {
     swing1(s) {
-      s.burst({ dur: 0.13, freqs: [450, 1900, 650], q: 1.4, peak: 0.55, at: 0.45 });
-      s.burst({ dur: 0.13, freqs: [200, 480, 240], q: 0.9, peak: 0.3, at: 0.5 });
+      s.burst({ dur: 0.13, freqs: [450, 1900, 650], q: 1.4, peak: 0.732, at: 0.45 });
+      s.burst({ dur: 0.13, freqs: [200, 480, 240], q: 0.9, peak: 0.399, at: 0.5 });
     },
     swing2(s) {
-      s.burst({ dur: 0.11, freqs: [560, 2200, 800], q: 1.5, peak: 0.5, at: 0.4 });
-      s.burst({ dur: 0.11, freqs: [240, 560, 280], q: 0.9, peak: 0.28, at: 0.45 });
+      s.burst({ dur: 0.11, freqs: [560, 2200, 800], q: 1.5, peak: 0.79, at: 0.4 });
+      s.burst({ dur: 0.11, freqs: [240, 560, 280], q: 0.9, peak: 0.442, at: 0.45 });
     },
     // The finisher: longer, lower, and a thump lands as the blade bottoms out.
     swing3(s) {
-      s.burst({ dur: 0.26, freqs: [260, 1100, 380], q: 1.1, peak: 0.28, at: 0.5 });
-      s.burst({ dur: 0.26, freqs: [130, 380, 150], type: 'lowpass', q: 0.8, peak: 0.07, at: 0.5, buf: n.brown });
-      s.thump({ delay: 0.08, dur: 0.17, f0: 90, f1: 42, peak: 0.09 });
+      s.burst({ dur: 0.26, freqs: [260, 1100, 380], q: 1.1, peak: 0.465, at: 0.5 });
+      s.burst({ dur: 0.26, freqs: [130, 380, 150], type: 'lowpass', q: 0.8, peak: 0.116, at: 0.5, buf: n.brown });
+      s.thump({ delay: 0.08, dur: 0.17, f0: 90, f1: 42, peak: 0.149 });
     },
     // Air pushed aside, then cloth settling a beat behind it.
     dodge(s) {
-      s.burst({ dur: 0.2, freqs: [350, 950, 480], q: 0.8, peak: 0.5, at: 0.35 });
-      for (const d of [0.04, 0.09, 0.15]) s.burst({ delay: d + rng.range(0, 0.02), dur: 0.035, freqs: [2600, 1900], type: 'highpass', peak: 0.06, at: 0.2 });
+      s.burst({ dur: 0.2, freqs: [350, 950, 480], q: 0.8, peak: 0.675, at: 0.35 });
+      for (const d of [0.04, 0.09, 0.15]) s.burst({ delay: d + rng.range(0, 0.02), dur: 0.035, freqs: [2600, 1900], type: 'highpass', peak: 0.081, at: 0.2 });
     },
     // A dull press into clay; near the water a short wet suck follows.
     step(s, o) {
       const wet = clamp01(o.wet ?? 0);
-      s.burst({ dur: 0.07, freqs: [320, 140], type: 'lowpass', q: 0.7, peak: 4.5, at: 0.12 });
-      s.thump({ dur: 0.06, f0: 80, f1: 52, peak: 0.3 });
+      s.burst({ dur: 0.07, freqs: [320, 140], type: 'lowpass', q: 0.7, peak: 2.48, at: 0.12 });
+      s.thump({ dur: 0.06, f0: 80, f1: 52, peak: 0.165 });
       if (wet > 0.01) {
-        s.burst({ delay: 0.018, dur: 0.09, freqs: [1500, 650], q: 3.5, peak: 0.4 * wet, at: 0.2 });
-        s.burst({ delay: 0.07, dur: 0.06, freqs: [900, 1300], q: 4, peak: 0.18 * wet, at: 0.5 });
+        s.burst({ delay: 0.018, dur: 0.09, freqs: [1500, 650], q: 3.5, peak: 0.22 * wet, at: 0.2 });
+        s.burst({ delay: 0.07, dur: 0.06, freqs: [900, 1300], q: 4, peak: 0.099 * wet, at: 0.5 });
       }
     },
     // One resin pocket bursting: a hard tick, a short knock, sometimes a second smaller tick.
     ember(s) {
-      s.burst({ dur: 0.006, freqs: [3200], type: 'highpass', peak: 0.8, at: 0.1 });
-      s.burst({ dur: 0.03, freqs: [1100, 650], q: 2, peak: 0.5, at: 0.1 });
-      s.thump({ dur: 0.04, f0: 150, f1: 60, peak: 0.06 });
-      if (rng.chance(0.4)) s.burst({ delay: rng.range(0.03, 0.09), dur: 0.004, freqs: [2600], type: 'highpass', peak: 0.2, at: 0.1 });
+      s.burst({ dur: 0.006, freqs: [3200], type: 'highpass', peak: 0.32, at: 0.1 });
+      s.burst({ dur: 0.03, freqs: [1100, 650], q: 2, peak: 0.2, at: 0.1 });
+      s.thump({ dur: 0.04, f0: 150, f1: 60, peak: 0.024 });
+      if (rng.chance(0.4)) s.burst({ delay: rng.range(0.03, 0.09), dur: 0.004, freqs: [2600], type: 'highpass', peak: 0.08, at: 0.1 });
     },
     // A breath out through the nose and a little shift of weight. Quiet: it is across the river.
     dogStir(s) {
-      s.burst({ dur: 0.32, freqs: [430, 300], q: 2.5, peak: 0.1, at: 0.22 });
-      s.burst({ dur: 0.3, freqs: [260, 170], type: 'lowpass', peak: 0.08, at: 0.25, buf: n.brown });
-      s.burst({ delay: 0.24, dur: 0.14, freqs: [1900, 1500], type: 'highpass', peak: 0.025, at: 0.4 });
+      s.burst({ dur: 0.32, freqs: [430, 300], q: 2.5, peak: 0.125, at: 0.22 });
+      s.burst({ dur: 0.3, freqs: [260, 170], type: 'lowpass', peak: 0.1, at: 0.25, buf: n.brown });
+      s.burst({ delay: 0.24, dur: 0.14, freqs: [1900, 1500], type: 'highpass', peak: 0.0312, at: 0.4 });
     },
     // A low swell with a slow beat between two near sines: felt more than heard.
     arrive(s) {
-      s.burst({ dur: 3.2, freqs: [110, 300, 140], type: 'lowpass', peak: 0.05, at: 0.5, buf: n.brown });
-      s.thump({ dur: 3.2, f0: 55, f1: 51, peak: 0.035, at: 0.45 });
-      s.thump({ dur: 3.2, f0: 55.6, f1: 51.4, peak: 0.025, at: 0.5 });
+      s.burst({ dur: 3.2, freqs: [110, 300, 140], type: 'lowpass', peak: 0.07, at: 0.5, buf: n.brown });
+      s.thump({ dur: 3.2, f0: 55, f1: 51, peak: 0.049, at: 0.45 });
+      s.thump({ dur: 3.2, f0: 55.6, f1: 51.4, peak: 0.035, at: 0.5 });
     },
 
     // Hits sit on top of the swing, so they are all attack and no tail. Each tier adds a lower,
     // longer layer to the one before: weight is heard as what is under the crack.
     hit1(s) {
-      s.burst({ dur: 0.012, freqs: [2600, 1700], type: 'highpass', peak: 2.7, at: 0.05 });
-      s.burst({ dur: 0.06, freqs: [1900, 900], q: 1.5, peak: 2.25, at: 0.06 });
+      s.burst({ dur: 0.012, freqs: [2600, 1700], type: 'highpass', peak: 0.959, at: 0.05 });
+      s.burst({ dur: 0.06, freqs: [1900, 900], q: 1.5, peak: 0.799, at: 0.06 });
     },
     hit2(s) {
-      s.burst({ dur: 0.012, freqs: [2200, 1400], type: 'highpass', peak: 2.67, at: 0.05 });
-      s.burst({ dur: 0.06, freqs: [1500, 700], q: 1.4, peak: 2, at: 0.06 });
-      s.burst({ dur: 0.08, freqs: [650, 220], type: 'lowpass', peak: 7.34, at: 0.06 });
-      s.thump({ dur: 0.09, f0: 150, f1: 70, peak: 0.834, at: 0.05 });
+      s.burst({ dur: 0.012, freqs: [2200, 1400], type: 'highpass', peak: 1.07, at: 0.05 });
+      s.burst({ dur: 0.06, freqs: [1500, 700], q: 1.4, peak: 0.8, at: 0.06 });
+      s.burst({ dur: 0.08, freqs: [650, 220], type: 'lowpass', peak: 2.94, at: 0.06 });
+      s.thump({ dur: 0.09, f0: 150, f1: 70, peak: 0.334, at: 0.05 });
     },
     hit3(s) {
-      s.burst({ dur: 0.04, freqs: [2000, 800], q: 1.2, peak: 2.31, at: 0.05 });
-      s.burst({ dur: 0.13, freqs: [900, 160], type: 'lowpass', peak: 9.9, at: 0.04 });
-      s.thump({ dur: 0.16, f0: 115, f1: 42, peak: 1.48, at: 0.04 });
+      s.burst({ dur: 0.04, freqs: [2000, 800], q: 1.2, peak: 0.877, at: 0.05 });
+      s.burst({ dur: 0.13, freqs: [900, 160], type: 'lowpass', peak: 3.75, at: 0.04 });
+      s.thump({ dur: 0.16, f0: 115, f1: 42, peak: 0.56, at: 0.04 });
     },
     // Ash: a small low pop, then dry grains that come thick and thin out to nothing.
     kill(s) {
-      s.thump({ dur: 0.06, f0: 130, f1: 60, peak: 0.2, at: 0.05 });
+      s.thump({ dur: 0.06, f0: 130, f1: 60, peak: 0.306, at: 0.05 });
       const N = 24;
       for (let i = 0; i < N; i++) {
         const k = i / N;
-        s.burst({ delay: 0.3 * k ** 1.8 + rng.range(0, 0.008), dur: rng.range(0.004, 0.012), freqs: [rng.range(1200, 4200)], q: 3, peak: 0.12 + 0.5 * (1 - k), at: 0.1 });
+        s.burst({ delay: 0.3 * k ** 1.8 + rng.range(0, 0.008), dur: rng.range(0.004, 0.012), freqs: [rng.range(1200, 4200)], q: 3, peak: 0.184 + 0.765 * (1 - k), at: 0.1 });
       }
     },
     // The hero struck: the loudest thing in the game, and the world goes dull for a beat.
     hurt(s) {
-      s.thump({ dur: 0.22, f0: 78, f1: 38, peak: 1.22, at: 0.04 });
-      s.burst({ dur: 0.18, freqs: [420, 110], type: 'lowpass', peak: 8.84, at: 0.05 });
+      s.thump({ dur: 0.22, f0: 78, f1: 38, peak: 1.25, at: 0.04 });
+      s.burst({ dur: 0.18, freqs: [420, 110], type: 'lowpass', peak: 9.01, at: 0.05 });
       if (!down) {
         const p = holdDuck();
         p.setTargetAtTime(0.5, s.t, 0.02);     // about -6 dB
@@ -272,31 +291,31 @@ export function createAudio(opts = {}) {
     },
     // A wind-up: a dry hiss and a rattle that both climb. A warning, not an alarm.
     tele(s) {
-      s.burst({ dur: 0.35, freqs: [800, 2600], q: 2, peak: 0.035, at: 0.9 });
-      for (let i = 0; i < 12; i++) s.burst({ delay: i * 0.028 + rng.range(0, 0.006), dur: 0.007, freqs: [rng.range(2500, 3500)], type: 'highpass', peak: 0.006 + 0.027 * (i / 12), at: 0.2 });
+      s.burst({ dur: 0.35, freqs: [800, 2600], q: 2, peak: 0.0732, at: 0.9 });
+      for (let i = 0; i < 12; i++) s.burst({ delay: i * 0.028 + rng.range(0, 0.006), dur: 0.007, freqs: [rng.range(2500, 3500)], type: 'highpass', peak: 0.0125 + 0.0564 * (i / 12), at: 0.2 });
     },
     // An enemy's blow going off: a short, heavy push of air.
     strike(s) {
-      s.burst({ dur: 0.15, freqs: [240, 750, 300], q: 0.9, peak: 0.56, at: 0.35 });
-      s.burst({ dur: 0.15, freqs: [120, 300, 120], type: 'lowpass', peak: 0.096, at: 0.4, buf: n.brown });
+      s.burst({ dur: 0.15, freqs: [240, 750, 300], q: 0.9, peak: 0.784, at: 0.35 });
+      s.burst({ dur: 0.15, freqs: [120, 300, 120], type: 'lowpass', peak: 0.134, at: 0.4, buf: n.brown });
     },
     // Earth giving way from below: a low swell with irregular grit through it.
     spawn(s) {
-      s.burst({ dur: 0.4, freqs: [90, 260, 120], type: 'lowpass', peak: 0.084, at: 0.5, buf: n.brown });
-      for (let d = 0; d < 0.36; d += rng.range(0.012, 0.03)) s.burst({ delay: d, dur: 0.015, freqs: [rng.range(300, 700)], q: 4, peak: rng.range(0.05, 0.16), at: 0.3 });
+      s.burst({ dur: 0.4, freqs: [90, 260, 120], type: 'lowpass', peak: 0.126, at: 0.5, buf: n.brown });
+      for (let d = 0; d < 0.36; d += rng.range(0.012, 0.03)) s.burst({ delay: d, dur: 0.015, freqs: [rng.range(300, 700)], q: 4, peak: rng.range(0.075, 0.24), at: 0.3 });
     },
     // Wave cleared: one low struck tone, two near sines beating and a quiet inharmonic partial,
     // as a bell has. No interval, no rise, so it reads as rest and not reward.
     wave(s) {
-      s.thump({ dur: 1.5, f0: 110, f1: 109, peak: 0.0459, at: 0.01 });
-      s.thump({ dur: 1.5, f0: 110.7, f1: 109.6, peak: 0.0344, at: 0.01 });
-      s.thump({ dur: 0.9, f0: 277, f1: 275, peak: 0.0115, at: 0.01 });
+      s.thump({ dur: 1.5, f0: 110, f1: 109, peak: 0.0789, at: 0.01 });
+      s.thump({ dur: 1.5, f0: 110.7, f1: 109.6, peak: 0.0592, at: 0.01 });
+      s.thump({ dur: 0.9, f0: 277, f1: 275, peak: 0.0198, at: 0.01 });
     },
     // The hero falls: the world fades nearly out under a sinking tone, and stays out until rise.
     dead(s) {
       down = true;
       holdDuck().setTargetAtTime(0.03, s.t, 0.2);
-      s.thump({ dur: 1.4, f0: 70, f1: 34, peak: 0.096, at: 0.1 });
+      s.thump({ dur: 1.4, f0: 70, f1: 34, peak: 0.134, at: 0.1 });
     },
     rise(s) {
       down = false;
@@ -333,7 +352,7 @@ export function createAudio(opts = {}) {
     while (nextCrackle < horizon) {
       const t = nextCrackle, pan = rng.range(-0.25, 0.25);
       // through the ambience bus, so the fire as a whole keeps its place under the one-shots
-      if (rng.chance(0.06 + 0.06 * f)) SHOTS.ember(shaper(t, { gain: 0.6 * f, pan, dest: n.amb }));
+      if (rng.chance(0.06 + 0.06 * f)) SHOTS.ember(shaper(t, { gain: 1.5 * f, pan, dest: n.amb }));
       else burst(t, { dur: rng.range(0.002, 0.008), freqs: [rng.range(1500, 4200)], type: 'highpass', peak: rng.range(0.08, 0.4) * f, at: 0.1, pan, dest: n.amb });
       const rate = 1.5 + 20 * f * f;
       nextCrackle += (-Math.log(1 - rng.float()) / rate) * (rng.chance(0.3) ? 0.2 : 1);

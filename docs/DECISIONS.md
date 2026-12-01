@@ -402,3 +402,44 @@ below when it arrives. The heavy's wind-up now pulls the blade 5 units further b
 side-on body with a glint at the tip, and its arc has a bone-white core: silhouette of the
 wind-up differs from every light and idle drawing by at least 68 px in every facing, and the
 arc is at least 1.64 times the chop's area. `tools/hero-check.mjs` holds both.
+
+**D-38. The room, second pass, judged against the first.** The notes both judges gave on
+D-33's room were carried out: the pool consolidated into a golden core, an umber middle band
+and a dull outer band with forms only on the band edges; the scattered flecks removed; reeds
+in three greens with no per-blade rim; short painted shadows behind every prop near the fire
+and wedges between the hearth stones; a warm edge on every plane facing a light (hero and
+creatures included, so their look changed too); rock tops lifted a step at the lower right;
+the unreadable hollow removed; the far shoreline's double line broken. One-variable blind
+A/B, same three frames, same hero and hero light on both sides: the second pass won 6 of 6
+with the Claude judge; Neon's verdict is added below when it arrives. That judge's remaining
+complaint is the oldest one in this log: the band edges run as near-circular arcs. A third,
+narrow pass bends each band edge round the ground's forms and is judged in the final round
+(D-42). Orphan pixels 1.1%: closer, still above the 1% target.
+
+**D-39. Second cold read of the fight: 5 of 10, and one fix round.** A fresh Claude judge
+read close-up strips of five moments (one sample every 2 or 3 ticks, a window following the
+hero) and a 30-second strip. What now read, in its words: the shrinking ring is "a real
+countdown and the best telegraph in the set", the white rim is a visible commit, the heavy
+"kills outright and leaves a corpse" and is the heaviest by wind-up, smear and camera kick,
+the hero behind a boulder shows as a silhouette "and it works". What did not: struck bodies
+"never move a pixel"; the cream flash is "larger than the body" and hides it; white also
+meant rising and waking; the shape went pale about six ticks before the damage; the
+scorpion's states could only be read from its circle; circles from two kinds of enemy looked
+alike. Mark: 5 of 10 against Hades, Hyper Light Drifter and Dead Cells, "because struck
+bodies never move or change pose". The fix round: every struck body is drawn thrown 4, 6 or
+10 px along the blow and eases back over ten ticks, whatever its weight; the flash is two
+ticks white and two half, on the game's clock, and glows less; white now means struck and
+nothing else (something rising is dim, something open has a pale line round it that flickers
+as the window closes); an ember glint marks the tick an attack locks; the shape turns pale
+only on the ticks it can hurt; a lunge's lane carries chevrons, a stoop's mark is a reticle
+and a sweep is a plain circle; two big bodies keep apart; afterimages last 7 ticks, not 11.
+The fight after this round is judged once more in the final round (D-42), and then the step
+stops for review whatever that mark is.
+
+**D-40. Fairness is checked on the picture, not only in the rules.** The fight's rules test
+a hit against the shape's geometry. `tools/seen-check.mjs` tests it against the frame as
+rendered: a bot that never dodges plays in the page, and for every hit the ground where the
+hero stood when struck must have shown the danger colour in at least 20 of the 22 frames
+before it. 14 of 14 hits pass; with telegraphs not drawn, 0 of 14, so the check fails as it
+should. Telegraphs are masked by whether a sprite stands on a pixel, not by the ground's
+height, so the reworked ground's relief cannot make holes in them.

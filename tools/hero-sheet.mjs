@@ -9,7 +9,7 @@
 //                                                                    the drawings it shows on
 //   node tools/hero-sheet.mjs --cells "light3:2:4,idle:0:3;run:0:2"  rows (;) of anim:frame:facing cells
 //   options: --scale 3  --modes albedo,snapped,game,silhouette (game: lit, snapped without dither, as the game draws sprites)  --out out/sheets/hero.png  --ground 0x48372b[,0xc8854a]
-//            --no-sword (hide the sword, for the facing read)  --labels (name each row)
+//            --no-sword (hide the sword, for the facing read)  --labels (name each row)  --head (crop to the head)
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -31,7 +31,8 @@ const MODES = arg('--modes', 'albedo,snapped,silhouette').split(',');
 const OUT = arg('--out', join(ROOT, 'out', 'sheets', `hero-${ANIM}.png`));
 const GROUNDS = arg('--ground', String(RAMPS.silt[3])).split(',').map(Number);   // several: one row per ground
 const NOSWORD = has('--no-sword'), LABELS = has('--labels');
-const CROP = { x: HERO.ox - 28, y: HERO.oy - 42, w: 56, h: 58 };   // the part of the buffer the figure uses
+// the part of the buffer the figure uses; --head: the head alone, for judging the hood
+const CROP = has('--head') ? { x: HERO.ox - 11, y: HERO.oy - 31, w: 22, h: 18 } : { x: HERO.ox - 28, y: HERO.oy - 42, w: 56, h: 58 };
 
 /** which smear frame shows over a drawing of a swing, or -1: frame 0 over the active drawing, 1 over the next */
 function smearOver(anim, frame) {
