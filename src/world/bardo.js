@@ -51,7 +51,8 @@ export const BRIDGES = [
   // the way down: broader than the others, and a stair
   { id: 'south', x0: 576, y0: 386, x1: 576, y1: 514, half: 21, stair: true },
   // the stair down off the south terrace's edge, into the dark: walking onto it is the descent
-  { id: 'down', x0: 576, y0: 598, x1: 576, y1: 646, half: 17, stair: true },
+  // (it runs to the room's last row: every row of it that can be stood on has a step painted under it)
+  { id: 'down', x0: 576, y0: 598, x1: 576, y1: BARDO_H, half: 17, stair: true },
 ];
 
 /**
