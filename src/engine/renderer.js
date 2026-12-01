@@ -170,10 +170,10 @@ float shadow(vec3 P, vec3 Lp, float id, float owner) {
     vec3 q = P + d * t;
     vec2 oc = occAt(q.xy);
     if (oc.y == id || oc.y == owner || oc.x <= 0.0) continue;
-    // a shadow belongs to the ground near its caster: it thins out and is gone by 46 px, so a
-    // reed on this bank never darkens the far one
+    // a shadow belongs to the ground near its caster: it thins out and is gone by 22 px, short
+    // and tapering, never a spoke across the bank
     float pen = clamp((q.z - oc.x) * 0.5 + 1.0, 0.0, 1.0);
-    s = min(s, mix(pen, 1.0, smoothstep(26.0, 46.0, dist * t)));
+    s = min(s, mix(pen, 1.0, smoothstep(10.0, 22.0, dist * t)));
     if (s <= 0.0) break;
   }
   return s;
@@ -229,6 +229,12 @@ void main() {
   vec3 spec = vec3(0.0), glow = vec3(0.0), mistLight = u_ambient * 1.6;
   float lit = 0.0, shadeView = 1.0;
   vec3 rimL = vec3(0.0);
+  // foliage (material 2) paints its own rims, chosen per clump; the light pass adds none to it
+  bool rims = u_fxRim && !empty && id > 0.0 && e < 0.3 && mat != 2;
+  // the pool keeps off the frame's sides: near the left and right edges light on the ground
+  // gives out, so the dark always closes the frame whatever the camera does
+  float vw = float(textureSize(u_color, 0).x);
+  float edgeK = ground ? smoothstep(4.0, 44.0, min(p.x, vw - p.x)) : 1.0;
   for (int i = 0; i < ${MAX_LIGHTS}; i++) {
     if (i >= u_n) break;
     vec4 lp = u_lpos[i];
@@ -244,7 +250,7 @@ void main() {
     if (d2 >= r2) continue;
     // 'even': (1 - d²/r²)², a nearly even disc with a soft rim; 'focused': (1 - d/r)², bright at the source
     float att = u_falloff == 1 ? 1.0 - sqrt(d2 / r2) : 1.0 - d2 / r2;
-    att *= att;
+    att *= att * edgeK;
     float sh = u_fxShadows && !empty ? shadow(P, Lp, id, u_lown[i]) : 1.0;
     shadeView = min(shadeView, sh);
     vec3 Ld = dv / max(length(dv), 1e-4);
@@ -253,13 +259,21 @@ void main() {
     lit += att * sh;
     // rim: where a thing's edge faces a light, that edge catches it, outline included. The
     // pixel one step toward the light belongs to something else (or nothing), so this is the edge.
-    if (u_fxRim && !empty && id > 0.0 && e < 0.3) {
+    if (rims) {
       vec2 dir = dv.xy / max(length(dv.xy), 1e-4);
       // toward the light on screen: its ground direction, lifted because the light is above
       vec2 sd = normalize(vec2(dir.x, dir.y - 0.45));
       ivec2 step1 = ivec2(int(round(sd.x)), -int(round(sd.y)));
-      vec4 na = texelFetch(u_aux, clamp(q + step1, ivec2(0), textureSize(u_aux, 0) - 1), 0);
-      if (floor(na.b * 255.0 + 0.5) != id) rimL += u_lcol[i].rgb * att * sh;
+      ivec2 lim = textureSize(u_aux, 0) - 1;
+      vec4 na = texelFetch(u_aux, clamp(q + step1, ivec2(0), lim), 0);
+      // the edge facing the light; a rim reaches further out than the light on open ground: it
+      // is a graze, not a wash
+      float ra = sqrt(att);
+      if (floor(na.b * 255.0 + 0.5) != id) rimL += u_lcol[i].rgb * ra * sh;
+      // and every plane that turns toward the light takes a warm graze, so a stone's fire-facing
+      // facets read warm even where its own colour is cold slate
+      float facing = max(dot(N.xy, dir), 0.0);
+      rimL += u_lcol[i].rgb * ra * sh * facing * 0.55;
     }
     mistLight += u_lcol[i].rgb * att * 0.55;
     if (u_fxSpec && specAmt > 0.0) {
@@ -281,7 +295,7 @@ void main() {
   if (empty) L = vec3(1.0);
   vec3 col = albedo * shoulder(L) + spec;
   // the rim adds light of its own colour over whatever is there, so a dark outline turns warm
-  col += rimL * (0.13 + 0.3 * dot(albedo, vec3(0.33)));
+  col += rimL * (0.2 + 0.25 * dot(albedo, vec3(0.33)));
 
   // ground mist: thickest low and over the water, lit by whatever fire is near; tall things stand out of it
   if (u_fxMist && u_mist > 0.0) {
